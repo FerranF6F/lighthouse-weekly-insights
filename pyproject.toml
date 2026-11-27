@@ -1,0 +1,19 @@
+[project]
+name = "weekly-insights-email"
+version = "0.1.0"
+description = "Prototype that writes the Weekly Insights email from the week's assets and checks its own draft"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q -m 'not live'"
+markers = ["live: calls the real model; run with `pytest -m live` and a GEMINI_API_KEY"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["kit"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]

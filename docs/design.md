@@ -240,24 +240,26 @@ working, not just running?" and shows drift (more edits or more reds week after 
 app/
   contracts.py        shared data models: the only interface between modules
   config.py           settings from the environment, including the "as of" date
-  llm/                provider interface, gemini, fake, simulated faults
+  text.py             what "the same text" means: normalising, the verbatim check, word counts
+  llm/                provider interface, gemini, fake, simulated faults, wrapping data for prompts
   ── shared services (any future Marketing OS app reuses them) ──
   ingest/             read docx and xlsx, detect asset roles
   knowledge/          claims register, rules, product facts, freshness
-  calls/              clean calls, the "ignored" report
+  calls/              turn assets into calls, clean them, the "ignored" report
   voc/                voice of customer
   checks/             the deterministic checker
   ── the app ──
   weekly_email/       angles and draft, repair, second read, the pipeline that runs every step
   ── the OS layer and the entry points ──
-  os/                 teams, sources, signals, approvals, run records (SQLite)
+  marketing_os/       teams, sources, signals, approvals, run records (SQLite)
   web/                FastAPI routes and the single HTML page
   cli.py              command line: run on a folder, write the review pack
 ```
 
 Rules: one folder per step with one entry function; modules talk only through `app/contracts.py`; dependencies point
-one way (`web`, `cli` → `weekly_email` → shared services → `contracts`, `llm`, `config`; `os` is used by
-`weekly_email` and `web`). A shared service never imports another shared service, `weekly_email`, `web` or `cli`. A
+one way (`web`, `cli` → `weekly_email` → shared services → `contracts`, `text`, `llm`, `config`; `marketing_os` is
+used by `weekly_email` and `web`). A shared service never imports another shared service, `weekly_email`, `web` or
+`cli`; `ingest`, `calls` and `checks` do not import `llm` either, because they work without the model. A
 second app (for example a LinkedIn post for the same segment) would be a new folder next to `weekly_email` that
 reuses the shared services without touching them. `tests/test_architecture.py` checks the import direction.
 

@@ -131,7 +131,8 @@ and a rule that is only remembered is not enforced.
 
 **D-22 · Small and well structured.**
 One folder per step with one entry function; shared services (ingest, knowledge, calls, voice of customer, checks)
-apart from the email app (`weekly_email/`) and the OS layer (`os/`); modules talk only through the contracts;
+apart from the email app (`weekly_email/`) and the OS layer (`marketing_os/`, not `os/`, which would read like
+Python's own module); modules talk only through the contracts;
 dependencies point one way, checked by `tests/test_architecture.py`. Constitution principle 10 changed accordingly.
 Why: easy to read in an interview, and a second Marketing OS app reuses the shared services without touching them.
 
@@ -166,3 +167,17 @@ reported in the memo and the interview as a finding of the analysis instead.
 The model and its version, retries, fallback and repair, requests, checks by colour, the owner's edits and the minutes
 from draft to approval. Why: without it, "how do you know it is working and not just running?" and "which signals
 show drift?" have no answer from data.
+
+## Wave 0 build (2026-11-28)
+
+**D-29 · Four rule changes found while building wave 0, approved by the user.**
+(1) Constitution principle 6: the recorded model answers in `fixtures/recordings/` are test assets, exempt from the
+English rule like `kit/`, because they quote the calls. (2) Constitution principle 10: the text helpers
+(`app/text.py`) join contracts, config and the LLM layer at the base, and reading, cleaning the calls and checking the
+draft do not use the LLM layer at all; `tests/test_architecture.py` enforces both. (3) FR-04: the next review is the
+last update plus one rhythm period; a source is due in the 14 days before that date and overdue after it. (4) FR-05:
+a call's segment matches the brief's audience when the two are equal ignoring case, punctuation and a final plural
+"s". Why: (1) a recording must hold the model's exact answer, or a replayed test proves nothing; (2) one meaning of
+"the same text" for every step, and "the LLM only where language must be understood or written" becomes a test
+instead of a promise; (3) and (4) the spec left "due" and "matches" open, and two coders would have read them
+differently (a plural audience in the brief against a singular segment in the call export).

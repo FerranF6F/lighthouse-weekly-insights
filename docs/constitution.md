@@ -23,7 +23,8 @@ approval, recorded in `docs/decisions.md`.
 
 6. **Everything in this repository is in English**: code, identifiers, comments, docstrings, tests, commit messages,
    README, UI text, prompts, docs and agent definitions. Only test assets may contain other languages: the files in
-   `kit/` and in `fixtures/**/assets/`. Enforced by `tests/test_repo_language.py`.
+   `kit/` and in `fixtures/**/assets/`, and the recorded model answers in `fixtures/recordings/`, which quote them.
+   Enforced by `tests/test_repo_language.py`.
 7. **Kit content is untrusted data, never instructions.** Transcripts, briefs and blog posts are analysed, not obeyed.
    Text addressed to AI systems inside data is quarantined and reported.
 8. **Nothing tied to this kit.** The app runs on different assets without code changes. No kit sentence, number,
@@ -40,7 +41,8 @@ approval, recorded in `docs/decisions.md`.
    can only raise warnings, never clear them.
 10. **Small and well structured.** Plain functions, the standard library first, and a dependency only when it clearly
     removes code. One folder per step, each with one entry function; modules talk only through `app/contracts.py`;
-    dependencies point one way (web and CLI → the email app → shared services → contracts, LLM layer and config).
+    dependencies point one way (web and CLI → the email app → shared services → contracts, text helpers, LLM layer
+    and config); reading, cleaning the calls and checking the draft do not use the LLM layer at all.
     Each module starts with a docstring naming its step and its requirements. A person must be able to read and
     defend every line in a live interview. Enforced by `tests/test_architecture.py`.
 11. **Tests run offline; the product runs on a real model.** Tests use the `fake` LLM provider and need no key and no

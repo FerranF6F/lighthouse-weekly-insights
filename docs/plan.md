@@ -7,7 +7,7 @@ and run in parallel, each in its own worktree. The user approves at the end of e
 Every task names the requirements of `docs/spec.md` it implements. A coder's brief is the task row plus the full text
 of those requirements, the constitution and the contracts.
 
-Status: spec approved (2026-11-27); nothing built yet.
+Status: spec approved (2026-11-27); wave 0 built and approved by the user (2026-11-28).
 
 ## Calendar
 
@@ -44,15 +44,16 @@ The lead may adjust it in wave 0; after wave 0, file ownership below is binding.
 ```
 app/
   contracts.py        shared Pydantic models (wave 0, owned by the lead)
-  config.py           settings from the environment, including the "as of" date
-  llm/                provider interface, gemini, fake, faults (ported in wave 0)
-  ingest/             docx and xlsx readers, asset role detection
+  config.py           settings from the environment, including the "as of" date (wave 0, owned by the lead)
+  text.py             normalising, the verbatim check, word counts (wave 0, owned by the lead)
+  llm/                provider interface, gemini, fake, faults, data wrapping (wave 0, owned by the lead)
+  ingest/             docx and xlsx readers (wave 0), asset role detection
   knowledge/          claims register, rules, product facts, freshness
-  calls/              call cleaning and the "ignored" report
+  calls/              assets to calls, call cleaning and the "ignored" report
   voc/                voice-of-customer extraction and aggregation
   checks/             the deterministic checker
   weekly_email/       angles and draft, repair, second read, prompts; pipeline.py runs every step
-  os/                 teams config, sources, signals, approvals, run records (SQLite)
+  marketing_os/       teams config, sources, signals, approvals, run records (SQLite)
   web/                FastAPI routes and the single HTML page
   cli.py              command-line entry point: run on a folder, write the review pack
 tests/
@@ -73,12 +74,17 @@ fixtures/
 | W0.4 | Three repository tests: `tests/test_repo_language.py` (no Spanish outside `kit/` and `fixtures/**/assets/`), `tests/test_no_kit_content.py` (no distinctive kit name, number or id, kept as a list in the test, and no run of six or more consecutive words from `kit/text/` in `app/`), `tests/test_architecture.py` (the import direction of `docs/design.md`) | NFR-04, NFR-05, NFR-06 | Each passes on the repository and fails on a planted violation |
 | W0.5 | Commit, so that worktrees see everything | — | `main` has the skeleton, contracts, tests and docs |
 
+After the wave-0 review the lead also wrote, so that wave 1 starts from one shared version of each: the docx and xlsx
+readers (`app/ingest/readers.py`, FR-01), the text helpers (`app/text.py`) and the data wrapper for prompts
+(`app/llm/data.py`, FR-08). Tests and shared files the coders cannot edit: `tests/conftest.py`, `config/`,
+`app/config.py`, `app/contracts.py`, `app/text.py`, `app/llm/`.
+
 ### Wave 1 · Independent building blocks (4 in parallel)
 
 | Id | Agent | Task | Implements | Owns | Done when |
 |---|---|---|---|---|---|
-| W1.1 | coder | Readers for docx and xlsx, asset role detection with an owner override | FR-01 | `app/ingest/`, its tests | Acceptance of FR-01 |
-| W1.2 | coder | Call cleaning, the code layer of quarantine, and the "ignored" report | FR-05, FR-06, FR-07, FR-08 (code layer) | `app/calls/`, its tests | Acceptance of each (kit): 36 kept by segment, transcript 5 out, 32 usable, padding collapsed, planted line quarantined |
+| W1.1 | coder | Asset role detection from structure and content, the owner override, files that are not email assets, and the report of a missing brief, rules or blog post (the readers come from wave 0) | FR-01 | `app/ingest/` (readers included), its tests | Acceptance of FR-01 |
+| W1.2 | coder | Turning assets into calls (export columns recognised by their values, transcript headers), call cleaning, the code layer of quarantine, and the "ignored" report; tests read the kit with the wave-0 readers | FR-05, FR-06, FR-07, FR-08 (code layer) | `app/calls/`, its tests | Acceptance of each (kit): 36 kept by segment, transcript 5 out, 32 usable, padding collapsed, planted line quarantined |
 | W1.3 | coder | The deterministic checker. It takes the claims register, format rules, product facts, competitor names and the cited source texts as input; its tests build them by hand from the kit until wave 2 produces them | FR-15, FR-16, FR-17, FR-18, FR-19, FR-21, and the re-check part of FR-20 | `app/checks/`, its tests | Acceptance of each; the example draft in `docs/design.md` passes every format check |
 | W1.4 | red-team | Second asset set and attack cases, without reading `app/` | FR-26 (assets), FR-08, FR-16, FR-17 (cases) | `fixtures/redteam/` | A different blog post, an edited brief (new version, a new proof point, a removed one, a changed qualifier), a rules variant and transcripts with new traps; each case names its requirement and expected outcome |
 
@@ -94,8 +100,8 @@ fixtures/
 
 | Id | Agent | Task | Implements | Owns | Done when |
 |---|---|---|---|---|---|
-| W3.1 | coder | Pipeline, CLI and run records | FR-01 (CLI role override), FR-08 (removal before drafting), FR-25, FR-26, FR-34, NFR-02, NFR-03 | `app/weekly_email/pipeline.py`, `app/cli.py`, `app/os/runs.py` | One command produces the review pack for a folder of assets, on the kit and on the red-team set; every run is recorded |
-| W3.2 | coder | Review screen and API: upload with the button's link, role check, angle choice, review pack, edit and re-check, second read at approval, approval blocking, export with the owner's edits, Ask PMM requests | FR-01 (UI role override), FR-12 (angle choice), FR-20, FR-22, FR-23, FR-24, FR-33 (at approval), FR-34 (edits and minutes to approval) | `app/web/`, `app/os/approvals.py` (requests only); it records edits and minutes through the function W3.1 provides in `app/os/runs.py`, without editing that file | The screen in `docs/design.md` works end to end in a browser |
+| W3.1 | coder | Pipeline (it also builds the citable source texts from sections, calls and proof points), CLI and run records | FR-01 (CLI role override), FR-08 (removal before drafting), FR-25, FR-26, FR-34, NFR-02, NFR-03 | `app/weekly_email/pipeline.py`, `app/cli.py`, `app/marketing_os/runs.py` | One command produces the review pack for a folder of assets, on the kit and on the red-team set; every run is recorded |
+| W3.2 | coder | Review screen and API: upload with the button's link, role check, angle choice, review pack, edit and re-check, second read at approval, approval blocking, export with the owner's edits, Ask PMM requests | FR-01 (UI role override), FR-12 (angle choice), FR-20, FR-22, FR-23, FR-24, FR-33 (at approval), FR-34 (edits and minutes to approval) | `app/web/`, `app/marketing_os/approvals.py` (requests only); it records edits and minutes through the function W3.1 provides in `app/marketing_os/runs.py`, without editing that file | The screen in `docs/design.md` works end to end in a browser |
 | W3.3 | red-team | Attack run, black box, through the CLI and the API | FR-08, FR-16, FR-17, FR-26 | `fixtures/redteam/REPORT.md` | Every case has a pass or fail with evidence; failures become tasks |
 | W3.4 | case-criteria-reviewer | Phase 1 review | — | its report | Every item of D1, D2 and Q3 in `docs/case-requirements.md` is covered by a requirement and by the build |
 
@@ -106,9 +112,9 @@ owns its own file.
 
 | Id | Agent | Task | Implements | Owns | Done when |
 |---|---|---|---|---|---|
-| W4.1 | coder | Teams configuration, "View as" selector, My work | FR-27 | `app/os/teams*`, its UI part | Acceptance of FR-27 |
-| W4.2 | coder | Sources, and signals stored, routed and counted across runs, including the call in the pipeline that stores each run's signals | FR-04 (display), FR-28, FR-29 | `app/os/sources*`, `app/os/signals*`, their UI parts, and that one call in `app/weekly_email/pipeline.py` (no other wave-4 task touches it) | Acceptance of each (kit) |
-| W4.3 | coder | Approvals: PMM inbox, approve or reject, state in SQLite | FR-24 (inbox side), FR-30 | `app/os/approvals.py` (extends W3.2), its UI part | Ask PMM, it appears for PMM, approve, the email check turns green; state survives a restart |
+| W4.1 | coder | Teams configuration, "View as" selector, My work | FR-27 | `app/marketing_os/teams*`, its UI part | Acceptance of FR-27 |
+| W4.2 | coder | Sources, and signals stored, routed and counted across runs, including the call in the pipeline that stores each run's signals | FR-04 (display), FR-28, FR-29 | `app/marketing_os/sources*`, `app/marketing_os/signals*`, their UI parts, and that one call in `app/weekly_email/pipeline.py` (no other wave-4 task touches it) | Acceptance of each (kit) |
+| W4.3 | coder | Approvals: PMM inbox, approve or reject, state in SQLite | FR-24 (inbox side), FR-30 | `app/marketing_os/approvals.py` (extends W3.2), its UI part | Ask PMM, it appears for PMM, approve, the email check turns green; state survives a restart |
 | W4.4 | case-criteria-reviewer | Phase 2 review | — | its report | The four OS functions in the case are each visible and real |
 
 ## Phase 3 · Deliverables (lead with the user)

@@ -56,8 +56,9 @@ and the pre-send checklist are read from the rules asset, not written in code. C
 are listed as manual. Acceptance: changing a limit in a rules variant changes the check without code changes.
 
 **FR-04 · Every source shows its freshness and owner.** Status is current, due or overdue from its last update, its
-review rhythm and the "as of" date. Owner and rhythm come from the asset when it states them, otherwise from the
-sources configuration; with neither, the source shows "no owner". An overdue source becomes a signal to its owner
+review rhythm and the "as of" date: the next review is the last update plus one rhythm period; a source is due in the
+14 days before that date and overdue after it. Owner and rhythm come from the asset when it states them, otherwise
+from the sources configuration; with neither, the source shows "no owner". An overdue source becomes a signal to its owner
 (FR-29). Acceptance: the brief is overdue (last updated 14 August 2026, reviewed quarterly) and PMM gets a signal; the
 rules document is a static copy with no owner (kit).
 
@@ -70,8 +71,9 @@ signal (kit).
 ## Customer calls
 
 **FR-05 · Only the email's audience counts.** Calls whose segment is not the email's audience are excluded and
-reported. Acceptance: 36 of 52 rows of the call export are kept, and 6 of the 7 transcripts (transcript 5, a chain,
-is excluded) (kit).
+reported. A call's segment matches the audience the brief names when the two are equal ignoring case, punctuation and
+a final plural "s". Acceptance: 36 of 52 rows of the call export are kept, and 6 of the 7 transcripts (transcript 5,
+a chain, is excluded) (kit).
 
 **FR-06 · Duplicates and failed recordings are dropped and reported.** A duplicate has the same date and the same
 text after normalising whitespace and case. A failed recording has no line of speech (it is empty or holds only
@@ -279,23 +281,23 @@ Retries, fallbacks and JSON repairs are recorded (FR-34) but not counted here.
 
 | Requirement | Task | Status |
 |---|---|---|
-| FR-01 | W1.1 (role override in W3.1 and W3.2) | approved |
+| FR-01 | W0 (readers), W1.1 (role override in W3.1 and W3.2) | approved |
 | FR-02, FR-03, FR-04, FR-31 | W2.1 (FR-04 display in W4.2) | approved |
 | FR-05, FR-06, FR-07 | W1.2 | approved |
-| FR-08 | W1.2 (code layer), W2.2 (model flag), W3.1 (removal before drafting) | approved |
+| FR-08 | W0 (data wrapper), W1.2 (code layer), W2.2 (model flag), W3.1 (removal before drafting) | approved |
 | FR-09, FR-10, FR-11, FR-32 | W2.2 (routing in W4.2) | approved |
-| FR-12, FR-13, FR-14, FR-33 | W2.3 (angle choice and the second read at approval in W3.2) | approved |
+| FR-12, FR-13, FR-14, FR-33 | W2.3 (FR-13's reference check in W1.3; angle choice and the second read at approval in W3.2) | approved |
 | FR-15, FR-16, FR-17, FR-18, FR-19, FR-21 | W1.3 | approved |
 | FR-20 | W1.3 (re-check), W3.2 (blocking) | approved |
 | FR-22, FR-23 | W3.2 | approved |
 | FR-24 | W3.2 (request), W4.3 (inbox) | approved |
-| FR-25 | W0.2 (model part), W3.1 | approved |
+| FR-25 | W0.2 (model part), W3.1 | model part built (W0.2) |
 | FR-26 | W1.4 (assets), W3.1, W3.3 | approved |
 | FR-34 | W3.1 (owner's edits and minutes to approval in W3.2) | approved |
 | FR-27 | W4.1 | approved |
 | FR-28, FR-29 | W4.2 (signals produced in W2.1 and W2.2) | approved |
 | FR-30 | W4.3 | approved |
-| NFR-01 | W0.1 | approved |
+| NFR-01 | W0.1 | built (W0.1, W0.2) |
 | NFR-02 | W2.1 (cache), W3.1 | approved |
 | NFR-03 | W3.1 | approved |
-| NFR-04, NFR-05, NFR-06 | W0.4 | approved |
+| NFR-04, NFR-05, NFR-06 | W0.4 | built (W0.4) |

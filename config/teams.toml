@@ -1,0 +1,52 @@
+# Teams of the Marketing OS: which apps each team sees, which owner names map to it, and where signals go.
+# In production this comes from Google Workspace groups and single sign-on (D-05).
+
+[[team]]
+id = "demand_generation"
+name = "Demand Generation"
+owner_names = ["Demand Generation", "Email owner"]
+apps = ["my_work", "weekly_email", "sources", "signals"]
+
+[[team]]
+id = "product_marketing"
+name = "Product Marketing"
+owner_names = ["PMM", "Product Marketing"]
+apps = ["my_work", "approvals", "sources", "signals"]
+
+[[team]]
+id = "sales_enablement"
+name = "Sales enablement"
+owner_names = ["Sales enablement"]
+apps = ["my_work", "sources", "signals"]
+
+[[team]]
+id = "brand_content"
+name = "Brand and Content"
+owner_names = ["Brand", "Content"]
+apps = ["my_work", "sources", "signals"]
+
+[[team]]
+id = "hospitality_research"
+name = "Hospitality Research"
+owner_names = ["Hospitality Research"]
+apps = ["my_work", "sources", "signals"]
+
+[[team]]
+id = "field_marketing"
+name = "Field Marketing"
+owner_names = ["Field Marketing"]
+apps = ["my_work", "sources", "signals"]
+
+[apps.weekly_email]
+name = "Weekly Insights"
+owner = "demand_generation"
+
+# Signal kind -> owner. "source_owner" and "brief_owner" resolve through the owner named by the source (FR-04);
+# "app_owner" is the owner of the app that produced the signal. The table is in docs/spec.md, FR-29.
+[routing]
+source_overdue = "source_owner"
+product_fact_not_in_brief = "brief_owner"
+field_contradiction = "brief_owner"
+rep_issue = "sales_enablement"
+outdated_answers = "sales_enablement"
+action_request = "app_owner"
