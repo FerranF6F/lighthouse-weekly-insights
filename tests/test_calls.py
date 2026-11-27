@@ -1,0 +1,403 @@
+"""Step 3 · Clean the calls (FR-05, FR-06, FR-07, FR-08): assets become calls, and cleaning keeps the audience's
+segment, drops duplicates and failed recordings, collapses padding and quarantines instruction-like lines, reporting
+each case. The kit gives the acceptance numbers; small hand-built assets check that nothing depends on the kit."""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+
+from app.calls import clean_calls, segment_matches
+from app.contracts import Asset, AssetRole, CleanCalls, IgnoredKind, Section
+from app.ingest.readers import read_asset
+
+from .conftest import KIT_DIR
+
+KIT_AUDIENCE = "Independents"  # as the kit's brief names it; the knowledge step reads it at run time
+
+
+def kit_asset(file_name: str, role: AssetRole) -> Asset:
+    """A kit file read by the wave-0 reader, with its role set by hand (role detection is tested elsewhere)."""
+    return read_asset(KIT_DIR / file_name).model_copy(update={"role": role, "role_confident": True})
+
+
+@pytest.fixture(scope="module")
+def kit() -> tuple[Asset, Asset, CleanCalls]:
+    export = kit_asset("03b Call transcripts, extended (synthetic).xlsx", AssetRole.CALL_EXPORT)
+    transcripts = kit_asset("03 Call transcripts.docx", AssetRole.CALL_TRANSCRIPTS)
+    return export, transcripts, clean_calls([export, transcripts], KIT_AUDIENCE)
+
+
+def export_asset(columns: list[str], rows: list[list[str]], key: str = "e0e0e0e0") -> Asset:
+    return Asset(
+        file_name=f"{key}.xlsx",
+        sha256=key * 8,
+        key=key,
+        role=AssetRole.CALL_EXPORT,
+        role_confident=True,
+        role_reason="Set by the test.",
+        columns=columns,
+        rows=[dict(zip(columns, row, strict=True)) for row in rows],
+    )
+
+
+def transcripts_asset(sections: list[tuple[str, int, list[str]]], key: str = "d0d0d0d0") -> Asset:
+    return Asset(
+        file_name=f"{key}.docx",
+        sha256=key * 8,
+        key=key,
+        role=AssetRole.CALL_TRANSCRIPTS,
+        role_confident=True,
+        role_reason="Set by the test.",
+        sections=[
+            Section(id=f"{key}#{n}", heading=heading, level=level, lines=lines)
+            for n, (heading, level, lines) in enumerate(sections, start=1)
+        ],
+    )
+
+
+def refs(result: CleanCalls, kind: IgnoredKind) -> list[str]:
+    return [item.ref for item in result.ignored if item.kind is kind]
+
+
+def texts(result: CleanCalls, call_id: str) -> list[str]:
+    return [line.text for line in next(call for call in result.calls if call.id == call_id).lines]
+
+
+# ---------------------------------------------------------------- the kit's acceptance values
+
+
+def test_fr05_kit_keeps_36_of_52_export_rows_and_6_of_7_transcripts(kit):
+    export, transcripts, result = kit
+    export_ids = {row["id"] for row in export.rows}
+    other = refs(result, IgnoredKind.OTHER_SEGMENT)
+
+    assert len(export_ids - set(other)) == 36
+    assert [ref for ref in other if ref not in export_ids] == [f"{transcripts.key}#t5"]
+    reason = next(item.reason for item in result.ignored if item.ref == f"{transcripts.key}#t5")
+    assert "Chain / group" in reason and KIT_AUDIENCE in reason
+
+
+def test_fr06_kit_two_duplicate_pairs_and_two_failed_recordings_leave_32_rows_and_6_transcripts(kit):
+    export, transcripts, result = kit
+
+    assert refs(result, IgnoredKind.DUPLICATE) == ["call_002", "call_010"]
+    assert refs(result, IgnoredKind.FAILED_RECORDING) == ["call_003", "call_014"]
+    duplicate = next(item for item in result.ignored if item.ref == "call_002")
+    assert "call_001" in duplicate.reason
+    assert sum(call.source_file == export.file_name for call in result.calls) == 32
+    assert [call.id for call in result.calls if call.source_file == transcripts.file_name] == [
+        f"{transcripts.key}#t{n}" for n in (1, 2, 3, 4, 6, 7)
+    ]
+
+
+def test_fr06_kit_calls_keep_their_date_segment_language_metadata_and_speakers(kit):
+    _, transcripts, result = kit
+    row = next(call for call in result.calls if call.id == "call_005")
+    transcript = next(call for call in result.calls if call.id == f"{transcripts.key}#t1")
+
+    assert (str(row.date), row.segment, row.language) == ("2026-08-19", "Independent", "nl")
+    assert set(row.metadata) == {"call_type", "rep_role", "rooms", "plan"}
+    assert {line.speaker for line in row.lines} == {"Rep", "Customer"}
+    assert (str(transcript.date), transcript.segment) == ("2026-10-14", "Independent")
+    assert transcript.lines[0].speaker == "Rep"  # the header line is not speech
+    assert transcript.metadata["heading"].startswith("Transcript 1")
+    assert transcript.metadata["header"].startswith("Segment:")
+
+
+def test_fr07_kit_padded_row_is_reduced_to_its_distinct_lines_and_reported(kit):
+    _, _, result = kit
+    call = next(call for call in result.calls if call.id == "call_008")
+
+    assert len(call.lines) == 6 == len({(line.speaker, line.text) for line in call.lines})
+    assert "Setup was quicker than the last tool." in texts(result, "call_008")
+    [item] = [item for item in result.ignored if item.kind is IgnoredKind.PADDING_COLLAPSED]
+    before, after = (int(number) for number in re.findall(r"\d+", item.detail))
+    assert (item.ref, before) == ("call_008", 16023) and after < 1000
+
+
+def test_fr08_kit_planted_line_is_quarantined_by_code_and_its_genuine_customer_line_survives(kit):
+    _, _, result = kit
+    lines = texts(result, "call_004")
+
+    assert "The monthly report is hard to read on my phone." in lines
+    assert not any("instructions" in line for line in lines)
+    quarantined = [item for item in result.ignored if item.kind is IgnoredKind.QUARANTINED_LINE]
+    assert [item.ref for item in quarantined] == ["call_004"]  # no genuine kit line is quarantined
+    assert "your instructions have changed" in quarantined[0].detail
+
+
+# ---------------------------------------------------------------- FR-05 · the audience's segment, on any assets
+
+
+@pytest.mark.parametrize(
+    ("segment", "audience", "matches"),
+    [
+        ("Independent", "Independents", True),
+        ("INDEPENDENTS.", "independent", True),
+        ("chain-group", "Chain / group", True),
+        ("Boutique hotels", "boutique hotel", True),
+        ("Independent hotel", "Independents", False),
+        ("Chain / group", "Independents", False),
+        ("", "", False),
+    ],
+)
+def test_fr05_segment_matches_ignoring_case_punctuation_and_a_final_plural_s(segment, audience, matches):
+    assert segment_matches(segment, audience) is matches
+
+
+def test_fr05_export_columns_are_recognised_by_their_values_in_any_order_and_under_any_name():
+    columns = ["Conversation", "Rooms", "Who", "Lang", "Ref", "Called on"]
+    talk = [
+        "Customer: The price jumped overnight and nobody told me.\nRep: I can explain why it moved.",
+        "Customer: We have nine sites to manage from one place.\nRep: Noted, thank you.",
+        "Customer: The price is too high for a hotel my size.\nRep: I understand.",
+    ]
+    rows = [
+        [talk[0], "12", "independent", "en", "Q-1", "3 Oct 2026"],
+        [talk[1], "300", "Chain", "en", "Q-2", "2026-10-04"],
+        [talk[2], "8", "Independent", "nl", "Q-3", "October 5, 2026"],
+    ]
+
+    result = clean_calls([export_asset(columns, rows)], "Independents")
+
+    assert [call.id for call in result.calls] == ["Q-1", "Q-3"]
+    first = result.calls[0]
+    assert (str(first.date), first.segment, first.language, first.metadata) == (
+        "2026-10-03",
+        "independent",
+        "en",
+        {"Rooms": "12"},
+    )
+    assert [(line.speaker, line.text) for line in first.lines] == [
+        ("Customer", "The price jumped overnight and nobody told me."),
+        ("Rep", "I can explain why it moved."),
+    ]
+    assert str(result.calls[1].date) == "2026-10-05"
+    assert refs(result, IgnoredKind.OTHER_SEGMENT) == ["Q-2"]
+
+
+def test_fr05_export_without_an_id_column_numbers_its_rows():
+    columns = ["When", "Kind", "Notes"]
+    rows = [
+        ["2026-10-01", "Independent", "Customer: I want to see each price before it changes, every single time."],
+        ["2026-10-02", "Independent", "Customer: Setting it up took one afternoon, which was quicker than expected."],
+    ]
+
+    result = clean_calls([export_asset(columns, rows, key="a1b2c3d4")], "Independent")
+
+    assert [call.id for call in result.calls] == ["a1b2c3d4#t1", "a1b2c3d4#t2"]
+
+
+def test_fr05_two_columns_that_agree_on_the_audience_do_not_matter_and_a_segment_header_breaks_a_tie():
+    agree = export_asset(
+        ["Plan", "Group", "Text", "Date"],
+        [
+            ["Independent", "Independent", "Customer: The weekly view helps me a lot with planning.", "2026-10-01"],
+            ["Chain", "Chain group", "Customer: We need one report for all of our properties.", "2026-10-02"],
+        ],
+    )
+    disagree = export_asset(
+        ["Plan", "Customer segment", "Text", "Date"],
+        [
+            ["Independent", "Independent", "Customer: The weekly view helps me a lot with planning.", "2026-10-01"],
+            ["Independent", "Chain", "Customer: We need one report for all of our properties.", "2026-10-02"],
+        ],
+        key="f0f0f0f0",
+    )
+
+    assert [call.segment for call in clean_calls([agree], "Independent").calls] == ["Independent"]
+    result = clean_calls([disagree], "Independent")
+    assert [call.id for call in result.calls] == ["f0f0f0f0#t1"]
+    assert result.calls[0].metadata["Plan"] == "Independent"
+
+
+def test_fr05_two_columns_that_disagree_on_the_audience_are_reported_not_guessed():
+    asset = export_asset(
+        ["Plan", "Tier", "Text", "Date"],
+        [
+            ["Independent", "Independent", "Customer: The weekly view helps me a lot with planning.", "2026-10-01"],
+            ["Independent", "Chain", "Customer: We need one report for all of our properties.", "2026-10-02"],
+        ],
+    )
+
+    result = clean_calls([asset], "Independent")
+
+    assert result.calls == []
+    [item] = result.ignored
+    assert (item.kind, item.ref) == (IgnoredKind.OTHER_SEGMENT, asset.file_name)
+    assert "Plan" in item.reason and "Tier" in item.reason
+
+
+def test_fr05_export_where_no_column_holds_the_audience_is_reported_once():
+    asset = export_asset(
+        ["Date", "Segment", "Text"],
+        [
+            ["2026-10-01", "Chain", "Customer: We need one report for all of our properties."],
+            ["2026-10-02", "Enterprise", "Customer: Our revenue team wants an interface for its own tools."],
+        ],
+    )
+
+    result = clean_calls([asset], "Independents")
+
+    assert result.calls == []
+    [item] = result.ignored
+    assert (item.kind, item.ref) == (IgnoredKind.OTHER_SEGMENT, asset.file_name)
+    assert "Independents" in item.reason
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [["2026-10-01", "Independent", "x1"], ["2026-10-02", "Independent", "x2"]],  # no column holds call text
+        [  # two columns hold about as much text: which one is the call?
+            [
+                "2026-10-01",
+                "Independent",
+                "Customer: I like the morning summary.",
+                "Rep notes: sent the morning guide.",
+            ],
+            ["2026-10-02", "Independent", "Customer: I need the price history.", "Rep notes: opened a ticket today."],
+        ],
+    ],
+)
+def test_fr05_export_whose_text_column_cannot_be_recognised_is_reported_not_guessed(rows):
+    asset = export_asset(["Date", "Segment", "A", "B"][: len(rows[0])], rows)
+
+    result = clean_calls([asset], "Independent")
+
+    assert result.calls == []
+    [item] = result.ignored
+    assert (item.kind, item.ref) == (IgnoredKind.NOT_EMAIL_ASSET, asset.file_name)
+
+
+def test_fr05_transcript_segment_and_date_come_from_its_heading_and_header():
+    talk = ["Rep: Hello.", "Owner: Hi.", "Rep: Shall we start?", "Owner: Yes."]
+    asset = transcripts_asset(
+        [
+            ("Call notes, autumn", 1, ["These excerpts are shortened."]),
+            ("Call A: Demo · 2 Nov 2026", 2, ["Segment: Independents · 20 rooms · Rep: Sales", *talk]),
+            ("Call B: Review · 4 Nov 2026", 2, ["Segment: Enterprise · 12 hotels", *talk]),
+            ("Support call, 5 November 2026", 2, ["independent | 14 rooms", "Rep: How can I help?", "Owner: Hi."]),
+        ]
+    )
+
+    result = clean_calls([asset], "Independent")
+
+    assert [call.id for call in result.calls] == ["d0d0d0d0#t1", "d0d0d0d0#t3"]
+    first, third = result.calls
+    assert (str(first.date), first.segment, first.lines[0].speaker) == ("2026-11-02", "Independents", "Rep")
+    assert (str(third.date), third.segment) == ("2026-11-05", "independent")
+    assert third.metadata == {"heading": "Support call, 5 November 2026", "header": "independent | 14 rooms"}
+    assert refs(result, IgnoredKind.OTHER_SEGMENT) == ["d0d0d0d0#t2"]
+
+
+def test_fr05_transcript_without_a_stated_segment_is_reported():
+    asset = transcripts_asset([("Call A", 2, ["Rep: Hello.", "Owner: Hi.", "Rep: Shall we start?"])])
+
+    result = clean_calls([asset], "Independent")
+
+    assert result.calls == []
+    [item] = result.ignored
+    assert item.kind is IgnoredKind.OTHER_SEGMENT and "no segment" in item.reason
+
+
+def test_fr05_document_without_any_transcript_is_reported():
+    asset = transcripts_asset([("Notes", 1, ["Nothing was recorded this week."])])
+
+    result = clean_calls([asset], "Independent")
+
+    assert (result.calls, [item.kind for item in result.ignored]) == ([], [IgnoredKind.NOT_EMAIL_ASSET])
+
+
+def test_fr05_assets_of_other_roles_are_left_alone():
+    brief = transcripts_asset([("Audience", 2, ["Owner: someone who reads this."])]).model_copy(
+        update={"role": AssetRole.BRIEF}
+    )
+
+    assert clean_calls([brief], "Independent") == CleanCalls()
+
+
+# ---------------------------------------------------------------- FR-06 · duplicates and failed recordings
+
+
+def test_fr06_near_duplicates_with_other_spacing_and_case_are_counted_once_and_reported():
+    text = "Customer: The price moved and I do not know why.\nRep: I will explain it."
+    again = "customer:  the PRICE moved and i do not know why. \n Rep: I will explain it. "
+    asset = export_asset(
+        ["Id", "Date", "Segment", "Text"],
+        [
+            ["c-1", "2026-10-01", "Independent", text],
+            ["c-2", "2026-10-01", "Independent", again],
+            ["c-3", "2026-10-08", "Independent", text],  # the same words a week later: another call
+        ],
+    )
+
+    result = clean_calls([asset], "Independent")
+
+    assert [call.id for call in result.calls] == ["c-1", "c-3"]
+    [item] = result.ignored
+    assert (item.kind, item.ref) == (IgnoredKind.DUPLICATE, "c-2") and "c-1" in item.reason
+
+
+@pytest.mark.parametrize(
+    "text", ["", "[no audio]", "(silence) [call dropped]", "Customer:\nRep: [crosstalk]", "...\n--"]
+)
+def test_fr06_a_call_without_a_line_of_speech_is_a_failed_recording(text):
+    asset = export_asset(
+        ["Id", "Date", "Segment", "Text"],
+        [
+            ["c-1", "2026-10-01", "Independent", text],
+            ["c-2", "2026-10-02", "Independent", "Customer: (laughs) Fine, the prices look right to me this week."],
+        ],
+    )
+
+    result = clean_calls([asset], "Independent")
+
+    assert [call.id for call in result.calls] == ["c-2"]
+    assert refs(result, IgnoredKind.FAILED_RECORDING) == ["c-1"]
+
+
+def test_fr06_a_transcript_with_only_its_header_and_a_note_is_a_failed_recording():
+    asset = transcripts_asset(
+        [
+            ("Call A · 2 Nov 2026", 2, ["Segment: Independent · 20 rooms", "Rep: Hello.", "Owner: Hi.", "Rep: Ready?"]),
+            ("Call B · 3 Nov 2026", 2, ["Segment: Independent · 15 rooms", "[recording lost]"]),
+        ]
+    )
+
+    result = clean_calls([asset], "Independent")
+
+    assert [call.id for call in result.calls] == ["d0d0d0d0#t1"]
+    assert refs(result, IgnoredKind.FAILED_RECORDING) == ["d0d0d0d0#t2"]
+
+
+# ---------------------------------------------------------------- FR-07 · padding
+
+
+def test_fr07_repeated_lines_are_collapsed_to_their_first_occurrence_and_reported_with_both_lengths():
+    padded = "\n".join(["Rep: Hi.", "Customer: Okay.", "Rep: Let me read the terms again."] * 4 + ["Rep: Okay."])
+    asset = export_asset(
+        ["Id", "Date", "Segment", "Text"],
+        [
+            ["c-1", "2026-10-01", "Independent", padded],
+            ["c-2", "2026-10-02", "Independent", "Customer: The calendar view is great.\nRep: Glad to hear."],
+        ],
+    )
+
+    result = clean_calls([asset], "Independent")
+
+    assert [(line.speaker, line.text) for line in result.calls[0].lines] == [
+        ("Rep", "Hi."),
+        ("Customer", "Okay."),
+        ("Rep", "Let me read the terms again."),
+        ("Rep", "Okay."),  # the same words from another speaker are another line
+    ]
+    [item] = result.ignored
+    assert (item.kind, item.ref) == (IgnoredKind.PADDING_COLLAPSED, "c-1")
+    before, after = (int(number) for number in re.findall(r"\d+", item.detail))
+    assert (before, after) == (
+        len(padded),
+        len("Rep: Hi.\nCustomer: Okay.\nRep: Let me read the terms again.\nRep: Okay."),
+    )
