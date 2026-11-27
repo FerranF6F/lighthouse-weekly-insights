@@ -14,3 +14,6 @@ __pycache__/
 # Runtime output
 out/
 data/
+
+# Agent worktrees, one per task branch; created and removed by the tooling
+.claude/worktrees/
