@@ -1,0 +1,160 @@
+"""Step 6 · Check the draft: format (FR-15), every limit read from the rules document (FR-03).
+
+A limit the rules do not set (None, or an empty greeting or sign-off) is not checked. Body words are the words of the
+body sentences: between the greeting and the sign-off, without the button. A button whose first word is not a verb
+code knows is a warning for a person, never green.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+
+from ..contracts import Check, CheckStatus, Draft, FormatRules
+from ..text import is_verbatim, normalise, word_count
+from .parts import Part, cited_parts, make_check, whole_draft
+
+GREEN, WARNING, RED = CheckStatus.GREEN, CheckStatus.WARNING, CheckStatus.RED
+EN_DASH = chr(0x2013)
+FIRST_EMOJI = 0x2600  # emoji are "other symbols" from this code point up; arrows, (c) and (tm) come before it
+
+# Imperative verbs that open a button in English. A button that starts with any other word is a warning, not a red:
+# the list cannot hold every verb.
+BUTTON_VERBS = frozenset({
+    "access", "activate", "apply", "ask", "book", "browse", "build", "buy", "call", "chat", "check", "choose",
+    "claim", "compare", "connect", "contact", "continue", "create", "discover", "download", "enable", "explore",
+    "find", "follow", "get", "give", "go", "join", "keep", "learn", "let", "make", "meet", "open", "order", "plan",
+    "read", "register", "request", "reserve", "review", "save", "schedule", "see", "set", "share", "shop", "show",
+    "sign", "start", "subscribe", "switch", "take", "talk", "tell", "try", "turn", "unlock", "upgrade", "use",
+    "view", "visit", "watch",
+})  # fmt: skip
+
+
+def check_format(draft: Draft, rules: FormatRules) -> list[Check]:
+    """Every format rule the rules document sets, on the subject, the preview, the greeting, the sign-off, the body
+    and the button."""
+    parts = cited_parts(draft)
+    subject, preview, button = parts[0], parts[1], parts[-1]
+    return [
+        *_length(subject, rules.subject_max_chars, "subject"),
+        *_capitals(subject, rules.subject_allows_all_caps),
+        *_emoji(subject, rules.subject_max_emoji),
+        *_length(preview, rules.preview_max_chars, "preview"),
+        *_repeats_subject(preview, subject, rules.preview_may_repeat_subject),
+        *_fixed_line(Part("greeting", draft.greeting), rules.greeting, "greeting"),
+        *_fixed_line(Part("sign_off", draft.sign_off), rules.sign_off, "sign-off"),
+        *_body_words(draft, rules.body_min_words, rules.body_max_words),
+        *_proof_points(draft, rules.proof_points_required),
+        *_button(button, rules.cta_starts_with_verb),
+    ]
+
+
+def _length(part: Part, limit: int | None, label: str) -> list[Check]:
+    if limit is None:
+        return []
+    count = len(normalise(part.text))
+    if count <= limit:
+        return [make_check(part, "FR-15", f"{label} length", GREEN, part.text, f"{count}/{limit} characters.")]
+    reason = f"The {label} has {count} characters; the rules allow {limit} at most."
+    return [make_check(part, "FR-15", f"{label} length", RED, part.text, reason, f"Shorten the {label}.")]
+
+
+def _capitals(subject: Part, allowed: bool) -> list[Check]:
+    """All caps is red. A single word in capitals may be an acronym or may be shouting: code cannot tell, so it is
+    a warning for a person."""
+    if allowed:
+        return []
+    letters = [c for c in subject.text if c.isalpha()]
+    if len(letters) > 1 and all(c.isupper() for c in letters):
+        reason = "The subject is written in capitals; the rules do not allow all caps."
+        next_step = "Write the subject in normal case."
+        return [make_check(subject, "FR-15", "all caps", RED, subject.text, reason, next_step)]
+    shouting = [word for word in re.findall(r"[^\W\d_]{4,}", subject.text) if word.isupper()]
+    return [
+        make_check(
+            subject,
+            "FR-15",
+            "word in capitals",
+            WARNING,
+            word,
+            f'"{word}" is written in capitals; the rules do not allow all caps.',
+            "Keep it only if it is an acronym.",
+        )
+        for word in shouting
+    ]
+
+
+def _emoji(subject: Part, limit: int | None) -> list[Check]:
+    if limit is None:
+        return []
+    emoji = [c for c in subject.text if ord(c) >= FIRST_EMOJI and unicodedata.category(c) == "So"]
+    if len(emoji) <= limit:
+        return []
+    reason = f"The subject has {len(emoji)} emoji; the rules allow {limit} at most."
+    return [make_check(subject, "FR-15", "emoji", RED, "".join(emoji), reason, "Remove emoji from the subject.")]
+
+
+def _repeats_subject(preview: Part, subject: Part, allowed: bool) -> list[Check]:
+    if allowed or not is_verbatim(subject.text, preview.text):
+        return []
+    reason = "The preview repeats the subject; the rules ask for a preview that adds something new."
+    return [make_check(preview, "FR-15", "repeats subject", RED, subject.text, reason, "Rewrite the preview.")]
+
+
+def _fixed_line(part: Part, expected: str, label: str) -> list[Check]:
+    """The greeting and the sign-off must be the rules' own text, after turning line breaks into spaces and
+    ignoring a final period."""
+    if not expected:
+        return []
+    if normalise(part.text).removesuffix(".") == normalise(expected).removesuffix("."):
+        return [make_check(part, "FR-15", label, GREEN, part.text, f"The {label} matches the rules.")]
+    reason = f'The {label} is not the one the rules give: "{expected}".'
+    return [make_check(part, "FR-15", label, RED, part.text, reason, f"Use the {label} from the rules.")]
+
+
+def _body_words(draft: Draft, minimum: int | None, maximum: int | None) -> list[Check]:
+    if minimum is None and maximum is None:
+        return []
+    count = sum(word_count(sentence.text) for sentence in draft.body)
+    if minimum is not None and maximum is not None:
+        wanted = f"{minimum}{EN_DASH}{maximum}"
+    else:
+        wanted = f"at least {minimum}" if minimum is not None else f"at most {maximum}"
+    too_few = minimum is not None and count < minimum
+    too_many = maximum is not None and count > maximum
+    whole = whole_draft(draft)
+    if not too_few and not too_many:
+        return [make_check(whole, "FR-15", "body words", GREEN, "", f"{count} words ({wanted}).")]
+    reason = f"The body has {count} words; the rules ask for {wanted}."
+    next_step = "Shorten the body." if too_many else "Add to the body."
+    return [make_check(whole, "FR-15", "body words", RED, "", reason, next_step)]
+
+
+def _proof_points(draft: Draft, required: int | None) -> list[Check]:
+    """The proof points the draft declares, counted once each wherever they are used."""
+    if required is None:
+        return []
+    used = list(dict.fromkeys(pp for part in cited_parts(draft) for pp in part.proof_point_ids))
+    count, span = len(used), ", ".join(used)
+    whole = whole_draft(draft)
+    plural = "proof point" if count == 1 else "proof points"
+    if count == required:
+        reason = f"{count} {plural} ({span}), as the rules ask." if span else "No proof point, as the rules ask."
+        return [make_check(whole, "FR-15", "proof points", GREEN, span, reason)]
+    reason = f"The draft uses {count} {plural}" + (f" ({span})" if span else "") + f"; the rules ask for {required}."
+    next_step = "Keep only the strongest proof point." if count > required else "Add an approved proof point."
+    return [make_check(whole, "FR-15", "proof points", RED, span, reason, next_step)]
+
+
+def _button(button: Part, starts_with_verb: bool) -> list[Check]:
+    words = re.findall(r"[^\W_]+(?:'[^\W_]+)?", button.text)
+    if not words:
+        return [make_check(button, "FR-15", "button", RED, button.text, "The button has no text.", "Write a button.")]
+    if not starts_with_verb:
+        return []
+    first = words[0]
+    if first.casefold() in BUTTON_VERBS:
+        return [make_check(button, "FR-15", "button", GREEN, first, f'The button starts with the verb "{first}".')]
+    reason = f'The rules ask for a button that starts with a verb, and code does not know "{first}" as one.'
+    next_step = "Please check that the button starts with a verb."
+    return [make_check(button, "FR-15", "button", WARNING, first, reason, next_step)]

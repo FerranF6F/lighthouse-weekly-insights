@@ -1,0 +1,196 @@
+"""The checker on the kit: references (FR-13), always-red claims (FR-17), product facts not in the brief (FR-18),
+banned words (FR-19) and the re-check on every edit (FR-20)."""
+
+from __future__ import annotations
+
+import time
+
+from app.contracts import CheckStatus
+
+from .checks_kit import (
+    APPROVAL_MODE_INDEX,
+    BLOG_CHECK_1,
+    BLOG_CHECK_4,
+    BRIEF_OWNER,
+    blog,
+    checks_of,
+    example_draft,
+    run_checks,
+    with_sentence,
+)
+
+GREEN, WARNING, AMBER, RED = CheckStatus.GREEN, CheckStatus.WARNING, CheckStatus.AMBER, CheckStatus.RED
+
+
+def sentence_checks(requirement: str, text: str, *source_ids: str, proof_point_ids: tuple[str, ...] = ()):
+    draft, index = with_sentence(text, *source_ids, proof_point_ids=proof_point_ids)
+    return checks_of(run_checks(draft), requirement, index=index)
+
+
+# ---------------------------------------------------------------- FR-13 · every reference exists
+
+
+def test_fr13_the_example_draft_cites_only_sources_that_exist():
+    assert checks_of(run_checks(example_draft()), "FR-13") == []
+
+
+def test_fr13_a_sentence_citing_a_call_that_does_not_exist_is_red():
+    [check] = sentence_checks("FR-13", "Owners want to see each change first.", "call_005", "call_999")
+
+    assert check.status is RED and "call_999" in check.reason and check.next_step
+
+
+def test_fr13_a_sentence_citing_a_section_that_does_not_exist_is_red():
+    missing = blog(BLOG_CHECK_1).split("#")[0] + "#99"
+
+    [check] = sentence_checks("FR-13", "Start with the next fortnight.", missing)
+
+    assert check.status is RED and missing in check.reason
+
+
+def test_fr13_a_proof_point_that_does_not_exist_is_red():
+    [check] = sentence_checks("FR-13", "Rates change when demand does.", proof_point_ids=("PP9",))
+
+    assert check.status is RED and "PP9" in check.reason
+
+
+def test_fr13_a_part_that_cites_nothing_is_a_warning():
+    [check] = sentence_checks("FR-13", "A short weekly habit adds up quickly.")
+
+    assert check.status is WARNING and check.next_step
+
+
+# ---------------------------------------------------------------- FR-17 · always red
+
+
+def test_fr17_we_guarantee_is_red():
+    [check] = sentence_checks("FR-17", "We guarantee better rates for your rooms.", blog(BLOG_CHECK_1))
+
+    assert check.status is RED and check.span == "guarantee"
+    assert "Any guaranteed uplift or percentage guarantee." in check.reason  # the brief's own rule
+
+
+def test_fr17_you_will_get_at_least_10_percent_more_is_red():
+    [check] = sentence_checks("FR-17", "With smart pricing you will get at least 10% more.", blog(BLOG_CHECK_1))
+
+    assert check.status is RED and "10%" in check.span
+
+
+def test_fr17_coming_in_q1_is_red():
+    [check] = sentence_checks("FR-17", "A direct connection to more systems is coming in Q1.", blog(BLOG_CHECK_1))
+
+    assert check.status is RED and check.span == "coming in Q1"
+    assert "Statements about features on the roadmap." in check.reason
+
+
+def test_fr17_a_competitor_named_in_the_calls_is_red():
+    [check] = sentence_checks("FR-17", "Unlike RateWise, you see the reason for each change.", blog(BLOG_CHECK_4))
+
+    assert check.status is RED and check.span == "RateWise"
+    assert "Comparisons that name competitors." in check.reason
+
+
+def test_fr17_other_promises_and_roadmap_phrasing_are_red():
+    for sentence in (
+        "Your revenue will grow by 15% this winter.",
+        "Smart pricing will boost your bookings.",
+        "We are working on a mobile report.",
+        "The new report will be available next month.",
+        "Results guaranteed.",
+    ):
+        checks = sentence_checks("FR-17", sentence, blog(BLOG_CHECK_1))
+        assert [c.status for c in checks] == [RED], sentence
+
+
+def test_fr17_ordinary_sentences_are_not_red():
+    assert checks_of(run_checks(example_draft()), "FR-17") == []
+    for sentence in (
+        "With more bookings coming in this weekend, check your rates.",
+        "Next month's review will be faster with a short log.",
+        "Your rates will follow demand when your town is busy.",
+    ):
+        assert sentence_checks("FR-17", sentence, blog(BLOG_CHECK_1)) == [], sentence
+
+
+# ---------------------------------------------------------------- FR-18 · product facts not in the brief
+
+
+def test_fr18_a_sentence_about_approval_mode_is_amber_and_says_not_in_brief_v23():
+    [check] = checks_of(run_checks(example_draft()), "FR-18", index=APPROVAL_MODE_INDEX)
+
+    assert check.status is AMBER and check.span == "Approval mode"
+    assert "not in brief v2.3" in check.reason
+    assert check.approver == BRIEF_OWNER and BRIEF_OWNER in check.next_step
+
+
+def test_fr18_a_product_fact_the_brief_mentions_is_not_flagged():
+    assert sentence_checks("FR-18", "Nightly rate updates keep you current.", blog(BLOG_CHECK_1)) == []
+
+
+# ---------------------------------------------------------------- FR-19 · banned words
+
+
+def test_fr19_cutting_edge_and_adr_are_red():
+    [cutting_edge] = sentence_checks("FR-19", "Our cutting-edge pricing does the work.", blog(BLOG_CHECK_1))
+    [adr] = sentence_checks("FR-19", "Keep your ADR healthy on quiet nights.", blog(BLOG_CHECK_1))
+
+    assert cutting_edge.status is RED and cutting_edge.span == "cutting-edge"
+    assert adr.status is RED and adr.span == "ADR"
+
+
+def test_fr19_banned_words_match_whole_words_only():
+    assert sentence_checks("FR-19", "Check the address on your invoices.", blog(BLOG_CHECK_1)) == []
+
+
+# ---------------------------------------------------------------- FR-20 · the re-check
+
+
+def test_fr20_the_example_draft_is_blocked_only_by_its_product_fact_claim():
+    [blocking] = run_checks(example_draft()).blocking()
+
+    assert blocking.requirement == "FR-18" and blocking.index == APPROVAL_MODE_INDEX
+
+
+def test_fr20_checks_rerun_on_the_kit_in_under_half_a_second():
+    draft = example_draft()
+    run_checks(draft)  # the kit's files are read once by the test helper, outside the budget
+
+    started = time.perf_counter()
+    run_checks(draft)
+    elapsed = time.perf_counter() - started
+
+    assert elapsed < 0.5, f"{elapsed:.3f} s"
+
+
+def test_fr20_an_edited_sentence_gets_new_check_ids_and_its_approval_no_longer_covers_it():
+    draft = example_draft()
+    [claim] = run_checks(draft).blocking()
+    approved = frozenset({claim.id})
+    assert run_checks(draft).blocking(approved) == []  # same text, same id: the approval holds
+
+    draft.body[APPROVAL_MODE_INDEX].text = draft.body[APPROVAL_MODE_INDEX].text.replace("one click", "a click")
+    [reopened] = run_checks(draft).blocking(approved)
+
+    assert reopened.id != claim.id and reopened.index == APPROVAL_MODE_INDEX
+
+
+def test_fr20_parts_that_were_not_edited_keep_their_check_ids():
+    draft = example_draft()
+    before = {(c.index, c.span): c.id for c in checks_of(run_checks(draft), "FR-16", part="body")}
+
+    draft.body[0].text = "Pricing your rooms should not eat your week."
+    after = {(c.index, c.span): c.id for c in checks_of(run_checks(draft), "FR-16", part="body")}
+
+    assert before == after
+
+
+def test_fr20_check_ids_are_unique_and_every_check_that_is_not_green_says_what_to_do():
+    draft, _ = with_sentence(
+        "We guarantee a cutting-edge 25% uplift, coming in Q1, unlike RateWise.", "call_999", blog(BLOG_CHECK_1)
+    )
+    checks = run_checks(draft).checks
+
+    assert len({check.id for check in checks}) == len(checks)
+    for check in checks:
+        assert check.reason
+        assert check.status is GREEN or check.next_step, check

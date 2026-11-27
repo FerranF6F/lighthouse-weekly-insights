@@ -1,0 +1,71 @@
+"""Step 6 · Check the draft: the entry function (FR-13, FR-15 to FR-20).
+
+Plain code, no model, fast enough to run again on every edit (FR-20). Everything the checker knows about the week
+comes from its inputs: the knowledge compiled from the brief, the rules and the blog post, the citable source texts,
+and the competitor names found in the calls. Green only on an exact match with the week's documents; anything code
+cannot place is amber or a warning for a person, never green.
+"""
+
+from __future__ import annotations
+
+from ..contracts import AssetRole, Check, CheckResult, CheckStatus, Draft, Knowledge, SourceText
+from .format_rules import check_format
+from .numbers import check_numbers, index_sources
+from .parts import Part, cited_parts, make_check
+from .words import check_always_red, check_banned_words, check_product_facts
+
+
+def check_draft(
+    draft: Draft, knowledge: Knowledge, source_texts: list[SourceText], competitor_names: list[str]
+) -> CheckResult:
+    """Every check of the draft: format, references, banned words, always-red claims, product facts and numbers.
+
+    `source_texts` holds everything a part can cite (FR-13): the sections of the week's documents, each with its
+    heading, the calls and the proof points. A check's id changes with any edit to its part, so an approval stops
+    covering an edited sentence.
+    """
+    sources = index_sources(source_texts, knowledge.claims)
+    brief, owner = _brief(knowledge)
+    known = {text.id for text in source_texts}
+    checks = check_format(draft, knowledge.rules)
+    for part in cited_parts(draft):
+        checks += _references(part, known)
+        checks += check_banned_words(part, knowledge.claims)
+        checks += check_always_red(part, knowledge.claims, competitor_names)
+        checks += check_product_facts(part, knowledge.product_facts, brief, owner)
+        checks += check_numbers(part, sources, owner)
+    unique: dict[str, Check] = {}
+    for check in checks:  # the same number twice in a sentence gets one check
+        unique.setdefault(check.id, check)
+    return CheckResult(checks=list(unique.values()))
+
+
+def _brief(knowledge: Knowledge) -> tuple[str, str]:
+    """How a reason names the brief ("brief v2", or "the brief" without a version), and the brief's owner as the
+    knowledge names it ("" when it names none)."""
+    info = next((source for source in knowledge.sources if source.role is AssetRole.BRIEF), None)
+    owner = info.owner if info else ""
+    version = (knowledge.claims.brief_version or (info.version if info else "")).strip()
+    if not version:
+        return "the brief", owner
+    return (f"brief v{version}" if version[0].isdigit() else f"brief {version}"), owner
+
+
+def _references(part: Part, known: set[str]) -> list[Check]:
+    """FR-13: every id the part cites exists in the week's source texts; a part that cites nothing cannot be traced."""
+    if not part.cited:
+        reason = "This part cites no source, so the reviewer cannot trace where it comes from."
+        return [make_check(part, "FR-13", "no source", CheckStatus.WARNING, part.text, reason, "Add its source.")]
+    return [
+        make_check(
+            part,
+            "FR-13",
+            f"reference {source_id}",
+            CheckStatus.RED,
+            part.text,
+            f'It cites "{source_id}", which is not in this week\'s documents.',
+            "Cite a source that exists, or remove what it supports.",
+        )
+        for source_id in part.cited
+        if source_id not in known
+    ]

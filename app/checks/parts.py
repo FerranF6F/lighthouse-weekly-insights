@@ -1,0 +1,90 @@
+"""Step 6 · Check the draft: the parts a check points at, and how a check gets its id (FR-13, FR-20).
+
+A check's id is a hash of its requirement, the rule that made it, the part, the body index, the part's full text and
+the span. Any edit to a part gives its checks new ids, so an approval given to a check id stops covering a sentence
+once it is edited (FR-20, `CheckResult.blocking`).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass
+
+from ..contracts import Check, CheckStatus, Draft, DraftPart, DraftPartName
+from ..text import normalise
+
+# What one normalised character may look like in the original text (app/text.py unifies the same variants).
+_DASHES = "".join(map(chr, (0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2212)))
+_VARIANTS = {
+    " ": r"\s+",
+    "-": f"[-{_DASHES}]",
+    "'": f"['{chr(0x2018)}{chr(0x2019)}]",
+    '"': f'["{chr(0x201C)}{chr(0x201D)}]',
+}
+
+
+@dataclass(frozen=True)
+class Part:
+    """One place in the draft: the subject, the preview, the greeting, a body sentence, the button, the sign-off, or
+    the whole draft. `cited` holds every id the part cites, source ids first, without repeats."""
+
+    name: DraftPartName
+    text: str
+    index: int | None = None
+    cited: tuple[str, ...] = ()
+    proof_point_ids: tuple[str, ...] = ()
+
+
+def part_of(name: DraftPartName, draft_part: DraftPart, index: int | None = None) -> Part:
+    cited = tuple(dict.fromkeys([*draft_part.source_ids, *draft_part.proof_point_ids]))
+    return Part(name, draft_part.text, index, cited, tuple(dict.fromkeys(draft_part.proof_point_ids)))
+
+
+def cited_parts(draft: Draft) -> list[Part]:
+    """The parts that cite sources, in reading order: subject, preview, body sentences and the button."""
+    body = [part_of("body", sentence, index) for index, sentence in enumerate(draft.body)]
+    return [part_of("subject", draft.subject), part_of("preview", draft.preview), *body, part_of("cta", draft.cta)]
+
+
+def whole_draft(draft: Draft) -> Part:
+    """The draft as one part, for checks about the draft as a whole: any edit anywhere gives them new ids."""
+    texts = [draft.subject.text, draft.preview.text, draft.greeting, *(s.text for s in draft.body), draft.cta.text]
+    return Part("draft", "\n".join([*texts, draft.sign_off]))
+
+
+def span_of(fragment: str, text: str) -> str:
+    """The fragment as the text writes it, for the span of a check. `app.text.is_verbatim` decides whether the
+    fragment is there; this only recovers its spelling in the part (its case, its dash, its quotes)."""
+    wanted = normalise(fragment)
+    pattern = "".join(_VARIANTS.get(char, re.escape(char)) for char in wanted)
+    start = r"(?<!\w)" if re.match(r"\w", wanted) else ""  # whole words, as is_verbatim matches them
+    end = r"(?!\w)" if re.match(r"\w", wanted[-1:]) else ""
+    match = re.search(start + pattern + end, text, re.IGNORECASE)
+    return match.group(0) if match else fragment
+
+
+def make_check(
+    part: Part,
+    requirement: str,
+    rule: str,
+    status: CheckStatus,
+    span: str,
+    reason: str,
+    next_step: str = "",
+    approver: str = "",
+) -> Check:
+    """A check on one part. `rule` names what was checked (for example "subject length"), so that two checks on the
+    same span of the same part, such as a part's length and its capitals, still get different ids."""
+    key = "\x1f".join([requirement, rule, part.name, str(part.index), part.text, span])
+    return Check(
+        id=hashlib.sha256(key.encode("utf-8")).hexdigest()[:16],
+        requirement=requirement,
+        status=status,
+        part=part.name,
+        index=part.index,
+        span=span,
+        reason=reason,
+        next_step=next_step,
+        approver=approver,
+    )
