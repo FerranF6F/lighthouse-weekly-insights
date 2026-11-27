@@ -3,6 +3,9 @@
 Documents become sections: every heading starts one, and the text before the first heading forms its own. Tables
 become one line per row, cells joined by " | ". Spreadsheets become the header row of the first sheet with data
 and one record per non-empty row, every value as text and dates as YYYY-MM-DD.
+
+A file that cannot be read, because of its type or because it is damaged, does not stop the run: it comes back as
+not an email asset, with the reason in plain words, so the reviewer sees it (constitution, principle 4).
 """
 
 from __future__ import annotations
@@ -22,7 +25,7 @@ NOT_CLASSIFIED = "Not classified yet."
 
 
 def read_asset(path: Path) -> Asset:
-    """Read one file. Its role stays unknown until role detection runs."""
+    """Read one file. Its role stays unknown until role detection runs, unless the file cannot be read."""
     data = path.read_bytes()
     sha256 = hashlib.sha256(data).hexdigest()
     asset = Asset(
@@ -34,12 +37,22 @@ def read_asset(path: Path) -> Asset:
         role_reason=NOT_CLASSIFIED,
     )
     suffix = path.suffix.lower()
-    if suffix == ".docx":
-        asset.title, asset.sections = read_docx(path, asset.key)
-    elif suffix == ".xlsx":
-        asset.columns, asset.rows = read_xlsx(path)
-    else:
-        asset.role_reason = f"Not read: {suffix or 'files without an extension'} is not a supported file type."
+    if suffix not in (".docx", ".xlsx"):
+        kind = f"{suffix} is" if suffix else "a file without an extension is"
+        return _not_read(asset, f"{kind} not a supported file type; only .docx and .xlsx files are read")
+    try:
+        if suffix == ".docx":
+            asset.title, asset.sections = read_docx(path, asset.key)
+        else:
+            asset.columns, asset.rows = read_xlsx(path)
+    except Exception:  # the parsers fail in many ways on a damaged file; none of them may stop the run
+        return _not_read(asset, f"the file could not be read as {suffix}; it may be damaged or saved in another format")
+    return asset
+
+
+def _not_read(asset: Asset, why: str) -> Asset:
+    """The asset of a file that cannot be read: not an email asset, for sure, and why."""
+    asset.role, asset.role_confident, asset.role_reason = AssetRole.NOT_EMAIL_ASSET, True, f"Not read: {why}."
     return asset
 
 
