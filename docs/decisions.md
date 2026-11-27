@@ -101,3 +101,68 @@ spec, with the user's approval, before the code. Why: it gives each parallel cod
 checkable at two levels (spec covers the case; code meets the spec), and it gives a traceable story for Q4. Spec Kit's
 own tooling would add dozens of template files to a repository that Lighthouse will read, against "clarity over
 volume".
+
+## Spec review with the user (W0.0, 2026-11-27)
+
+**D-18 · Two kinds of numbers.**
+A number that states a result (a percentage, a multiple such as "three times" or "half", a money amount) must be an
+approved proof point with all its limiting elements. Any other number (a count, a duration, a date) must appear in the
+source its sentence cites. Constitution principle 2 changed accordingly. Why: with "every number must be a proof
+point", "the next 14 days" or "five checks" would be red, and an email full of false reds teaches the owner to ignore
+red, like a car alarm that goes off every night.
+
+**D-19 · Code is fail-safe, and the LLM may only add warnings.**
+Patterns in code describe the language (how English writes numbers, percentages and promises), never the kit. Code
+says green only on an exact match with the week's documents; anything it cannot recognise is amber for a person.
+Where patterns cannot be complete (paraphrased promises, results without a percentage, instructions hidden in data),
+a second LLM read flags sentences, and its flags can only raise warnings, never clear them. Why: the assets will change
+in the interview; when a pattern misses, the failure must be an extra amber, not an unapproved claim sent to
+thousands of hotels. The red-team asset set, built without reading the code, tests this before the interview.
+
+**D-20 · An amber claim blocks approval until its owner approves it.**
+Warnings that are not claims (an overdue source) are shown and do not block. Why: if amber could be approved without
+PMM, the PMM step would be optional, and the most damaging failure would stay possible. The owner is never stuck:
+removing or rewriting the sentence clears it.
+
+**D-21 · Prompts are application code: no kit content in them.**
+Examples inside prompts are invented. `tests/test_no_kit_content.py` fails if a distinctive kit name, number or id, or
+any run of six or more words from the kit, shows up in `app/`. Why: the app must run on assets nobody has seen yet,
+and a rule that is only remembered is not enforced.
+
+**D-22 · Small and well structured.**
+One folder per step with one entry function; shared services (ingest, knowledge, calls, voice of customer, checks)
+apart from the email app (`weekly_email/`) and the OS layer (`os/`); modules talk only through the contracts;
+dependencies point one way, checked by `tests/test_architecture.py`. Constitution principle 10 changed accordingly.
+Why: easy to read in an interview, and a second Marketing OS app reuses the shared services without touching them.
+
+**D-23 · The real model by default; `fake` only for tests and as an explicit backup.**
+The case gives no API and no key, and asks for real AI use, so the app runs on Gemini with the user's own key.
+`fake` answers only requests it has recorded, so on other assets it fails like an outage and can never put kit
+content into a run. Without a key the app says so and shows the evidence pack without a draft. A fault can be
+simulated on demand for the demo. Why: tests must be offline, free, fast and repeatable; the product must be real.
+In production the model is reached through Vertex AI on the shared platform.
+
+**D-24 · Product facts come from the week's blog post.**
+The kit has no product-facts source; the blog post is the published, dated description of what the product does
+(for example a feature introduced in October). Facts are verified verbatim and marked when the brief does not mention
+them. Why: outdated rep answers and "not in brief" claims both need current product facts. In production this is a
+source owned by Product.
+
+**D-25 · Asset roles are detected by code; the owner decides when code is unsure.**
+Why: classifying a handful of very different documents does not need a model, and the worst case of a miss is one
+click by the owner, not a wrong guess.
+
+**D-26 · Angles and the first draft in one request; at most five requests per first run.**
+Knowledge (only when its files change), voice of customer, angles with the first draft, at most one repair, and the
+second read. Refines D-09. Why: latency, cost and the model's rate limit, while spending the one extra request on the
+failure that would do the most damage.
+
+**D-27 · The proof point coverage gap is told, not computed.**
+The 8% proof point covers hotels with 40+ rooms while about two in three of the audience are smaller. Computing this
+would need code that understands this kit's qualifier and its rooms column. Why: it would be tied to the kit; it is
+reported in the memo and the interview as a finding of the analysis instead.
+
+**D-28 · Every run is recorded.**
+The model and its version, retries, fallback and repair, requests, checks by colour, the owner's edits and the minutes
+from draft to approval. Why: without it, "how do you know it is working and not just running?" and "which signals
+show drift?" have no answer from data.

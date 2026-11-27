@@ -22,94 +22,160 @@ Owner:                                          review (2 min) → SEND
 
 | # | Step | LLM or code | Output |
 |---|---|---|---|
-| 1 | Read the assets | Code | Text by section (docx) and rows (xlsx), each with its file name, title and dates |
-| 2 | Compile the knowledge | LLM proposes, code verifies | Claims register from the brief; format and vocabulary rules from the rules document; freshness of each source |
+| 1 | Read the assets | Code | Text by section (docx) and rows (xlsx), each with its file name, title, dates and role |
+| 2 | Compile the knowledge | LLM proposes, code verifies | Claims register and product facts; format and vocabulary rules; freshness and owner of each source |
 | 3 | Clean the calls | Code | Usable calls plus an "ignored, and why" report |
-| 4 | Voice of customer | LLM extracts, code counts | Themes with call ids, quotes (original language and English), outdated rep answers, rep claims to flag |
-| 5 | Choose the angle | LLM proposes, owner picks | Two or three angles, each tied to the blog section and to evidence counts |
-| 6 | Write the draft | LLM | Subject, preview, body and call to action; every sentence tagged with its source and the proof point ids it uses |
-| 7 | Check the draft | Code (one LLM repair at most) | Green / amber / red checks with the exact span and the reason |
-| 8 | Review screen | Code | What the owner sees and does (below) |
+| 4 | Voice of customer | LLM extracts, code counts and verifies | Themes with call ids, quotes, outdated rep answers, rep issues, contradictions of the brief, competitor names |
+| 5 | Choose the angle and write the draft | LLM, one request | Two or three angles and the draft for the first; every sentence tagged with its sources |
+| 6 | Check the draft | Code, then one LLM second read | Green / amber / red checks with the exact span, the reason and what to do |
+| 7 | Review screen | Code | What the owner sees and does (below) |
+
+Model requests on a first run: at most five (knowledge when its files changed, voice of customer, angles with the
+first draft, one repair if red, the second read). A new week usually makes four, because the blog post is new and the
+knowledge is compiled again; a re-run on the same files makes three.
 
 ### Step 1 · Read the assets
-Readers for `.docx` (paragraphs with heading levels, lists, tables) and `.xlsx` (header row plus records). Assets are
-identified by role (brief, blog post, rules, calls, previous email), not by file name. Unknown structure is reported,
-not guessed.
+Readers for `.docx` (paragraphs with heading levels, lists, tables) and `.xlsx` (header row plus records). Code
+identifies each asset's role (brief, blog post, rules, calls, previous email) from its structure, for example a sheet
+of text rows with dates, or lines that start with a speaker label. When it is not sure, the owner picks the role (a
+drop-down in the UI, a flag in the CLI); the model never guesses. A file that is not an email asset is reported. A
+missing brief, rules document or blog post stops the run before drafting, with a clear message.
 
 ### Step 2 · Compile the knowledge
-The LLM turns the brief into a structured register: proof points with their mandatory qualifier, forbidden claim
-types, key messages, voice (use and avoid words), version, date, owner and review rhythm. The rules document becomes
-format rules (limits, greeting, sign-off, banned words, required parts) and the pre-send checklist. **Every extracted
-item is checked to appear verbatim in its source**; anything that does not is dropped and reported. Results are
-cached by file hash, so the same brief is compiled once. Freshness is computed against a configurable "as of" date
-(for example: last updated 14 Aug, quarterly review, so overdue in late November).
+One LLM request turns the brief and the rules into structured data:
+- From the brief: proof points with their **limiting elements** (the words of the approved wording and of the
+  qualifier that limit the claim), forbidden claim types, key messages, voice (use and avoid words), audience segment,
+  version, date, owner and review rhythm.
+- From the rules: limits, greeting, sign-off, banned words, required parts and the pre-send checklist.
+- From the blog post: **product facts** (a feature, what it does, when it was introduced), marked "not in brief" when
+  the brief does not mention them.
+
+**Every extracted item is checked to appear verbatim in its source**; anything that does not is dropped and reported.
+Results are cached by file hash, so the same brief is compiled once. Freshness is computed by code against a
+configurable "as of" date (for example: last updated 14 Aug, quarterly review, so overdue in late November). Owner and
+rhythm come from the asset, otherwise from the sources configuration, otherwise "no owner".
 
 ### Step 3 · Clean the calls
-Deterministic: keep the segment of the email's audience; drop exact duplicates; drop empty or failed recordings;
-collapse runs of identical lines; quarantine lines that look like instructions to an AI system (they never reach the
-model and are shown to the reviewer). Each dropped or changed item goes to the "ignored" report with its reason.
+Deterministic:
+- keep the segment of the email's audience;
+- drop duplicates (same date and same text after normalising whitespace and case);
+- drop failed recordings (no line of speech);
+- collapse repeated lines;
+- quarantine lines that address an AI system or try to change its instructions. They never reach a model and are
+  shown to the reviewer.
+
+Each dropped or changed item goes to the "ignored" report with its reason.
 
 ### Step 4 · Voice of customer
-One LLM request with all cleaned calls, each wrapped and labelled as data. For each call: the customer's need, a
-short quote in the original language with an English translation, whether the rep's answer is outdated given current
-product facts, and whether the rep made a claim that is not allowed. Code then aggregates counts per theme, by
-language and by date, and turns rep problems into signals.
+One LLM request with all cleaned calls and the replies to the previous email, each wrapped and labelled as data. The
+model returns:
+- a short list of themes, and for each call its theme;
+- the customer's need, with a short quote in the original language and an English translation;
+- rep answers that say a feature is not available;
+- rep statements that are not allowed (guarantees, roadmap) or that contradict a product fact;
+- calls and replies that contradict a proof point or a key message, or that ask for an action;
+- competitor names;
+- any line that looks like an instruction to an AI system.
 
-### Step 5 · Choose the angle
-The LLM proposes two or three angles that connect a section of the blog post with the strongest customer evidence,
-each with a one-line rationale. The owner picks one; the first is the default.
+Code then checks every quote and name against the source text, counts themes by language and date, flags as outdated
+the answers dated before a feature was introduced, removes flagged instruction lines before drafting, and turns rep
+issues, outdated answers, contradictions and replies that ask for an action into signals routed by the teams
+configuration (the routing table is in FR-29).
 
-### Step 6 · Write the draft
-The LLM writes within the rules and may only use proof points from the register, citing them by id. The response is
-JSON: subject, preview, body sentences (each with source references and proof point ids) and the call to action.
+### Step 5 · Choose the angle and write the draft
+One LLM request proposes two or three angles that connect a section of the blog post with the strongest customer
+theme, each with a one-line rationale, and writes the draft for the first angle. Evidence counts next to each angle
+come from code, not from the model. The model writes within the rules, may only use proof points from the register,
+citing them by id, and tags every sentence with its sources. The response is JSON: angles, subject, preview, body
+sentences (each with source references and proof point ids) and the call to action. Picking another angle costs one
+more draft request.
 
-### Step 7 · Check the draft
-Plain code, run after every generation and after every edit by the owner:
+### Step 6 · Check the draft
+Plain code, run after every generation and after every edit by the owner, in under half a second:
 
-- **Format**: subject length, no all caps, emoji count; preview length and not repeating the subject; body word
-  count; one call to action whose text starts with a verb; exact greeting and sign-off.
-- **Vocabulary**: banned words from the brief and the rules (union).
-- **Numbers**: every number, in digits or in words ("three times", "twice", "half"), must match a proof point and the
-  sentence must contain that proof point's qualifier. Otherwise red (no match) or amber (a sourced number that is
-  not approved).
-- **Always red**: guarantees and promises of results, roadmap or future-feature statements, named competitors.
-- **Amber**: product facts used in the draft that are not in the brief; any source that is overdue for review.
+- **Format**: subject length, no all caps, emoji count; preview length and not containing the subject; body word
+  count (the words between the greeting and the sign-off, without the button); the number of proof points the rules
+  require; one call to action whose text starts with a known verb (otherwise a warning, "check the button"); exact
+  greeting and sign-off, compared after turning line breaks into spaces and ignoring a final period.
+- **References**: every source that the subject, the preview, a sentence or the button cites exists (otherwise red).
+- **Vocabulary**: banned words from the brief and the rules (union), red.
+- **Numbers**: code finds digits, percentages, money and English number words ("two" upwards, "twice", "half",
+  "double", "times"; "one" is too common as a pronoun to count). A section includes its heading, and a cited proof
+  point covers the numbers in its own wording and qualifier. Then:
+
+  | The number | Found in | Result |
+  |---|---|---|
+  | States a result (%, a multiple, money) | a proof point, and the sentence has all its limiting elements | green |
+  | States a result | a proof point, but a limiting element is missing | red, naming what is missing |
+  | States a result | no proof point, but a cited source contains it | amber claim: sourced, not approved, ask PMM |
+  | States a result | nothing | red |
+  | Anything else (a count, a duration, a date) | a cited blog or brief section, or a cited proof point | green |
+  | Anything else | a cited call | warning: "number from a call, check it" |
+  | Anything else | only a source the sentence does not cite | warning: "cite its source" |
+  | Anything else | none of the week's documents | red |
+
+- **Always red**: guarantees and promises of results, roadmap or future-feature statements, named competitors. English
+  phrase patterns plus the competitor names found in step 4.
+- **Amber claims, blocking**: a result number that is sourced but not approved; a product fact that is not in the
+  brief; a sentence flagged by the second read. Each blocks approval until the brief's owner approves it or the
+  sentence changes. An approval covers the exact sentence it was given; editing it opens the claim again.
+- **Warnings, not blocking**: a number cited from a call or from the wrong source; a button whose first word is not a
+  known verb; a source overdue for review.
 - **Links**: UTM parameters added to every link by code.
 
 If anything is red, the draft goes back to the LLM once with the exact failures. If it is still red, it is shown red.
-Nothing is hidden and nothing red can be approved.
 
-### Step 8 · The review screen
+Then the **second read**: one LLM request reads the final draft against the claims register and lists the sentences
+that promise, compare, state a result or state a product fact that the register does not cover. Code checks that each
+flagged sentence is in the draft, and each one becomes an amber claim. The second read can only add warnings, never
+clear one. It runs again at approval if the owner has changed the text.
+
+Nothing is hidden, and nothing red or pending can be approved.
+
+### Step 7 · The review screen
+
+The owner first uploads the week's files (or picks a sample folder), checks the roles the app detected and gives the
+link the button should open (for example the blog post's address). Then:
 
 ```
 DRAFT · Weekly Insights · Independents                      as of 2026-11-27
-Subject: Ten minutes each Monday, rates on track       39/45 ✅
-Preview: Five quick checks that catch most pricing mistakes.   51/90 ✅
+ANGLE  (•) See changes before they go live   ( ) Five checks, one habit   ( ) Local events
+
+Subject: A Monday habit for your hotel rates           35/45 ✅   [blog: intro]
+Preview: Five checks that fit into a Monday morning.   43/90 ✅   [blog: intro]
 
 Hi {{first_name}},
-Ten minutes each Monday keeps your rates on track.
-This week's insight: start with the next 14 days. ...
-Want to see changes before they go live? Approval mode shows each suggested
-rate with its reason, and you approve it with one click.
-Hotels using Pricing Manager see an average 8% RevPAR uplift in the first
-six months (2025 customer study, hotels with 40+ rooms).
-[Read the five checks]
+Pricing your rooms should not take over your week.                    [brief: key messages]
+A few minutes each Monday is enough to catch most of what matters.    [blog: intro]
+This week's insight: start with the next 14 days, because that is
+where small pricing mistakes cost the most.                            [blog: 1]
+Dates further out change slowly, so they can wait.                    [blog: 1]
+Next, look at the biggest price moves and check that each makes sense. [blog: 2]
+Then compare your weekends with what's on in town.                    [blog: 3]
+Many of you told us you want to see changes before they go live.      [calls: theme 1]
+Approval mode does exactly that: Pricing Manager suggests a change,
+shows the reason, and you approve it with one click.                  [blog: 4]
+Hotels using Pricing Manager see an average 8% RevPAR uplift in the
+first six months (2025 customer study, hotels with 40+ rooms, n=310).  [PP1]
+A short weekly habit adds up quickly.                                  [blog: why it matters]
+[Read the five checks]                                                 [blog: intro]
 Warm regards,
 The Lighthouse team
 
 CHECKS
-✅ 127 words (120–150) · one button, starts with a verb · greeting and sign-off
-✅ "8% RevPAR…" matches proof point PP1 and carries its qualifier
-   (the blog stated it without the qualifier: not copied)
-⚠️ "Approval mode" is not in brief v2.3          [Ask PMM]
-⚠️ Brief v2.3 is overdue for its quarterly review (owner: PMM)
+✅ 136 words (120–150) · one proof point · one button, starts with a verb · greeting and sign-off
+✅ "8% RevPAR…" matches proof point PP1 with all its limiting elements
+   (the blog states it without them: not copied)
+✅ Every other number is in the source it cites (14 days, five checks; six, 2025, 40, 310 in PP1)
+⚠️ "Approval mode" is not in brief v2.3: blocks approval until PMM approves     [Ask PMM]
+ℹ️ Brief v2.3 is overdue for its quarterly review (owner: PMM): does not block
 
 WHY THIS ANGLE
-11 customer calls ask to see changes before they go live (6 in Dutch).
-Blog check 1 and check 4.
+11 calls in the call export ask to see changes before they go live (6 in Dutch);
+transcripts 2 and 4 say the same. Blog check 1 and check 4.
 
 IGNORED, AND WHY
-16 calls from other segments · 2 duplicates · 2 failed recordings
+17 calls from other segments (16 export rows, 1 transcript) · 2 duplicates · 2 failed recordings
 · 1 line addressed to AI systems (quarantined) · 1 call collapsed from 16,023 characters
 
 STILL MANUAL BEFORE SENDING
@@ -117,11 +183,15 @@ STILL MANUAL BEFORE SENDING
 Audience: standard Independents list minus active Sales sequences,
 unsubscribed contacts and support escalations.
 
-[Approve and export]   [Edit]   [Ask PMM]
+[Approve and export: blocked, 1 claim waiting on PMM]   [Edit]   [Ask PMM]
 ```
 
+This draft is the reference example for the checker's tests: it passes every format check, every number is green,
+and its only blocking item is the approval-mode claim.
+
 What keeps the review fast: one screen; every sentence traceable to its source; checks re-run instantly on edit
-(they are code); amber items come with a ready-made request for their owner; nothing the owner must hunt for.
+(they are code); every red or amber says in plain words what is wrong and what to do; amber items come with a
+ready-made request for their owner; nothing the owner must hunt for.
 
 What the owner does next: edits if needed, sends the PMM request for amber claims, and once nothing is red or
 pending, approves. Approval produces the HubSpot-ready export and records what the owner changed (used later to
@@ -134,40 +204,79 @@ Four screens on top of the app, all fed by real kit data:
 - **My work**: what is in progress for the selected team, and what waits on whom.
 - **Sources**: each source with owner, version, last update, review rhythm and status, and which apps use it. On the
   kit: the brief is overdue; the rules document is a static copy with no owner.
-- **Signals**: things that need action, routed to their owner. On the kit: to PMM, the approved PMS claim contradicted
-  by customers, the "only … local event data" message contradicted by a prospect, approval mode missing from the
-  brief, the proof point that covers only 40+ room hotels; to Sales enablement, reps promising guarantees and a rep
-  confusing approval mode with guardrails; to Demand Generation, a removal request in the previous email's replies.
+- **Signals**: things that need action, routed to their owner and remembered across runs (a signal seen again raises
+  its count instead of being duplicated). On the kit: to PMM, the approved PMS claim contradicted by customers, the
+  "only … local event data" message contradicted by a prospect, approval mode missing from the brief, and the overdue
+  brief; to Sales enablement, reps promising guarantees, a rep's roadmap statement, a rep confusing approval mode
+  with guardrails, and the answers made outdated by approval mode; to Demand Generation, a removal request in the
+  previous email's replies. A team also sees, for information, the signals about the sources its apps use.
 - **Approvals**: the PMM inbox. A request from the email app shows the claim, the sentence and the source; PMM
   approves or rejects; the email's check turns green or stays blocked.
 
-A "View as" selector switches team. `teams.yaml` (name may change in wave 0) says which apps each team sees and which
-sources each team owns. Example: Demand Generation sees the email app; PMM sees approvals and its sources; Field
-Marketing does not see the email app.
+A "View as" selector switches team. A teams configuration file (its name is fixed in wave 0) says which apps each
+team sees, which sources each team owns and where each kind of signal is routed. Example: Demand Generation sees the
+email app; PMM sees approvals and its sources; Field Marketing does not see the email app.
 
 ```
 ┌─ Marketing OS ──────────────────────────── View as: [Demand Generation ▾] ─┐
-│ My work │ Weekly Insights │ Sources │ Signals (2)                          │
+│ My work │ Weekly Insights │ Sources │ Signals (1)                          │
 ├────────────────────────────────────────────────────────────────────────────┤
 │ THIS WEEK                                                                  │
 │ ✉ Weekly Insights · Independents   Draft ready · 1 approval waiting on PMM │
 │ SIGNALS FOR YOU                                                            │
 │ 🔴 1 removal request not processed (reply to the 21 Oct email)             │
-│ 🟠 The brief your email uses is overdue for review (owner: PMM)            │
+│ SOURCES YOUR APPS USE                                                      │
+│ ℹ The positioning brief is overdue for review (owner: PMM)                 │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
+
+Every run is also recorded: the model that answered and its version, retries, fallback and repair, the number of
+requests, the checks by colour, the owner's edits and the minutes from draft to approval. This is what answers "is it
+working, not just running?" and shows drift (more edits or more reds week after week).
+
+## Code structure
+
+```
+app/
+  contracts.py        shared data models: the only interface between modules
+  config.py           settings from the environment, including the "as of" date
+  llm/                provider interface, gemini, fake, simulated faults
+  ── shared services (any future Marketing OS app reuses them) ──
+  ingest/             read docx and xlsx, detect asset roles
+  knowledge/          claims register, rules, product facts, freshness
+  calls/              clean calls, the "ignored" report
+  voc/                voice of customer
+  checks/             the deterministic checker
+  ── the app ──
+  weekly_email/       angles and draft, repair, second read, the pipeline that runs every step
+  ── the OS layer and the entry points ──
+  os/                 teams, sources, signals, approvals, run records (SQLite)
+  web/                FastAPI routes and the single HTML page
+  cli.py              command line: run on a folder, write the review pack
+```
+
+Rules: one folder per step with one entry function; modules talk only through `app/contracts.py`; dependencies point
+one way (`web`, `cli` → `weekly_email` → shared services → `contracts`, `llm`, `config`; `os` is used by
+`weekly_email` and `web`). A shared service never imports another shared service, `weekly_email`, `web` or `cli`. A
+second app (for example a LinkedIn post for the same segment) would be a new folder next to `weekly_email` that
+reuses the shared services without touching them. `tests/test_architecture.py` checks the import direction.
 
 ## Failure and low confidence
 
 | Situation | Behaviour |
 |---|---|
 | Model unavailable or slow | Retry, then fall back to the second model; if both fail, show the evidence pack without a draft |
+| No model configured | Say so; show the evidence pack without a draft |
+| `fake` provider on assets it has no recording for | Fails like an outage: evidence pack only, never kit content |
 | Model returns invalid JSON | One repair attempt with the validation error, then fail visibly |
+| A fault is simulated on demand (for the demo) | The same paths as a real fault, recorded in the run record |
 | Few usable calls | Banner "little customer evidence"; the angle relies on the blog post only |
 | A source is overdue | Banner on the source and a signal to its owner |
-| Blog contradicts the brief | The brief wins; the sentence is amber and PMM is asked |
-| Instruction-like text in data | Quarantined, shown in "ignored", never sent to the model |
-| Unknown asset structure | Reported as such; nothing guessed |
+| Blog contradicts the brief | The brief wins; the sentence is amber or red and PMM is asked |
+| Code cannot recognise something | Amber for a person, never green |
+| Instruction-like text in data | Quarantined, shown in "ignored", never sent to the drafting model |
+| Unknown asset structure | The owner picks the role; nothing guessed |
+| Missing brief, rules or blog | The run stops before drafting, with a clear message |
 
 ## Production shape (for Q3 and Q4)
 
@@ -175,6 +284,6 @@ Marketing does not see the email app.
   in Harbor; the source documents themselves, through their owners.
 - What needs a service: the checker, the claims register and its verification, call cleaning, the approval workflow
   and the connections to HubSpot and Slack. They run on the shared project platform (Cloud Run), triggered weekly
-  (for example by n8n), with run logs in BigQuery for monitoring.
+  (for example by n8n), with the model reached through Vertex AI and run records in BigQuery for monitoring.
 - The brief stops being a copied document and becomes a versioned register with an owner; apps read the current
-  version instead of holding copies.
+  version instead of holding copies. Product facts and the competitor list become sources with owners too.

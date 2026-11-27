@@ -34,7 +34,7 @@ Problems found against it:
 | C6 | Brief key message 1 vs calls | "Set it and forget it" / "hands-off by design" while the feature customers use and ask for is control (approval mode, a reason for each price) | Do not invent new positioning; flag the tension to PMM |
 | C7 | Reps in T2, `call_012`, `call_028` | "We guarantee at least 10% more revenue within the first year" (T2), "at least 12% more revenue" (012, 028) | Never let rep statements become copy; signal to Sales enablement and PMM |
 | C8 | Rep in T1 | StayDesk "on the roadmap for Q1" | Roadmap statements are not allowed |
-| C9 | PP1 vs audience | The audience is 10–60 rooms; PP1 only covers 40+ rooms. Among Independent rows of `03b`, 25 of 36 are below 40 rooms (about two in three) | Keep the qualifier; mention to PMM that the proof point covers a minority of the audience |
+| C9 | PP1 vs audience | The audience is 10–60 rooms; PP1 only covers 40+ rooms. Among Independent rows of `03b`, 25 of 36 are below 40 rooms (about two in three) | Keep the qualifier. The coverage gap is told in the memo and the interview, not computed by the app (D-27) |
 | C10 | Brief freshness | v2.3 dated 14 Aug 2026 with a quarterly review: due around 14 Nov 2026, overdue at the time of this week's email | Freshness warning on the source, signal to its owner |
 
 ## 2. The extended call export (`03b`)
