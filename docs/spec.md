@@ -22,12 +22,15 @@ table at the end; the lead updates it at merge time.
 The case asks to state assumptions and carry on. These hold for every requirement below.
 
 - **Audience.** The email's audience is the segment the brief names. Calls are matched to it through their segment
-  field; if no value matches, the owner picks the segment.
+  field; if no value matches, the owner picks the segment. When the brief could not be compiled (for example with no
+  model), the owner can give the audience; otherwise calls are cleaned without the segment filter and a banner says
+  so.
 - **Language.** The email is written in English; translation is out of scope (D-03). Language patterns in code
   describe English, never the kit.
 - **Product facts.** The kit has no product-facts source, so current product facts come from the week's blog post
   (FR-31). In production this is a source owned by Product.
-- **Competitors.** The kit has no competitor list, so competitor names are the ones the week's calls mention.
+- **Competitors.** The kit has no competitor list, so competitor names are the ones the week's calls mention and the
+  ones the brief names. A competitor named in no document is left to the second read (FR-33).
 - **Who receives it.** The list holds customers and prospects, so the call to action must make sense to both.
 - **Owners.** A source that names no owner, and has none in the sources configuration, is shown as "no owner"; the
   app never guesses one.
@@ -40,7 +43,10 @@ The case asks to state assumptions and carry on. These hold for every requiremen
 **FR-01 · Assets are identified by role, not by file name.** Given a folder of `.docx` and `.xlsx` files, code
 identifies the positioning brief, the blog post, the email rules, the call transcripts (both formats) and the previous
 email from their structure and content. When code is not sure, the owner picks the role; the model does not guess. A
-file that is not an email asset is reported as such. A missing brief, rules document or blog post is reported and the
+file that is not an email asset is reported as such; one that shows no sign of any email asset is reported as not an
+email asset, and the owner can still pick its role. A file that cannot be read is reported apart, with what to do
+("save it as .docx or .xlsx and add it again"). Two files that look like the same brief, rules document, blog post or
+previous email are left to the owner. A missing or unreadable brief, rules document or blog post is reported and the
 run stops before drafting. Acceptance: the six email assets of the kit are identified correctly, also after renaming
 them; `00` and `06` are reported as not email assets; a folder without the brief stops with a clear message (kit).
 
@@ -52,13 +58,14 @@ elements "average", "in the first six months", "2025 customer study", "hotels wi
 fabricated item injected into the model's response is dropped.
 
 **FR-03 · Format rules come from the rules document.** Length limits, greeting, sign-off, required parts, banned words
-and the pre-send checklist are read from the rules asset, not written in code. Checklist items the app cannot check
-are listed as manual. Acceptance: changing a limit in a rules variant changes the check without code changes.
+and the pre-send checklist are read from the rules asset, not written in code. Checklist items and format rules the app
+cannot check (for example "sentence case") are listed as manual, in the owner's checklist. Acceptance: changing a limit
+in a rules variant changes the check without code changes.
 
 **FR-04 · Every source shows its freshness and owner.** Status is current, due or overdue from its last update, its
-review rhythm and the "as of" date: the next review is the last update plus one rhythm period; a source is due in the
-14 days before that date and overdue after it. Owner and rhythm come from the asset when it states them, otherwise
-from the sources configuration; with neither, the source shows "no owner". An overdue source becomes a signal to its owner
+review rhythm and the "as of" date: the next review is the last update plus one rhythm period; a source is due in the 14
+days before that date and overdue after it. Owner and rhythm come from the asset when it states them, otherwise from the
+sources configuration; with neither, the source shows "no owner". An overdue source becomes a signal to its owner
 (FR-29). Acceptance: the brief is overdue (last updated 14 August 2026, reviewed quarterly) and PMM gets a signal; the
 rules document is a static copy with no owner (kit).
 
@@ -70,18 +77,20 @@ signal (kit).
 
 ## Customer calls
 
-**FR-05 · Only the email's audience counts.** Calls whose segment is not the email's audience are excluded and
-reported. A call's segment matches the audience the brief names when the two are equal ignoring case, punctuation and
-a final plural "s". Acceptance: 36 of 52 rows of the call export are kept, and 6 of the 7 transcripts (transcript 5,
-a chain, is excluded) (kit).
+**FR-05 · Only the email's audience counts.** Calls whose segment is not the email's audience are excluded and reported.
+A call's segment matches the audience the brief names when the two are equal ignoring case, punctuation, spaces and a
+final plural "s" ("Guest-house" matches "Guest houses"). When the audience is unknown (Assumptions), the segment filter
+is not applied. Acceptance: 36 of 52 rows of the call export are kept, and 6 of the 7 transcripts (transcript 5, a
+chain, is excluded) (kit).
 
-**FR-06 · Duplicates and failed recordings are dropped and reported.** A duplicate has the same date and the same
-text after normalising whitespace and case. A failed recording has no line of speech (it is empty or holds only
-bracketed notes). Acceptance: two duplicate pairs and two failed recordings reported; 32 usable rows of the export,
-plus the six transcripts (kit).
+**FR-06 · Duplicates and failed recordings are dropped and reported.** A duplicate has the same date and the same text
+after normalising whitespace and case. A failed recording has no line of speech (it is empty or holds only notes in
+square or round brackets). A fully blank row is not a call. Acceptance: two duplicate pairs and two failed recordings
+reported; 32 usable rows of the export, plus the six transcripts (kit).
 
-**FR-07 · Repeated padding is collapsed** before any text reaches the model. Acceptance: the 16,023-character row is
-reduced to its distinct lines and reported (kit).
+**FR-07 · Repeated padding is collapsed** before any text reaches the model. Padding is a line, or a block of lines,
+repeated back to back; it is kept once. A line that comes back later in the conversation stays. Acceptance: the
+16,023-character row is reduced to its distinct lines and reported (kit).
 
 **FR-08 · Instruction-like text in data is quarantined, in layers.** Code removes lines that address an AI system or
 try to change its instructions before any text reaches a model. Lines the voice-of-customer step flags as
@@ -121,7 +130,9 @@ picks one; the first is the default. Acceptance: every angle cites a blog sectio
 another angle produces a new draft.
 
 **FR-13 · The draft is structured and traceable.** Subject, preview, body sentences and one call to action; each of
-them lists its sources (blog section, call ids, proof point ids). Code checks that every reference exists.
+them lists its sources (blog section, call ids, proof point ids). Code checks that every reference exists among the
+sources the draft may cite: kept calls, sections and proof points; a dropped call (another segment, a duplicate) does
+not exist. A part that cites nothing is a warning.
 Acceptance: a sentence citing a call or a section that does not exist is red.
 
 **FR-14 · One repair attempt.** If the checker finds anything red, the draft goes back to the model once with the
@@ -130,7 +141,8 @@ one, the clean one is shown; when it returns red twice, the draft is shown red a
 
 **FR-33 · A second read for claims that patterns can miss.** After the final draft, and again at approval if the text
 has changed, the model reads the draft against the claims register and lists the sentences that promise, compare,
-state a result or state a product fact that the register does not cover. Code checks that each flagged sentence is in
+state a result or state a product fact that the register does not cover, or that make a claim the brief forbids and
+code does not check (for example a free trial). Code checks that each flagged sentence is in
 the draft; each one becomes an amber claim (FR-20). This read can only add warnings, never remove one. Acceptance: a
 paraphrased promise with no pattern word ("your bookings will go up") flagged by the model becomes amber; a flag that
 points to a sentence not in the draft is ignored and logged.
@@ -153,6 +165,11 @@ words.
   must match a proof point, and its sentence must contain every limiting element of that proof point; if one is
   missing, it is red and the reason names it. A result number that matches no proof point is amber when a source the
   sentence cites contains it (sourced, not approved) and red when none does.
+- A result number matches a proof point by the numbers of its wording, not of its qualifier. It is green only when
+  the sentence also keeps the proof point's wording verbatim (its final period aside); with every limiting element
+  but other wording, it is amber for the brief's owner.
+- A number followed by a comparative ("more", "less", "fewer", "extra", "faster", "higher", "lower") states a result,
+  and so does a number that a proof point's wording contains, whatever its form ("twelve more nights").
 - Any other number (a count, a duration, a date) is green when a blog or brief section the sentence cites contains
   it. It is a warning when the cited source is a call ("number from a call: check it") or when it appears only in a
   source the sentence does not cite ("cite its source"). It is red when none of the week's documents contains it.
@@ -164,24 +181,28 @@ all of them is green; the same sentence without "n=310" is red and names "n=310"
 amber; "the next 14 days" citing blog check 1 is green.
 
 **FR-17 · Always red: guarantees, roadmap statements and named competitors.** Code detects them with English phrase
-patterns (never kit content) and with the competitor names the voice-of-customer step found in the week's calls,
-checked against the call text. Acceptance: "we guarantee", "you will get at least 10% more", "coming in Q1" and a
-competitor named in the calls are each red.
+patterns (never kit content), with the competitor names the voice-of-customer step found in the week's calls, checked
+against the call text, and with the competitors the brief names; names match ignoring case. A competitor named in no
+document is left to the second read (FR-33). Acceptance: "we guarantee", "you will get at least 10% more", "coming in
+Q1" and a competitor named in the calls are each red.
 
 **FR-18 · Amber: product facts not in the brief.** A sentence that mentions a product fact (FR-31) that the brief
 does not mention is amber, names the brief's version and can be sent to PMM. Acceptance: a sentence about approval
 mode is amber with "not in brief v2.3" (kit).
 
-**FR-19 · Banned vocabulary is red.** The list is the union of the brief's and the rules' lists. Acceptance:
+**FR-19 · Banned vocabulary is red.** The list is the union of the brief's and the rules' lists. Words match as whole
+words, ignoring case; a hyphen and a space count as the same ("cutting edge" matches "cutting-edge"). Acceptance:
 "cutting-edge" and "ADR" are both red (kit).
 
 **FR-20 · Red and open claims block approval; every edit is re-checked.** Checks re-run on each edit without the
 model, in under half a second on the kit. A draft cannot be approved while any check is red, or while any claim is
 amber and not yet approved by its owner.
-- Amber claims block, and the brief's owner approves them: a result number that is sourced but not approved (FR-16),
-  a product fact not in the brief (FR-18), a sentence flagged by the second read (FR-33).
+- Amber claims block, and the brief's owner approves them: a result number that is sourced but not approved, or that
+  keeps a proof point's limiting elements in other words (FR-16), a product fact not in the brief (FR-18), a sentence
+  flagged by the second read (FR-33).
 - Warnings are shown and do not block: a number cited from a call or from the wrong source (FR-16), a button whose
-  first word is not a known verb (FR-15), an overdue source (FR-04).
+  first word is not a known verb (FR-15), a word in capitals in the subject (FR-15), a part that cites no source
+  (FR-13), an overdue source (FR-04).
 - An approval covers the exact sentence it was given; editing that sentence opens the claim again.
 
 Acceptance: an amber claim blocks approval until PMM approves it or the sentence changes; editing an approved
@@ -218,8 +239,10 @@ other assets. A model fault can be simulated on demand. Fewer than a configured 
 "little customer evidence" banner. Acceptance: a simulated outage of both models shows the evidence pack and the
 reason; the `fake` provider on the red-team assets drafts nothing and says why.
 
-**FR-26 · Different assets, no code changes.** Acceptance: with the live model, every red-team case in
-`fixtures/redteam/` shows its expected outcome; offline, reading and cleaning run on the red-team assets.
+**FR-26 · Different assets, no code changes.** So that attack drafts can be checked as a user would, the command
+line also checks a draft given as a file (parts, text and the sources each cites) against the week compiled from a
+folder. Acceptance: with the live model, every red-team case in `fixtures/redteam/` shows its expected outcome;
+offline, reading and cleaning run on the red-team assets, with the audience given by the owner.
 
 **FR-34 · Every run is recorded.** Each run stores the model that answered and its version, the retries, fallback and
 repair used, the number of model requests, the checks by colour, the owner's edits and the minutes from draft to
@@ -248,7 +271,9 @@ evidence. Routing comes from the teams configuration, which follows this table:
 | Rep answers made outdated by a product fact | FR-10 | Sales enablement |
 | A reply to the previous email that asks for an action | FR-32 | the email's owner |
 
-A team also sees, for information, the signals about the sources its apps use. Signals are stored: a signal seen
+An owner named in an asset maps to a team through the names in the teams configuration; an owner that matches no team
+goes to the email's owner team, with a note. A team also sees, for information, the signals about the sources its apps
+use. Signals are stored: a signal seen
 again in a later run updates its count and last-seen date instead of being duplicated. Acceptance (kit): PMM gets the
 contradicted PMS claim, the contested "only … local event demand data" message, approval mode missing from the brief
 and the overdue brief; Sales enablement gets the rep guarantees, the roadmap statement, the guardrails mix-up and the
@@ -283,7 +308,7 @@ Retries, fallbacks and JSON repairs are recorded (FR-34) but not counted here.
 |---|---|---|
 | FR-01 | W0 (readers), W1.1 (role override in W3.1 and W3.2) | approved |
 | FR-02, FR-03, FR-04, FR-31 | W2.1 (FR-04 display in W4.2) | approved |
-| FR-05, FR-06, FR-07 | W1.2 | approved |
+| FR-05, FR-06, FR-07 | W1.2 (FR-05 audience option in W3.1 and W3.2) | approved |
 | FR-08 | W0 (data wrapper), W1.2 (code layer), W2.2 (model flag), W3.1 (removal before drafting) | approved |
 | FR-09, FR-10, FR-11, FR-32 | W2.2 (routing in W4.2) | approved |
 | FR-12, FR-13, FR-14, FR-33 | W2.3 (FR-13's reference check in W1.3; angle choice and the second read at approval in W3.2) | approved |

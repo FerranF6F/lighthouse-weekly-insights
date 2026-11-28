@@ -181,3 +181,21 @@ a call's segment matches the brief's audience when the two are equal ignoring ca
 "the same text" for every step, and "the LLM only where language must be understood or written" becomes a test
 instead of a promise; (3) and (4) the spec left "due" and "matches" open, and two coders would have read them
 differently (a plural audience in the brief against a singular segment in the call export).
+
+## Wave 1 review (2026-11-28)
+
+**D-30 · Sixteen spec clarifications from the wave-1 reviews and the red team, approved by the user.**
+The code reviews and the red team's notes found cases the spec left open. Each one was settled on the fail-safe side:
+when code cannot be sure, amber or a warning for a person. Changed in the spec: the Assumptions (audience when the
+brief could not be compiled; competitors from the calls and the brief), FR-01 (unreadable files reported apart and
+treated as missing; look-alike files and files with no sign of an email asset left to the owner), FR-03 (unchecked
+format rules go to the owner's checklist), FR-05 (spaces ignored; no segment filter when the audience is unknown),
+FR-06 (round-bracket notes; blank rows), FR-07 (padding is repetition back to back), FR-13 (only kept calls,
+sections and proof points exist; a part citing nothing is a warning), FR-16 (green needs the proof point's wording
+verbatim; comparatives and numbers from a proof point's wording are results), FR-17 (competitors from the brief too,
+any case), FR-19 (whole words, any case, hyphen equals space), FR-20 (two more warnings), FR-26 (a command that checks
+a draft given as a file, so attacks run black-box), FR-29 (owner names map to teams through the configuration) and
+FR-33 (forbidden claims code does not check). Out of scope: the same conversation in both the export and the
+transcripts. Why: the most damaging failure is an unapproved claim reaching thousands of hotels as green (for example
+"8% drop in occupancy" passing because the number and the qualifier matched a proof point about RevPAR); an extra
+amber costs the owner one click.
