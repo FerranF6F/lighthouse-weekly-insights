@@ -1,7 +1,8 @@
 """Step 1's entry: the week's files, read from one folder and given their roles (FR-01).
 
 Also what the pipeline needs around the roles: the owner's choice when code is not sure, the files left out as not
-email assets, and the stop before drafting when the brief, the rules or the blog post is missing.
+email assets, and the stop before drafting when the brief, the rules or the blog post is missing, or when two files
+are confirmed for a role the run uses once.
 """
 
 from __future__ import annotations
@@ -17,8 +18,9 @@ ONE_PER_RUN = (AssetRole.BRIEF, AssetRole.RULES, AssetRole.BLOG_POST, AssetRole.
 
 
 class MissingAssetsError(Exception):
-    """The brief, the rules or the blog post is missing or not confirmed, so the run stops before drafting. The
-    message says what to do, in plain words; `roles` lists what is missing."""
+    """The brief, the rules or the blog post is missing or not confirmed, or a role the run uses once is confirmed
+    for two files, so the run stops before drafting. The message says what to do, in plain words; `roles` lists
+    the roles that stop it."""
 
     def __init__(self, roles: list[AssetRole], message: str) -> None:
         super().__init__(message)
@@ -32,9 +34,12 @@ def read_assets(folder: Path) -> list[Asset]:
 
 
 def override_role(asset: Asset, role: AssetRole) -> Asset:
-    """The asset with the role its owner picked, which code then treats as sure (the CLI flag and the UI call it)."""
+    """The asset with the role its owner picked, which code then treats as sure (the CLI flag and the UI call it).
+    A file nothing could be read from can only be set aside: as a brief it would give the run an empty brief."""
     if role is AssetRole.UNKNOWN:
         raise ValueError("The owner picks a role for the file; unknown is not one.")
+    if role is not AssetRole.NOT_EMAIL_ASSET and not _has_content(asset):
+        raise ValueError(f"Nothing could be read from {asset.file_name}, so it cannot be used as {ROLE_NAMES[role]}.")
     reason = f"The owner picked this role: {ROLE_NAMES[role]}."
     return asset.model_copy(update={"role": role, "role_confident": True, "role_reason": reason})
 
@@ -49,12 +54,13 @@ def ignored_assets(assets: list[Asset]) -> list[IgnoredItem]:
 
 
 def require_assets(assets: list[Asset]) -> None:
-    """Stop before drafting, with a clear message, unless a brief, rules and a blog post are each confirmed: found
-    by code for sure, or picked by the owner. Raises MissingAssetsError."""
-    missing = [role for role in REQUIRED_ROLES if not any(a.role is role and a.role_confident for a in assets)]
-    if missing:
-        what_to_do = " ".join(_what_to_do(role, assets) for role in missing)
-        raise MissingAssetsError(missing, f"The run stopped before drafting. {what_to_do}")
+    """Stop before drafting, with a clear message, unless a brief, rules and a blog post are each confirmed (found
+    by code for sure, or picked by the owner) and no role the run uses once is confirmed for two files. Raises
+    MissingAssetsError."""
+    missing = [role for role in REQUIRED_ROLES if not _confirmed(assets, role)]
+    doubled = [role for role in ONE_PER_RUN if len(_confirmed(assets, role)) > 1]
+    if missing or doubled:
+        raise MissingAssetsError(missing + doubled, _stop_message(missing, doubled, assets))
 
 
 def _unsure_if_another_has_its_role(asset: Asset, assets: list[Asset]) -> Asset:
@@ -71,12 +77,46 @@ def _unsure_if_another_has_its_role(asset: Asset, assets: list[Asset]) -> Asset:
     return asset.model_copy(update={"role_confident": False, "role_reason": reason})
 
 
-def _what_to_do(role: AssetRole, assets: list[Asset]) -> str:
-    """What the owner can do about one missing role: confirm a file code is not sure about, or add the file."""
-    name = ROLE_NAMES[role]
-    unsure = [asset.file_name for asset in assets if asset.role is role and not asset.role_confident]
-    if unsure:
-        return f"It needs {name}: confirm which of these files it is, as code is not sure: {', '.join(unsure)}."
-    left_out = [asset.file_name for asset in assets if asset.role in (AssetRole.UNKNOWN, AssetRole.NOT_EMAIL_ASSET)]
-    hint = f" If one of these files holds it, pick its role: {', '.join(left_out)}." if left_out else ""
-    return f"It needs {name}, and none was found: add it to the folder.{hint}"
+def _confirmed(assets: list[Asset], role: AssetRole) -> list[str]:
+    return [asset.file_name for asset in assets if asset.role is role and asset.role_confident]
+
+
+def _has_content(asset: Asset) -> bool:
+    return bool(asset.sections or asset.rows)
+
+
+def _stop_message(missing: list[AssetRole], doubled: list[AssetRole], assets: list[Asset]) -> str:
+    """What stops the run and what the owner can do about it: confirm or pick a role for a file code is not sure
+    about, re-save a file that could not be read, add a missing file, or keep one of two confirmed files."""
+    sentences = ["The run stopped before drafting."]
+    for role in missing:
+        proposed = [asset.file_name for asset in assets if asset.role is role and not asset.role_confident]
+        if proposed:
+            files = ", ".join(proposed)
+            sentences.append(f"It needs {ROLE_NAMES[role]}: confirm which file it is, as code is not sure: {files}.")
+        else:
+            sentences.append(f"It needs {ROLE_NAMES[role]}, and none was found.")
+    for role in doubled:
+        files = ", ".join(_confirmed(assets, role))
+        sentences.append(
+            f"It uses one file as {ROLE_NAMES[role]}, but these are all confirmed as one: {files}. Keep one."
+        )
+    if missing:
+        proposed_for_missing = {asset.file_name for asset in assets if asset.role in missing}
+        unsure = [
+            asset.file_name
+            for asset in assets
+            if not asset.role_confident and _has_content(asset) and asset.file_name not in proposed_for_missing
+        ]
+        unread = [asset.file_name for asset in assets if not _has_content(asset)]
+        if unsure:
+            files = ", ".join(unsure)
+            sentences.append(f"Code is not sure about these files; if one is a missing file, pick its role: {files}.")
+        if unread:
+            files = ", ".join(unread)
+            sentences.append(
+                f"These files could not be read or are empty: {files}. If one is a missing file, save it as .docx or"
+                " .xlsx and add it again."
+            )
+        sentences.append("Otherwise, add the missing file to the folder.")
+    return " ".join(sentences)

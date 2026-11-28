@@ -1,13 +1,14 @@
-"""Decide what one file is for the email from its structure and content, never from its file name (FR-01).
+"""Step 1 · Read the assets: decide what one file is for the email from its structure and content, never from its
+file name (FR-01).
 
 Each role has a few signs: things such documents usually show in English marketing work, for example a subject line
 and a greeting in a sent email, lines that start with who is speaking in a call transcript, or the proof points and
-the claims that are not allowed in a positioning brief. Code is sure of a role
-only when that role shows at least two of its signs and no other role shows more than one. Otherwise the role it
-proposes is marked unsure and the owner picks; the model is never asked (constitution, principle 9; D-25).
+the claims that are not allowed in a positioning brief. Code is sure of a role only when that role shows at least two
+of its signs and no other role shows more than one; the call roles also need speech. Otherwise the role it proposes
+is marked unsure and the owner picks; the model is never asked (constitution, principle 9; D-25).
 
-A file with clear structure and no sign of any role is not an email asset. A file with too little structure to tell
-is unknown, and the owner picks.
+A file with clear structure and no sign of any role is proposed as not an email asset, and a file with too little
+structure to tell as unknown. Both are unsure, because no evidence is not certainty: the owner confirms or picks.
 """
 
 from __future__ import annotations
@@ -42,8 +43,9 @@ _DATE = (
 _DATE_IN_TEXT = re.compile(rf"\b{_DATE}\b", re.IGNORECASE)
 _DATE_VALUE = re.compile(rf"{_DATE}(?:[ T]\d{{1,2}}:\d{{2}}(?::\d{{2}})?)?", re.IGNORECASE)  # a cell that is a date
 
-# "Name: what they said", optionally after a timestamp; a name has one to three words and starts with a capital.
-_SPEAKER = re.compile(r"^(?:[\[(]?\d{1,2}:\d{2}(?::\d{2})?[\])]?\s*)?([A-Z][\w.'&-]*(?: [\w.'&-]+){0,2}) ?: +\S")
+# "Name: what they said", optionally after a timestamp; a name has one to three words and starts with a letter,
+# which must be a capital in any alphabet (checked in _is_conversation, as the pattern cannot say "any capital").
+_SPEAKER = re.compile(r"^(?:[\[(]?\d{1,2}:\d{2}(?::\d{2})?[\])]?\s*)?([^\W\d_][\w.'&-]*(?: [\w.'&-]+){0,2}) ?: +\S")
 
 _POSITIONING = re.compile(
     r"\b(?:audiences?|personas?|positioning|value propositions?|messages?|messaging|pillars?)\b", re.IGNORECASE
@@ -99,7 +101,8 @@ _CALL_COLUMN_WORDS = {"call", "calls", "transcript", "transcripts", "rep", "agen
 
 def _is_conversation(lines: list[str]) -> bool:
     """At least two speakers who each speak more than once, and their lines are at least half of all lines."""
-    labels = Counter(match.group(1) for line in lines if (match := _SPEAKER.match(line)))
+    matches = [match for line in lines if (match := _SPEAKER.match(line)) and match.group(1)[0].isupper()]
+    labels = Counter(match.group(1) for match in matches)
     speakers = [label for label, count in labels.items() if count >= 2]
     return len(speakers) >= 2 and 2 * sum(labels[speaker] for speaker in speakers) >= len(lines)
 
@@ -115,7 +118,7 @@ def _short(line: str) -> bool:
 
 
 def _lines(text: str) -> list[str]:
-    """The non-empty lines of a cell, each normalised."""
+    """The non-empty lines of a cell or a paragraph (which may hold line breaks), each normalised."""
     return [line for line in (normalise(part) for part in text.splitlines()) if line]
 
 
@@ -150,6 +153,9 @@ def _has_call_columns(columns: list[str], rows: list[dict[str, str]]) -> bool:
 DocumentSign = Callable[[list[str], list[str]], bool]  # (headings, lines) -> whether the sign shows
 SpreadsheetSign = Callable[[list[str], list[dict[str, str]]], bool]  # (columns, rows) -> whether the sign shows
 
+_SPEECH_IN_LINES = "lines that mostly start with who is speaking ('Name: what they said')"
+_SPEECH_IN_COLUMN = "a column of conversations, each line starting with who is speaking"
+
 DOCUMENT_SIGNS: list[tuple[AssetRole, str, DocumentSign]] = [
     (
         AssetRole.BRIEF,
@@ -163,9 +169,9 @@ DOCUMENT_SIGNS: list[tuple[AssetRole, str, DocumentSign]] = [
     ),
     (
         AssetRole.BRIEF,
-        "a list of claims that are not allowed",
+        "a heading for claims that are not allowed",
         lambda headings, lines: any(
-            _CLAIM_WORDS.search(text) and _NOT_ALLOWED.search(text) for text in headings + lines
+            _CLAIM_WORDS.search(heading) and _NOT_ALLOWED.search(heading) for heading in headings
         ),
     ),
     (
@@ -196,11 +202,7 @@ DOCUMENT_SIGNS: list[tuple[AssetRole, str, DocumentSign]] = [
         "an ending that invites the reader to act (book, sign up, read more)",
         lambda headings, lines: _ends_with_invitation(lines),
     ),
-    (
-        AssetRole.CALL_TRANSCRIPTS,
-        "lines that mostly start with who is speaking ('Name: what they said')",
-        lambda headings, lines: _is_conversation(lines),
-    ),
+    (AssetRole.CALL_TRANSCRIPTS, _SPEECH_IN_LINES, lambda headings, lines: _is_conversation(lines)),
     (
         AssetRole.CALL_TRANSCRIPTS,
         "a heading with a date",
@@ -240,13 +242,12 @@ DOCUMENT_SIGNS: list[tuple[AssetRole, str, DocumentSign]] = [
 
 SPREADSHEET_SIGNS: list[tuple[AssetRole, str, SpreadsheetSign]] = [
     (AssetRole.CALL_EXPORT, "a column of dates", _has_date_column),
-    (
-        AssetRole.CALL_EXPORT,
-        "a column of conversations, each line starting with who is speaking",
-        _has_conversation_column,
-    ),
+    (AssetRole.CALL_EXPORT, _SPEECH_IN_COLUMN, _has_conversation_column),
     (AssetRole.CALL_EXPORT, "column names about calls (call, rep, agent)", _has_call_columns),
 ]
+
+# Calls are what people said: without speech, dates and call-like headings or columns are not enough to be sure.
+SURE_ONLY_WITH = {AssetRole.CALL_TRANSCRIPTS: _SPEECH_IN_LINES, AssetRole.CALL_EXPORT: _SPEECH_IN_COLUMN}
 
 # ---------------------------------------------------------------- deciding
 
@@ -262,7 +263,7 @@ def detect_role(asset: Asset) -> Asset:
         nothing_found = "a spreadsheet without a column of dates, a column of conversations or columns about calls"
     else:
         headings = [normalise(section.heading) for section in asset.sections if section.heading]
-        lines = [normalise(line) for section in asset.sections for line in section.lines]
+        lines = [line for section in asset.sections for text in section.lines for line in _lines(text)]
         found = [(role, sign) for role, sign, shows in DOCUMENT_SIGNS if shows(headings, lines)]
         enough_to_tell = len(headings) >= 2
         nothing_found = (
@@ -276,21 +277,25 @@ def detect_role(asset: Asset) -> Asset:
 def _decide(
     found: list[tuple[AssetRole, str]], enough_to_tell: bool, nothing_found: str
 ) -> tuple[AssetRole, bool, str]:
-    """Sure when one role shows at least two signs and no other role more than one. Otherwise the leading role is
-    proposed, or unknown when two roles tie, and the owner picks."""
+    """Sure when one role shows at least two signs, including the one it cannot do without, and no other role
+    shows more than one. Otherwise the leading role is proposed, or unknown when two roles tie, and the owner
+    picks. No sign at all is no evidence either way: the file is proposed as not an email asset, unsure."""
     signs: dict[AssetRole, list[str]] = {}
     for role, sign in found:
         signs.setdefault(role, []).append(sign)
     ranked = sorted(signs.items(), key=lambda item: len(item[1]), reverse=True)
     if not ranked:
         if enough_to_tell:
-            return AssetRole.NOT_EMAIL_ASSET, True, f"Not an email asset: {nothing_found}."
+            reason = f"Probably not an email asset: {nothing_found}. Confirm, or pick its role."
+            return AssetRole.NOT_EMAIL_ASSET, False, reason
         return AssetRole.UNKNOWN, False, "Not sure what this is: it has too little structure to tell. Pick its role."
     (best, best_signs), *others = ranked
     runner_up = len(others[0][1]) if others else 0
-    if len(best_signs) >= 2 and runner_up <= 1:
+    needed = SURE_ONLY_WITH.get(best)
+    if len(best_signs) >= 2 and runner_up <= 1 and (needed is None or needed in best_signs):
         return best, True, f"Looks like {ROLE_NAMES[best]}: {'; '.join(best_signs)}."
     tie = runner_up == len(best_signs)
     looks = ", but also like ".join(f"{ROLE_NAMES[role]} ({'; '.join(more)})" for role, more in ranked)
-    reason = f"Not sure: it looks {'' if tie else 'most '}like {looks}. Pick its role."
+    lacking = f" It does not have {needed}." if needed and needed not in best_signs and not tie else ""
+    reason = f"Not sure: it looks {'' if tie else 'most '}like {looks}.{lacking} Pick its role."
     return (AssetRole.UNKNOWN if tie else best), False, reason

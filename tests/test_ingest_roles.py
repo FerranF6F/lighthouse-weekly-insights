@@ -60,25 +60,43 @@ def by_name(assets):
     return {asset.file_name: asset for asset in assets}
 
 
+def write_minutes(path: Path) -> Path:
+    """Team meeting minutes: a dated heading that names a meeting, and no speech."""
+    return write_docx(
+        path,
+        "Weekly team meeting, 3 March 2026",
+        {"Decisions": ["The spring offer goes live next week."], "Actions": ["Finance checks the new prices."]},
+    )
+
+
+def write_call(path: Path, turns: list[str], *, one_paragraph: bool = False) -> Path:
+    """One call transcript under a dated heading, one turn per paragraph or all turns in one paragraph."""
+    lines = ["\n".join(turns)] if one_paragraph else turns
+    return write_docx(path, "Customer calls", {"Call with a guesthouse owner, 3 March 2026": lines})
+
+
 # ---------------------------------------------------------------- acceptance on the kit
 
 
-def test_fr01_the_kit_assets_get_their_roles_with_confidence(tmp_path):
+def test_fr01_the_kit_assets_get_their_roles(tmp_path):
     assets = by_name(read_assets(copy_kit(tmp_path / "week")))
 
     assert {name: asset.role for name, asset in assets.items()} == KIT_ROLES
-    assert all(asset.role_confident for asset in assets.values())
     assert all(asset.role_reason for asset in assets.values())
+    sure = {name for name, asset in assets.items() if asset.role_confident}
+    assert sure == {name for name, role in KIT_ROLES.items() if role is not AssetRole.NOT_EMAIL_ASSET}
 
 
 def test_fr01_renaming_the_files_changes_no_role(tmp_path):
-    expected = {asset.sha256: asset.role for asset in read_assets(copy_kit(tmp_path / "named"))}
+    def roles(assets):
+        return {asset.sha256: (asset.role, asset.role_confident) for asset in assets}
+
+    expected = roles(read_assets(copy_kit(tmp_path / "named")))
 
     renamed = read_assets(copy_kit(tmp_path / "neutral", neutral_names=True))
 
     assert all(asset.file_name.startswith("file ") for asset in renamed)
-    assert {asset.sha256: asset.role for asset in renamed} == expected
-    assert all(asset.role_confident for asset in renamed)
+    assert roles(renamed) == expected
 
 
 def test_fr01_the_reasons_are_plain_words_about_structure_and_content(tmp_path):
@@ -174,7 +192,7 @@ def test_fr01_assets_written_unlike_the_kit_get_their_roles(tmp_path):
         "c.docx": (AssetRole.RULES, True),
         "d.docx": (AssetRole.CALL_TRANSCRIPTS, True),
         "e.docx": (AssetRole.PREVIOUS_EMAIL, True),
-        "f.docx": (AssetRole.NOT_EMAIL_ASSET, True),
+        "f.docx": (AssetRole.NOT_EMAIL_ASSET, False),  # no sign of any role: set aside, and the owner confirms
         "g.xlsx": (AssetRole.CALL_EXPORT, True),
     }
 
@@ -216,6 +234,16 @@ def test_fr01_a_folder_without_rules_and_blog_post_names_both(tmp_path):
     assert "email rules" in str(stopped.value) and "blog post" in str(stopped.value)
 
 
+def test_fr01_the_stop_message_lists_every_file_code_is_unsure_about(tmp_path):
+    folder = copy_kit(tmp_path / "week", leave_out="01 Positioning brief, Independents.docx")
+    write_minutes(folder / "minutes.docx")  # proposed as call transcripts, unsure
+
+    with pytest.raises(MissingAssetsError) as stopped:
+        require_assets(read_assets(folder))
+
+    assert "minutes.docx" in str(stopped.value)
+
+
 # ---------------------------------------------------------------- when code is not sure, the owner picks
 
 
@@ -232,6 +260,73 @@ def test_fr01_a_document_without_recognisable_structure_is_not_guessed(tmp_path)
     assert asset.role is AssetRole.UNKNOWN
     assert not asset.role_confident
     assert "pick its role" in asset.role_reason.lower()
+
+
+def test_fr01_no_sign_of_any_role_is_not_certainty(tmp_path):
+    """A transcript in a layout code does not know (name and time on one line, the words on the next) shows no
+    sign; it is set aside for the owner to confirm, never dropped as surely not an email asset."""
+    write_docx(
+        tmp_path / "sync.docx",
+        "Notes",
+        {"Monday": ["Anna Berg 0:01", "We should look at prices.", "Tom Lee 0:15", "Agreed, this week."]},
+    )
+
+    [asset] = read_assets(tmp_path)
+
+    assert (asset.role, asset.role_confident) == (AssetRole.NOT_EMAIL_ASSET, False)
+    assert "pick its role" in asset.role_reason.lower()
+    assert [item.ref for item in ignored_assets([asset])] == ["sync.docx"]
+
+
+def test_fr01_call_roles_need_speech_to_be_sure(tmp_path):
+    write_minutes(tmp_path / "minutes.docx")
+    workbook = Workbook()
+    workbook.active.append(["Created", "Sales rep", "Account", "Stage"])
+    for day in range(1, 5):
+        workbook.active.append([dt.date(2026, 3, day), "Lee", f"Hotel {day}", "Proposal"])
+    workbook.save(str(tmp_path / "crm.xlsx"))
+
+    assets = by_name(read_assets(tmp_path))
+
+    assert (assets["minutes.docx"].role, assets["minutes.docx"].role_confident) == (AssetRole.CALL_TRANSCRIPTS, False)
+    assert (assets["crm.xlsx"].role, assets["crm.xlsx"].role_confident) == (AssetRole.CALL_EXPORT, False)
+    assert "who is speaking" in assets["crm.xlsx"].role_reason  # what it lacks
+
+
+def test_fr01_prose_that_says_never_is_not_a_heading_of_forbidden_claims(tmp_path):
+    write_docx(
+        tmp_path / "post.docx",
+        "Three ways to win more direct bookings",
+        {
+            "Know your audience": ["Owners say they never have time to check prices."],
+            "Make your website fast": ["Guests leave slow pages.", "Try one change this week."],
+        },
+        intro=("By Sam Rivera, 6 min read",),
+    )
+
+    [asset] = read_assets(tmp_path)
+
+    assert (asset.role, asset.role_confident) == (AssetRole.BLOG_POST, True)
+
+
+def test_fr01_turns_in_one_paragraph_with_line_breaks_are_a_conversation(tmp_path):
+    turns = ["Maria: We fill up in summer.", "Sam: And in winter?", "Maria: Empty.", "Sam: How do you set prices?"]
+    write_call(tmp_path / "call.docx", turns, one_paragraph=True)
+
+    [asset] = read_assets(tmp_path)
+
+    assert (asset.role, asset.role_confident) == (AssetRole.CALL_TRANSCRIPTS, True)
+    assert "who is speaking" in asset.role_reason
+
+
+def test_fr01_speaker_names_may_start_with_any_capital(tmp_path):
+    name = chr(0xC9) + "milie"  # a capital E with an acute accent
+    write_call(tmp_path / "call.docx", [f"{name}: Hello.", "Jonas: Hi, how are you?", f"{name}: Fine.", "Jonas: Good."])
+
+    [asset] = read_assets(tmp_path)
+
+    assert (asset.role, asset.role_confident) == (AssetRole.CALL_TRANSCRIPTS, True)
+    assert "who is speaking" in asset.role_reason
 
 
 def test_fr01_a_document_with_the_signs_of_two_roles_is_not_confident(tmp_path):
@@ -332,6 +427,32 @@ def test_fr01_the_owner_cannot_pick_unknown(tmp_path):
         override_role(asset, AssetRole.UNKNOWN)
 
 
+def test_fr01_a_file_nothing_was_read_from_can_only_be_set_aside(tmp_path):
+    (tmp_path / "brief.pdf").write_bytes(b"%PDF-1.7")
+    [asset] = read_assets(tmp_path)
+
+    with pytest.raises(ValueError):
+        override_role(asset, AssetRole.BRIEF)  # it would give the run an empty brief
+    assert override_role(asset, AssetRole.NOT_EMAIL_ASSET).role is AssetRole.NOT_EMAIL_ASSET
+
+
+def test_fr01_two_confirmed_briefs_stop_the_run(tmp_path):
+    folder = copy_kit(tmp_path / "week")
+    shutil.copyfile(folder / "01 Positioning brief, Independents.docx", folder / "copy of the brief.docx")
+    assets = [
+        override_role(asset, AssetRole.BRIEF) if asset.role is AssetRole.BRIEF else asset
+        for asset in read_assets(folder)
+    ]
+
+    with pytest.raises(MissingAssetsError) as stopped:
+        require_assets(assets)
+
+    assert stopped.value.roles == [AssetRole.BRIEF]
+    message = str(stopped.value)
+    assert "copy of the brief.docx" in message and "01 Positioning brief, Independents.docx" in message
+    assert "Keep one" in message
+
+
 # ---------------------------------------------------------------- files that cannot be read
 
 
@@ -351,14 +472,33 @@ def test_fr01_a_corrupt_file_is_reported_and_the_run_goes_on(tmp_path):
     require_assets(list(assets.values()))  # the other files are still enough to draft
 
 
-def test_fr01_a_damaged_brief_is_named_when_the_brief_is_missing(tmp_path):
+def test_fr01_a_damaged_brief_is_named_apart_when_the_brief_is_missing(tmp_path):
     folder = copy_kit(tmp_path / "week", leave_out="01 Positioning brief, Independents.docx")
     (folder / "brief.docx").write_bytes(b"truncated")
 
     with pytest.raises(MissingAssetsError) as stopped:
         require_assets(read_assets(folder))
 
-    assert "brief.docx" in str(stopped.value)
+    message = str(stopped.value)
+    assert "could not be read or are empty: brief.docx. If one is a missing file, save it as .docx" in message
+    assert "pick its role: 00 Case for candidate.docx, 06 Questions for the interview.docx." in message
+
+
+def test_fr01_a_file_that_cannot_be_opened_is_reported(tmp_path, monkeypatch):
+    (tmp_path / "locked.docx").write_bytes(b"")
+    real_read_bytes = Path.read_bytes
+
+    def read_bytes(path: Path) -> bytes:
+        if path.name == "locked.docx":
+            raise PermissionError("another program has it open")
+        return real_read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+
+    [asset] = read_assets(tmp_path)
+
+    assert (asset.role, asset.role_confident) == (AssetRole.NOT_EMAIL_ASSET, True)
+    assert "could not be opened (PermissionError)" in asset.role_reason
 
 
 def test_fr01_subfolders_are_not_read(tmp_path):

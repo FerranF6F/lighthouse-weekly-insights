@@ -1,4 +1,5 @@
-"""Read .docx and .xlsx files into Assets (FR-01). Reading only: deciding what each file is for comes after.
+"""Step 1 · Read the assets: .docx and .xlsx files into Assets (FR-01). Reading only: deciding what each file is
+for comes after.
 
 Documents become sections: every heading starts one, and the text before the first heading forms its own. Tables
 become one line per row, cells joined by " | ". Spreadsheets become the header row of the first sheet with data
@@ -25,17 +26,13 @@ NOT_CLASSIFIED = "Not classified yet."
 
 
 def read_asset(path: Path) -> Asset:
-    """Read one file. Its role stays unknown until role detection runs, unless the file cannot be read."""
-    data = path.read_bytes()
-    sha256 = hashlib.sha256(data).hexdigest()
-    asset = Asset(
-        file_name=path.name,
-        sha256=sha256,
-        key=sha256[:8],
-        role=AssetRole.UNKNOWN,
-        role_confident=False,
-        role_reason=NOT_CLASSIFIED,
-    )
+    """Read one file. Its role stays unknown until role detection runs, unless the file cannot be read. A file that
+    cannot even be opened gets the hash of no bytes."""
+    try:
+        data = path.read_bytes()
+    except OSError as error:  # for example no permission to read it
+        return _not_read(_new_asset(path.name, b""), f"the file could not be opened ({type(error).__name__})")
+    asset = _new_asset(path.name, data)
     suffix = path.suffix.lower()
     if suffix not in (".docx", ".xlsx"):
         kind = f"{suffix} is" if suffix else "a file without an extension is"
@@ -45,9 +42,25 @@ def read_asset(path: Path) -> Asset:
             asset.title, asset.sections = read_docx(path, asset.key)
         else:
             asset.columns, asset.rows = read_xlsx(path)
-    except Exception:  # the parsers fail in many ways on a damaged file; none of them may stop the run
-        return _not_read(asset, f"the file could not be read as {suffix}; it may be damaged or saved in another format")
+    except Exception as error:  # the parsers fail in many ways on a damaged file; none of them may stop the run
+        why = f"the file could not be read as {suffix} ({type(error).__name__})"
+        # The name only explains the failure; the failed read is what sets the file aside.
+        if path.name.startswith("~$"):
+            return _not_read(asset, f"{why}; it is the small file Word or Excel keeps while a document is open")
+        return _not_read(asset, f"{why}; it may be damaged or saved in another format")
     return asset
+
+
+def _new_asset(file_name: str, data: bytes) -> Asset:
+    sha256 = hashlib.sha256(data).hexdigest()
+    return Asset(
+        file_name=file_name,
+        sha256=sha256,
+        key=sha256[:8],
+        role=AssetRole.UNKNOWN,
+        role_confident=False,
+        role_reason=NOT_CLASSIFIED,
+    )
 
 
 def _not_read(asset: Asset, why: str) -> Asset:
