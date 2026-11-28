@@ -143,6 +143,22 @@ def test_fr02_a_label_before_a_qualifier_is_not_kept(tmp_path):
     assert pp1.qualifier == PP1_QUALIFIER and pp1.limiting_elements == PP1_ELEMENTS
 
 
+def test_fr02_a_label_that_is_a_limit_stays_in_the_qualifier(tmp_path):
+    brief, rules, blog = kit_assets()
+    scoped = "UK hotels only: 2025 customer study, n=310."
+    scoped_brief = with_line(brief, "Source: 2025 customer study, hotels with 40+ rooms, n=310.", scoped)
+
+    def without_sample(answer: KnowledgeAnswer) -> None:
+        answer.brief.proof_points[0].qualifier = scoped
+        answer.brief.proof_points[0].limiting_elements = ["average", "in the first six months", "2025 customer study"]
+
+    answer = edited(recorded_answer(), without_sample)
+    pp1 = compile_answer(tmp_path, answer, (scoped_brief, rules, blog)).claims.proof_points[0]
+
+    assert pp1.qualifier == scoped
+    assert scoped.removesuffix(".") in pp1.limiting_elements  # the D-33 net adds the whole qualifier, label included
+
+
 def test_fr02_kit_register_items_are_verbatim_in_their_documents(tmp_path):
     brief, rules, _ = kit_assets()
     claims = compile_kit(tmp_path).claims
@@ -472,6 +488,20 @@ def test_fr02_a_note_in_brackets_after_a_banned_or_use_word_is_not_kept(tmp_path
 
     assert [word.word for word in claims.banned_words if word.source is AssetRole.BRIEF] == ["AI-powered"]
     assert claims.use_words == ["property management systems"]
+
+
+def test_fr02_words_quoted_inside_a_bracket_note_are_still_banned(tmp_path):
+    brief, rules, blog = kit_assets()
+    phrase = 'jargon (for example "synergy" and "leverage")'
+    noted = with_line(brief, 'jargon like "yield" and "ADR"', phrase)
+
+    def quoted_in_note(answer: KnowledgeAnswer) -> None:
+        answer.brief.avoid_words = [phrase]
+
+    claims = compile_answer(tmp_path, edited(recorded_answer(), quoted_in_note), (noted, rules, blog)).claims
+
+    banned = [word.word for word in claims.banned_words if word.source is AssetRole.BRIEF]
+    assert set(banned) == {"jargon", "synergy", "leverage"}
 
 
 def test_fr02_words_quoted_inside_a_banned_phrase_are_banned_too(tmp_path):

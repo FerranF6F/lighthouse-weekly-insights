@@ -25,9 +25,9 @@ from .verify import QUOTES, Document, Verifier, unique, unquote
 
 _QUOTED = re.compile(r"[\"“]([^\"“”]+)[\"”]")  # a text in double quotation marks
 _NOTE = re.compile(r"\s*\([^()]*\)\s*$")  # a note in brackets at the end of a word
-# A label before a qualifier: one to three words of letters and a colon, such as "Source:"; what follows is still
-# word for word in the brief.
-_LABEL = re.compile(r"^(?:[^\W\d_]+ ){0,2}[^\W\d_]+:\s*")
+# A generic source label before a qualifier, such as "Source:"; what follows is still word for word in the brief.
+# The list is closed: any other label ("UK hotels only:") may itself be a limit, so it stays for the nets to see.
+_LABEL = re.compile(r"^(?:sources?|based on|data|reference|note)\s*:\s*", re.IGNORECASE)
 # Numbers as English writes them, in digits or in words, as the safety nets look for them in a qualifier or a line.
 _NUMBER = re.compile(
     r"\d+(?:[.,]\d+)*|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen"
@@ -46,8 +46,9 @@ def compile_claims(
     rules_kept = [(rule.kind, check.one(rule.text, brief, "A claim rule")) for rule in answer.forbidden]
     forbidden = sorted([(kind, text) for kind, text in rules_kept if text], key=lambda rule: brief.position(rule[1]))
     messages = sorted(check.copied(answer.key_messages, brief, "A key message"), key=brief.position)
-    brief_words = _with_quoted(_without_notes(check.copied(answer.avoid_words, brief, "A word to avoid")))
-    rules_words = _with_quoted(_without_notes(check.copied(rules_avoid_words, rules, "A word to avoid")))
+    # Quoted words first, then notes: a word quoted inside a bracket note is still banned.
+    brief_words = _without_notes(_with_quoted(check.copied(answer.avoid_words, brief, "A word to avoid")))
+    rules_words = _without_notes(_with_quoted(check.copied(rules_avoid_words, rules, "A word to avoid")))
     return ClaimsRegister(
         brief_version=version,
         audience_segment=check.one(answer.audience_segment, brief, "The audience segment"),
@@ -90,7 +91,8 @@ def _is_name(name: str, brief: Document, check: Verifier) -> bool:
 class _Entry:
     """A verified proof point before it gets its id.
 
-    Its qualifier has no label in front ("Source:" is removed), but it may still end with a usage note for the writer
+    Its qualifier has no generic source label in front ("Source:" is removed; any other label stays, as it may be a
+    limit), but it may still end with a usage note for the writer
     (a reminder to always include it). Code keeps that note, because removing a sentence could drop a real limit;
     the checks rely on the limiting elements, never on the qualifier's text."""
 
