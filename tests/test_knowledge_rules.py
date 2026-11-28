@@ -13,7 +13,16 @@ from app.contracts import Asset, AssetRole, FormatRules
 from app.knowledge.answer import ChecklistAnswer, DocumentFacts, KnowledgeAnswer, LimitAnswer, RuleAnswer, RulesAnswer
 from app.knowledge.rules import states
 
-from .test_knowledge import _assets, compile_answer, compile_kit, edited, ignored_details, kit_assets, recorded_answer
+from .test_knowledge import (
+    _assets,
+    compile_answer,
+    compile_kit,
+    edited,
+    ignored_details,
+    kit_assets,
+    recorded_answer,
+    with_line,
+)
 
 
 def variant_rules() -> Asset:
@@ -78,6 +87,26 @@ def test_fr03_kit_format_rules_come_from_the_rules_document(tmp_path):
         "sign_off": "Warm regards, The Lighthouse team.",
     }
     assert len(rules.required_parts) == 4 and len(rules.audience_rules) >= 1
+
+
+def test_fr03_a_checkbox_before_a_checklist_item_is_not_kept(tmp_path):
+    brief, rules, blog = kit_assets()
+    boxes = with_line(with_line(rules, "[ ] Footer", "[x] Footer"), "[ ] Test send", "☐ Test send")
+
+    def boxed(answer: KnowledgeAnswer) -> None:
+        answer.rules.checklist = [
+            ChecklistAnswer(text="[ ] Unengaged-contacts toggle is on", app_check="none"),
+            ChecklistAnswer(text="[x] Footer with unsubscribe link and address is present", app_check="none"),
+            ChecklistAnswer(text="☐ Test send checked on mobile", app_check="none"),
+        ]
+
+    checklist = compile_answer(tmp_path, edited(recorded_answer(), boxed), (brief, boxes, blog)).rules.checklist
+
+    assert [item.text for item in checklist][:3] == [
+        "Unengaged-contacts toggle is on",
+        "Footer with unsubscribe link and address is present",
+        "Test send checked on mobile",
+    ]
 
 
 def test_fr03_kit_checklist_lists_as_manual_what_no_app_check_covers(tmp_path):

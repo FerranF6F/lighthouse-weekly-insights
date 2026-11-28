@@ -36,6 +36,8 @@ _STRICTER = {  # a limit stated twice keeps the stricter value; an exact count (
     "body_max_words": min,
     "body_min_words": max,
 }
+# A checkbox written before a checklist item: "[ ]", "[x]", or a ballot-box character.
+_BOX = re.compile(r"^(?:\[[ xX]?\]|[" + "".join(map(chr, (0x2610, 0x2611, 0x2612))) + r"])\s*")
 _RULES = {  # a rule the model may find -> the FormatRules field it sets, and the value it sets
     "subject_no_all_caps": ("subject_allows_all_caps", False),
     "preview_must_not_repeat_subject": ("preview_may_repeat_subject", False),
@@ -66,12 +68,13 @@ def compile_rules(answer: RulesAnswer, rules: Document, check: Verifier) -> Form
             field, value = _RULES[rule.name]
             values[field] = value
     checklist = [
-        ChecklistItem(text=text, checked_by_app=item.app_check != "none")
+        ChecklistItem(text=_without_box(text), checked_by_app=item.app_check != "none")
         for item in answer.checklist
         if (text := check.one(item.text, rules, "A checklist item"))
     ]
     unchecked = [item.text for item in answer.format_rules if item.app_check == "none"]
-    checklist += [ChecklistItem(text=text, checked_by_app=False) for text in check.copied(unchecked, rules, "A rule")]
+    checked = check.copied(unchecked, rules, "A rule")
+    checklist += [ChecklistItem(text=_without_box(text), checked_by_app=False) for text in checked]
     checklist += [  # a limit code could not read is never silent: the owner checks it by hand
         ChecklistItem(text=f"No {label} was read from the rules: check it by hand", checked_by_app=False)
         for name, label in _LIMIT_LABELS.items()
@@ -97,6 +100,12 @@ def states(value: int, phrase: str) -> bool:
         return True
     other_numbers = [word for word in words if word.isdigit() or word in _NUMBER_WORDS]
     return value == 0 and not _NONE_WORDS.isdisjoint(words) and not other_numbers
+
+
+def _without_box(text: str) -> str:
+    """The item without the checkbox written before it ("[ ] Footer is present" becomes "Footer is present"); what
+    is left is still word for word in the rules."""
+    return _BOX.sub("", text).strip() or text
 
 
 def _once(items: list[ChecklistItem]) -> list[ChecklistItem]:

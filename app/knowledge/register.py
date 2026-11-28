@@ -25,6 +25,9 @@ from .verify import QUOTES, Document, Verifier, unique, unquote
 
 _QUOTED = re.compile(r"[\"“]([^\"“”]+)[\"”]")  # a text in double quotation marks
 _NOTE = re.compile(r"\s*\([^()]*\)\s*$")  # a note in brackets at the end of a word
+# A label before a qualifier: one to three words of letters and a colon, such as "Source:"; what follows is still
+# word for word in the brief.
+_LABEL = re.compile(r"^(?:[^\W\d_]+ ){0,2}[^\W\d_]+:\s*")
 # Numbers as English writes them, in digits or in words, as the safety nets look for them in a qualifier or a line.
 _NUMBER = re.compile(
     r"\d+(?:[.,]\d+)*|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen"
@@ -85,7 +88,11 @@ def _is_name(name: str, brief: Document, check: Verifier) -> bool:
 
 @dataclass
 class _Entry:
-    """A verified proof point before it gets its id."""
+    """A verified proof point before it gets its id.
+
+    Its qualifier has no label in front ("Source:" is removed), but it may still end with a usage note for the writer
+    (a reminder to always include it). Code keeps that note, because removing a sentence could drop a real limit;
+    the checks rely on the limiting elements, never on the qualifier's text."""
 
     wording: str
     qualifier: str
@@ -107,7 +114,7 @@ def _proof_points(items: list[ProofPointAnswer], brief: Document, check: Verifie
     entries for the same wording are merged, never one dropped, and the duplicate is reported."""
     entries: dict[str, _Entry] = {}
     for item in items:
-        wording, qualifier = unquote(item.wording), unquote(item.qualifier)
+        wording, qualifier = unquote(item.wording), _LABEL.sub("", unquote(item.qualifier))
         if not wording:
             continue
         if not brief.holds(wording):

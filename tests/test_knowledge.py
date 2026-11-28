@@ -1,10 +1,9 @@
 """Step 2 · Compile the knowledge: the claims register (FR-02), product facts (FR-31) and the cache (NFR-02).
 
-The kit tests replay, in memory with `FakeProvider.record`, a real Gemini answer to the kit's request
-(`KIT_ANSWER`). It came from the fallback model, gemini-3.5-flash-lite, because the main model's daily free quota was
-used up, so it is kept under its model's name and not as a recording of the main model; a recording of the main model
-(with LLM_FALLBACK_MODEL=off) is pending. Answers the model would not give, such as a fabricated item, are that answer
-changed in memory. The helpers here are shared with the other knowledge test files.
+The kit tests replay, in memory with `FakeProvider.record`, the main model's answer to the kit's request, recorded
+once with the fallback model off (`KIT_ANSWER`, filed under the request's key so that the fake provider also replays
+it for the pipeline). Answers the model would not give, such as a fabricated item, are that answer changed in memory.
+The helpers here are shared with the other knowledge test files.
 """
 
 from __future__ import annotations
@@ -31,9 +30,10 @@ from app.text import is_verbatim
 from . import checks_kit
 from .conftest import KIT_AS_OF, KIT_DIR, RECORDINGS_DIR, fast_settings
 
-KIT_ANSWER = RECORDINGS_DIR / "knowledge-kit-flash-lite.json"
+KIT_ANSWER = RECORDINGS_DIR / "knowledge-8df1073c38a8e543.json"
 PP1_WORDING = "Hotels using Pricing Manager see an average 8% RevPAR uplift in the first six months."
 PP1_QUALIFIER = "2025 customer study, hotels with 40+ rooms, n=310."
+KIT_QUALIFIER = f"{PP1_QUALIFIER} Always include the qualifier."  # as recorded, once its "Source:" label is removed
 PP1_ELEMENTS = ["average", "in the first six months", "2025 customer study", "hotels with 40+ rooms", "n=310"]
 
 
@@ -101,11 +101,6 @@ def fact_named(knowledge: Knowledge, feature: str = APPROVAL) -> ProductFact | N
     return next((fact for fact in knowledge.product_facts if fact.feature.casefold() == feature), None)
 
 
-def bare(text: str) -> str:
-    """A qualifier compared without its final period."""
-    return text.strip().removesuffix(".")
-
-
 def ignored_details(knowledge: Knowledge, kind: IgnoredKind | None = None) -> list[str]:
     """What the report says was left out or changed, of one kind or of every kind."""
     return [item.detail for item in knowledge.ignored if kind is None or item.kind is kind]
@@ -135,8 +130,17 @@ def test_fr02_kit_register_has_three_proof_points_in_the_briefs_order(tmp_path):
 def test_fr02_kit_8_percent_proof_point_keeps_every_limiting_element(tmp_path):
     pp1 = compile_kit(tmp_path).claims.proof_points[0]
 
-    assert bare(pp1.qualifier) == bare(PP1_QUALIFIER)  # only the text that limits the claim
+    assert pp1.qualifier == KIT_QUALIFIER  # its label is removed; the usage note for the writer stays
     assert set(PP1_ELEMENTS) <= set(pp1.limiting_elements)
+
+
+def test_fr02_a_label_before_a_qualifier_is_not_kept(tmp_path):
+    def labelled(answer: KnowledgeAnswer) -> None:
+        answer.brief.proof_points[0].qualifier = f"Source: {PP1_QUALIFIER}"
+
+    pp1 = compile_answer(tmp_path, edited(recorded_answer(), labelled)).claims.proof_points[0]
+
+    assert pp1.qualifier == PP1_QUALIFIER and pp1.limiting_elements == PP1_ELEMENTS
 
 
 def test_fr02_kit_register_items_are_verbatim_in_their_documents(tmp_path):
@@ -399,19 +403,19 @@ def test_fr02_two_entries_for_one_proof_point_are_merged_never_the_weaker_kept(t
     pp1 = knowledge.claims.proof_points[0]
 
     assert len(knowledge.claims.proof_points) == 3
-    assert bare(pp1.qualifier) == bare(PP1_QUALIFIER) and pp1.limiting_elements == PP1_ELEMENTS
+    assert pp1.qualifier == KIT_QUALIFIER and pp1.limiting_elements == PP1_ELEMENTS
     assert ignored_details(knowledge, IgnoredKind.DUPLICATE) == [PP1_WORDING]
 
 
 def test_fr02_a_different_second_qualifier_becomes_a_limiting_element(tmp_path):
     def second(answer: KnowledgeAnswer) -> None:
-        other = answer.brief.proof_points[0].model_copy(update={"qualifier": f"Source: {PP1_QUALIFIER}"})
+        other = answer.brief.proof_points[0].model_copy(update={"qualifier": "hotels with 40+ rooms, n=310."})
         answer.brief.proof_points.append(other)
 
     pp1 = compile_answer(tmp_path, edited(recorded_answer(), second)).claims.proof_points[0]
 
-    assert bare(pp1.qualifier) == bare(PP1_QUALIFIER)
-    assert pp1.limiting_elements == [*PP1_ELEMENTS, f"Source: {PP1_QUALIFIER}".removesuffix(".")]
+    assert pp1.qualifier == KIT_QUALIFIER
+    assert pp1.limiting_elements == [*PP1_ELEMENTS, "hotels with 40+ rooms, n=310"]
 
 
 def test_fr02_a_text_stitched_across_two_sections_is_not_verbatim(tmp_path):

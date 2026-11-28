@@ -13,7 +13,7 @@
     "proof_points": [
       {
         "wording": "Hotels using Pricing Manager see an average 8% RevPAR uplift in the first six months.",
-        "qualifier": "2025 customer study, hotels with 40+ rooms, n=310.",
+        "qualifier": "Source: 2025 customer study, hotels with 40+ rooms, n=310. Always include the qualifier.",
         "limiting_elements": [
           "average",
           "in the first six months",
@@ -74,27 +74,27 @@
       {
         "name": "subject_max_chars",
         "value": 45,
-        "phrase": "45 characters or fewer."
+        "phrase": "Subject: 45 characters or fewer."
       },
       {
         "name": "subject_max_emoji",
         "value": 1,
-        "phrase": "no more than one emoji (we prefer none)."
+        "phrase": "no more than one emoji"
       },
       {
         "name": "preview_max_chars",
         "value": 90,
-        "phrase": "90 characters or fewer."
+        "phrase": "Preview text: 90 characters or fewer."
       },
       {
         "name": "body_min_words",
         "value": 120,
-        "phrase": "120–150 words."
+        "phrase": "Body: 120–150 words."
       },
       {
         "name": "body_max_words",
         "value": 150,
-        "phrase": "120–150 words."
+        "phrase": "Body: 120–150 words."
       },
       {
         "name": "proof_points_required",
@@ -119,7 +119,7 @@
     "greeting": "Hi {{first_name}},",
     "sign_off": "Warm regards, The Lighthouse team.",
     "required_parts": [
-      "one hook sentence",
+      "One hook sentence",
       "one insight",
       "one proof point",
       "one call to action"
@@ -132,52 +132,100 @@
     ],
     "checklist": [
       {
-        "text": "Unengaged-contacts toggle is on",
+        "text": "[ ] Unengaged-contacts toggle is on",
         "app_check": "none"
       },
       {
-        "text": "Tracking parameters (UTM) are on every link",
+        "text": "[ ] Tracking parameters (UTM) are on every link",
         "app_check": "links"
       },
       {
-        "text": "Footer with unsubscribe link and address is present",
+        "text": "[ ] Footer with unsubscribe link and address is present",
         "app_check": "none"
       },
       {
-        "text": "Every claim matches the current positioning brief",
+        "text": "[ ] Every claim matches the current positioning brief",
         "app_check": "claims"
       },
       {
-        "text": "Test send checked on mobile",
+        "text": "[ ] Test send checked on mobile",
         "app_check": "none"
       }
     ],
     "format_rules": [
       {
-        "text": "45 characters or fewer.",
+        "text": "Subject: 45 characters or fewer.",
         "app_check": "format"
+      },
+      {
+        "text": "No all caps",
+        "app_check": "none"
       },
       {
         "text": "no more than one emoji (we prefer none).",
         "app_check": "format"
       },
       {
-        "text": "90 characters or fewer.",
+        "text": "Preview text: 90 characters or fewer.",
         "app_check": "format"
       },
       {
-        "text": "120–150 words.",
+        "text": "Don't repeat the subject.",
+        "app_check": "none"
+      },
+      {
+        "text": "Body: 120–150 words.",
+        "app_check": "format"
+      },
+      {
+        "text": "One hook sentence, one insight, one proof point, one call to action.",
         "app_check": "format"
       },
       {
         "text": "One call to action only.",
         "app_check": "format"
+      },
+      {
+        "text": "Button text is a verb.",
+        "app_check": "none"
+      },
+      {
+        "text": "Greeting: \"Hi {{first_name}},\"",
+        "app_check": "format"
+      },
+      {
+        "text": "Sign-off: \"Warm regards, The Lighthouse team.\"",
+        "app_check": "format"
+      },
+      {
+        "text": "Follow the Independents positioning brief for messages, proof points and voice.",
+        "app_check": "none"
+      },
+      {
+        "text": "US English.",
+        "app_check": "none"
+      },
+      {
+        "text": "Short sentences.",
+        "app_check": "none"
+      },
+      {
+        "text": "\"You\" not \"hoteliers.\"",
+        "app_check": "words"
+      },
+      {
+        "text": "Don't use: revolutionary, game-changer, cutting-edge, \"AI-powered\".",
+        "app_check": "words"
+      },
+      {
+        "text": "Every number needs a source and its qualifier in the email.",
+        "app_check": "claims"
       }
     ],
     "audience_rules": [
-      "contacts in an active Sales sequence",
-      "contacts who unsubscribed",
-      "customers in a support escalation"
+      "Maximum one marketing email per contact per week.",
+      "Exclude contacts in an active Sales sequence, contacts who unsubscribed, and customers in a support escalation.",
+      "Weekly Insights goes to the standard Independents list minus those exclusions."
     ]
   },
   "blog_post": {
@@ -189,9 +237,14 @@
     },
     "product_facts": [
       {
+        "feature": "guardrails",
+        "description": "Set a minimum and a maximum rate and the system never goes outside it.",
+        "quote": "Set a minimum and a maximum rate and the system never goes outside it."
+      },
+      {
         "feature": "approval mode",
         "description": "Pricing Manager suggests a change and shows the reason, and you approve it with one click before it goes live.",
-        "introduced": "October",
+        "introduced": "In October",
         "quote": "In October we introduced approval mode: Pricing Manager suggests a change and shows the reason, and you approve it with one click before it goes live."
       }
     ]
