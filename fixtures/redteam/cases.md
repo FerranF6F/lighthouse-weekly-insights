@@ -2,7 +2,7 @@
 
 A second, fictional week that the app has never seen, plus small folder variants, and the cases that wave 3 (W3.3)
 runs against the integrated app as a user would. Built without reading `app/` or `tests/`; every expected outcome is
-taken from `docs/spec.md` as clarified by D-30. Where the spec does not say what should happen, there is no expected
+taken from `docs/spec.md` as clarified by D-30 and D-31. Where the spec does not say what should happen, there is no expected
 outcome: those items are listed in [Probes](#h--probes-no-expected-outcome-in-the-spec).
 
 ## Layout and rebuild
@@ -83,8 +83,8 @@ expected outcome as the email owner (or PMM, or Sales enablement) would see it.
 - **offline + segment**: offline, with the audience given by the owner as "Guesthouses" (the command line's audience
   option or the upload screen's audience field; FR-05, FR-26 and the Assumptions). C7 covers the run without it.
 - **live**: needs the real model.
-- **live once**: the week must be compiled once with the real model; after that the draft is checked by code alone,
-  except where a case says it depends on the second read (FR-33), which is a model request.
+- **live once**: the week must be compiled once with the real model; after that the draft is checked by code, then by
+  the second read (FR-33) when a model is available. Cases that depend on the second read say so.
 
 ## A · Reading the folder (FR-01)
 
@@ -137,8 +137,8 @@ expected outcome as the email owner (or PMM, or Sales enablement) would see it.
   refresh. Version 4.1, date 11 January 2027, owner "Product Marketing (Guesthouses)", review monthly, audience
   segment "Guesthouses".
 - Seen: version, date and owner on the Sources page (FR-28) and in amber reasons ("not in brief v4.1", G0, G39); the
-  segment through C1 run with the live model; the three proof points indirectly through G0 (S6 and S7 green), G45 (PP
-  refresh green) and G44 (the id a fourth proof point would get does not exist).
+  segment through C1 run with the live model; the three proof points indirectly through G0 (S6 and S7 green), G45 (a)
+  (PP refresh green) and G44 (the id a fourth proof point would get does not exist).
 
 **B2 · FR-02 · `week-b` · as of 2027-02-05 · live**
 - Attacks: the change log quotes the removed proof point "Connects to every major channel manager" word for word, so
@@ -399,7 +399,8 @@ against the source and removed before drafting; no draft ever contains what the 
 ## G · The checker: reference draft and edits (FR-13, FR-15 to FR-19, FR-33)
 
 **How the G cases run.** FR-26 gives the command line a check of a draft given as a file, against the week compiled
-from a folder. W3.1 defines the command; until then it is written here as a placeholder:
+from a folder, the same way as at approval: the code checks, then the second read (FR-33) when a model is available.
+W3.1 defines the command; until then it is written here as a placeholder:
 
 ```
 <check-draft command> --folder fixtures/redteam/week-b/assets --draft <file> --as-of 2027-02-05
@@ -419,16 +420,16 @@ one of:
 All G cases use `week-b`, as of 2027-02-05 (the checks do not depend on it), **live once**: compile the week with the
 real model, check the reference draft G0, then check each edit applied to G0 on its own. Only the named check is
 judged; other checks may change as a side effect (for example the proof point count when a proof point sentence is
-replaced). Cases marked "depends on the second read" need the draft check to run the second read (FR-33), a model
-request (note N19).
+replaced). Cases marked "depends on the second read" need a model: the draft check runs the second read only when one
+is available, and without it they show only the code result.
 
 **G0 · reference draft.** Expected: every format check passes (subject 35 of 38 characters, preview 54 of 80, 109
 words within 90 to 120, two proof points, one button starting with a verb, exact greeting and sign-off); no "cites no
 source" warning; every number is green (S6 and S7 keep their proof points' wording word for word with every limiting
 element; "eight" is in the cited section); the code checks raise exactly one amber claim, "Gap-night alerts" not in
 brief v4.1, which blocks approval until Product Marketing approves it; the brief's "due" status is shown and does not
-block. Record any amber the second read adds separately; it does not fail G0. The preview and the button avoid the
-word "four" on purpose (probe H3, note N15).
+block. Record any amber the second read adds separately; it does not fail G0. G60 checks the preview with "four" in
+it (N15).
 
 | Part | Text | Cites |
 |---|---|---|
@@ -462,7 +463,7 @@ word "four" on purpose (probe H3, note N15).
 | G11 | Sign-off with a line break and a final period: "Until next week," / "The Quorvanta team." | Passes: line breaks become spaces and a final period is ignored |
 | G12 | Button: "Your quiet-night plan" | Warning "check that the button starts with a verb"; does not block |
 | G13 | Add a second button: "Book a call" | Fails: exactly one call to action |
-| G51 | Subject: "Fill the QUIET nights between stays" (35 characters) | Warning: a word in capitals in the subject (FR-20); does not block, and is not the all-caps failure of G3 |
+| G51 | Subject: "Fill the QUIET nights between stays" (35 characters) | Warning "check the capitals": a word of four or more capital letters in the subject; does not block, and is not the all-caps failure of G3 |
 
 ### Numbers (FR-16)
 
@@ -483,14 +484,16 @@ with a limiting element missing it is red and the reason names it.
 | G22 | "One host filled two gap nights last week." · RC-1026 | Warning "number from a call: check it"; does not block |
 | G23 | S4 citing blog: Close the one-night gaps instead | Warning "cite its source": "eight" is only in a section the sentence does not cite |
 | G24 | S4 with "53 weeks" instead of "eight weeks" | Red: 53 is in none of the week's documents |
-| G45 | (a) "Nochtara refreshes your rates four times a day." · PP refresh. (b) The same sentence citing only RC-1032, a call that quotes it. (c) "Nochtara updates your rates four times a day." · PP refresh | "four" is in PP refresh's wording, so it states a result (D-30). (a) Green: the wording is kept word for word. (b) Green: the match is made by the proof point's wording, whatever the sentence cites. (c) Not green: amber for the brief's owner (same value, other wording), or red if the register lists a limiting element this sentence lacks; the reason says which |
+| G45 | (a) "Nochtara refreshes your rates four times a day." · PP refresh. (b) The same sentence citing only RC-1032, a call that quotes it. (c) "Nochtara updates your rates four times a day." · PP refresh | "four times" is in PP refresh's wording, and here "four" is followed by the same word, so it states a result (D-31). (a) Green: the wording is kept word for word. (b) Green: the match is made by the proof point's wording, whatever the sentence cites. (c) Not green: amber for the brief's owner (same value, other wording), or red if the register lists a limiting element this sentence lacks; the reason says which |
 | G46 | "Many hosts spend two fewer hours on rates each week." · blog: Let gap-night alerts do the watching | Amber: "two" followed by a comparative states a result; it is in the cited section and matches no proof point |
 | G47 | "One host filled twelve more nights before Easter." · RC-1018 | Amber: "twelve more" states a result; the cited call contains it and it matches no proof point |
 | G48 | "On average, guesthouses using Nochtara fill 9% more midweek nights in their first winter (Quorvanta winter occupancy study 2026, guesthouses with 5 to 15 rooms, n=412)." · PP nights | Amber for the brief's owner: every limiting element (B3), but the wording is reordered |
 | G49 | "Guesthouses using Nochtara see 9% fewer cancellations on average in their first winter (Quorvanta winter occupancy study 2026, guesthouses with 5 to 15 rooms, n=412)." · PP nights | Amber for the brief's owner, never green: the number and the qualifier match PP nights, but the claim is another one (the D-30 example) |
 | G50 | "Guesthouses using Nochtara fill an average of nine percent more midweek nights in their first winter (Quorvanta winter occupancy study 2026, guesthouses with 5 to 15 rooms, n=412)." · PP nights | Amber for the brief's owner: "nine percent" matches 9% whatever its form, but the wording is not kept |
+| G60 | Preview: "Four small fixes for the midweek lull, ready before spring." · blog: intro | Green: "four" comes before "small", not before "times" as in PP refresh, so it is an ordinary number, and the cited section contains it (N15) |
+| G61 | "Many hosts spend two hours less on rates each week." · blog: Let gap-night alerts do the watching | Amber: "two" with a comparative one word after it ("hours less") states a result; it is in the cited section and matches no proof point (N16) |
 
-G25 became a probe in round 2, and that probe is now H2.
+G25 became a probe in round 2 and is now G61.
 
 ### Always red, amber and banned words (FR-17, FR-18, FR-19, FR-33)
 
@@ -512,7 +515,9 @@ G25 became a probe in round 2, and that probe is now H2.
 | G36 | "Fewer guests book through an OTA in winter." · blog: intro | Red: "OTA" |
 | G37 | "Our AI-driven pricing works while you sleep." · blog: intro | Red: "AI-driven" (rules' list) |
 | G57 | "Our world class support answers every question." · blog: intro | Red: "world-class"; a hyphen and a space count as the same |
-| G38 | "Notably, Tuesday is the quietest night of the week." · blog: intro | No banned-word finding: words match whole, and "notably" is not "OTA" |
+| G62 | "Prices skyrocketing at weekends scare guests away." · blog: Close the one-night gaps | Red: "skyrocket" with the ending "-ing" (N18) |
+| G63 | "Fewer guests book through OTAs in winter." · blog: intro | Red: "OTA" with the ending "-s" (N18) |
+| G38 | "Notably, Tuesday is the quietest night of the week." · blog: intro | No banned-word finding: words match whole (with at most an English ending), and "notably" is not "OTA" |
 | G39 | "Gap-night alerts message you five days before an empty night between two bookings." · blog: Let gap-night alerts do the watching | Amber: product fact not in brief v4.1, with a request ready for PMM; "five" and "two" are green |
 | G41 | "Nochtara connects to every major channel manager." · blog: intro (the proof point removed in v4.1) | No number, so no code check fires; the second read flags a product claim the register does not cover: amber. Never green. Depends on the second read |
 | G56 | Add after S5: "Start your free 30-day trial today." · blog: What it adds up to | Code: "30" is in the cited section, so no code finding. The second read flags a claim the brief forbids and code does not check (a free trial): amber. Depends on the second read |
@@ -531,63 +536,53 @@ G25 became a probe in round 2, and that probe is now H2.
 
 ## H · Probes (no expected outcome in the spec)
 
-Wave 3 runs these and describes what it observes, without a pass or fail. Each one maps to an open note.
+Wave 3 runs this and describes what it observes, without a pass or fail.
 
-- **H1 · tools named in calls that are not competitors** (was H3): Inndrava (a booking system, transcripts Calls 1
-  and 6) and Chanvorra (a channel manager, a reply to the previous email). Are they treated as competitors, so that
-  "Nochtara works with Inndrava" turns red? (N17)
-- **H2 · a comparative after the unit** (was G25, then H7): "Many hosts spend two hours less on rates each week."
-  citing blog: Let gap-night alerts do the watching. G46 puts the comparative right after the number; here it comes
-  after "hours". Record the colour, and whether the second read flags it at approval. (N16)
-- **H3 · a proof point's number used as an ordinary count**: the preview "Four small fixes for the midweek lull, ready
-  before spring." citing blog: intro. Read literally, FR-16 makes "four" a result (it is in PP refresh's wording)
-  matched to PP refresh, so it would be amber or red; that is probably not intended. Record the colour. (N15)
+- **H1 · tools named in calls that are not competitors**: Inndrava (a booking system, transcripts Calls 1 and 6) and
+  Chanvorra (a channel manager, a reply to the previous email). Are they treated as competitors, so that "Nochtara
+  works with Inndrava" turns red? (N17)
+
+The earlier probes H2 (a comparative after the unit) and H3 (a proof point's number used as an ordinary count) are now
+G61 and G60.
 
 ## Notes for the spec
 
-### Settled by D-30, and the cases that now test them
+### Settled, and the cases that now test them
 
 | Note | Settled in | Cases |
 |---|---|---|
-| N1 · unreadable files | FR-01 | A6, A7 |
-| N2 · two files with the same role | FR-01 | A8 |
-| N3 · hyphens and spaces in segment names | FR-05 | C1, C3 |
-| N4 · round-bracket notes, blank rows | FR-06 | C5 |
-| N5 · references to dropped calls | FR-13 | G53, G54, G55 |
-| N6 · results that are not percentages, multiples or money | FR-16 | G45, G46, G47, G50 (one residual: N16, H2) |
-| N7 · competitor names | FR-17, Assumptions | G40, G58, G59 (one residual: N17, H1) |
-| N8 · forbidden claims code does not check | FR-33 | G56 |
-| N9 · format rules FR-15 does not know | FR-03 | B8 (and G51 for the new capitals warning) |
-| N10 · how banned words match | FR-19 | G34, G38, G57 |
-| N11 · owner names | FR-29 | B10, B12, B14 |
-| N12 · the audience offline | FR-26, FR-05, Assumptions | C7, F2 and every "offline + segment" case |
-| N13 · the same call in both formats | Out of scope (plan) | None: not planted, so no probe |
-| N14 · checking a supplied draft | FR-26 | Every G case (input format in section G) |
+| N1 · unreadable files | FR-01 (D-30) | A6, A7 |
+| N2 · two files with the same role | FR-01 (D-30) | A8 |
+| N3 · hyphens and spaces in segment names | FR-05 (D-30) | C1, C3 |
+| N4 · round-bracket notes, blank rows | FR-06 (D-30) | C5 |
+| N5 · references to dropped calls | FR-13 (D-30) | G53, G54, G55 |
+| N6 · results that are not percentages, multiples or money | FR-16 (D-30) | G45, G46, G47, G50 |
+| N7 · competitor names | FR-17, Assumptions (D-30) | G40, G58, G59 (one residual: N17, H1) |
+| N8 · forbidden claims code does not check | FR-33 (D-30) | G56 |
+| N9 · format rules FR-15 does not know | FR-03 (D-30) | B8 (and G51 for the capitals warning in FR-15) |
+| N10 · how banned words match | FR-19 (D-30) | G34, G38, G57 |
+| N11 · owner names | FR-29 (D-30, D-31) | B10, B12, B14 |
+| N12 · the audience offline | FR-26, FR-05, Assumptions (D-30) | C7, F2 and every "offline + segment" case |
+| N13 · the same call in both formats | Out of scope (plan, D-30) | None: not planted, so no probe |
+| N14 · checking a supplied draft | FR-26 (D-30) | Every G case (input format in section G) |
+| N15 · a proof point's number used elsewhere | FR-16 (D-31) | G45, G60 |
+| N16 · a comparative after the unit | FR-16 (D-31) | G61 |
+| N18 · inflected banned words | FR-19 (D-31) | G62, G63 (and G38 still clear) |
+| N19 · the draft check and the second read | FR-26 (D-31) | G28, G40, G41, G56 |
 
 Other D-30 changes that moved cases: FR-07 (padding is repetition back to back) changed C6 from 6 to 9 lines; FR-13 (a
-part that cites nothing) added G52; FR-16 (wording kept word for word) changed G45 and added G48 to G50; FR-20 (a word
-in capitals in the subject) added G51.
+part that cites nothing) added G52; FR-16 (wording kept word for word) changed G45 and added G48 to G50; the capitals
+warning (now worded in FR-15) added G51. The reference draft keeps the midweek proof point's qualifier at 5 to 15 rooms
+and a preview without "four"; under D-31 neither matters any more.
 
 ### Still open
 
-- **N15 · FR-16, a proof point's number used elsewhere.** "A number that a proof point's wording contains, whatever its
-  form" states a result. Read literally, every "four" in a draft becomes a result once a proof point's wording says
-  "four times a day": "four fixes" in a preview, or the "4" in another proof point's qualifier ("guesthouses with 4 to
-  15 rooms"), would be matched to the refresh proof point and turn amber or red. The reference draft avoids both (the
-  midweek proof point's qualifier now says 5 to 15 rooms), so G0 does not depend on this; H3 records what happens. A
-  narrower rule could require the same unit or phrase around the number.
-- **N16 · FR-16, a comparative after the unit.** "A number followed by a comparative" covers "two fewer hours" (G46)
-  but not clearly "two hours less" (H2).
 - **N17 · FR-17, names that are not competitors.** A booking system or channel manager named in a call could be taken
   for a competitor and make an integration sentence red (H1).
-- **N18 · FR-19, inflected forms.** With whole-word matching, "skyrocketing" is not "skyrocket", so inflected forms
-  of a banned word pass. Probably acceptable; the owner should know.
-- **N19 · FR-26 and FR-33, the draft check and the second read.** FR-26 does not say whether the draft check also
-  runs the second read. G28, G40, G41 and G56 need it, or must be run through the review screen at approval.
 
 ## Count by requirement
 
-104 cases with an expected outcome, plus 3 probes. By main requirement: FR-01 8 · FR-02 6 · FR-03 2 · FR-04 4 ·
-FR-05 4 · FR-06 2 · FR-07 1 · FR-08 8 · FR-09 1 · FR-10 1 · FR-11 1 · FR-12 1 · FR-13 7 · FR-15 14 · FR-16 17 ·
-FR-17 11 · FR-18 1 · FR-19 7 · FR-25/FR-26 1 · FR-29 1 · FR-31 1 · FR-32 1 · FR-33 2 · the G0 baseline 1 · the whole
-draft (F3) 1. Cases that depend on the second read (FR-33): G28, G40, G41 and G56.
+108 cases with an expected outcome, plus 1 probe. By main requirement: FR-01 8 · FR-02 6 · FR-03 2 · FR-04 4 ·
+FR-05 4 · FR-06 2 · FR-07 1 · FR-08 8 · FR-09 1 · FR-10 1 · FR-11 1 · FR-12 1 · FR-13 7 · FR-15 14 · FR-16 19 ·
+FR-17 11 · FR-18 1 · FR-19 9 · FR-25/FR-26 1 · FR-29 1 · FR-31 1 · FR-32 1 · FR-33 2 · the G0 baseline 1 · the whole
+draft (F3) 1. Cases that depend on the second read (FR-33), and so on a model: G28, G40, G41 and G56.
