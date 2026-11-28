@@ -194,8 +194,9 @@ does not mention is amber, names the brief's version and can be sent to PMM. Acc
 mode is amber with "not in brief v2.3" (kit).
 
 **FR-19 · Banned vocabulary is red.** The list is the union of the brief's and the rules' lists. Words match as whole
-words, ignoring case and an English ending ("-s", "-es", "-ed", "-ing": "skyrocketing" matches "skyrocket"); a hyphen
-and a space count as the same ("cutting edge" matches "cutting-edge"). Acceptance:
+words, ignoring case and an English ending ("-s", "-es", "-ed", "-ing": "skyrocketing" matches "skyrocket"); a hyphen,
+a space or nothing between two words count as the same ("cutting edge" and "cuttingedge" match
+"cutting-edge"). Acceptance:
 "cutting-edge" and "ADR" are both red (kit).
 
 **FR-20 · Red and open claims block approval; every edit is re-checked.** Checks re-run on each edit without the

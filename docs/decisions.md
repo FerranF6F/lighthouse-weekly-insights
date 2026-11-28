@@ -209,3 +209,15 @@ checks as approval, the second read included when a model is available. Also wor
 in FR-15 (a word of four or more capital letters in the subject) and owner names that contain a team's name in
 FR-29. Why: read literally, D-30's proof point rule turned every "four" or "six" in a draft into a result, the
 car-alarm problem of D-18; the other three close gaps the red team found while turning D-30 into cases.
+
+**D-32 · Wave 1 approved by the user, with one more FR-19 clarification and the checker's known limits.**
+The user approved wave 1 (W1.1 roles, W1.2 calls, W1.3 checker, W1.4 red-team assets) on 2026-11-28. FR-19 now says
+that a hyphen, a space or nothing between two words count as the same, so "cuttingedge" is red for "cutting-edge";
+the checker matches product-fact names (FR-18) the same way. Two false reds are kept on purpose because they fail on
+the safe side: "doubles as" is read as a result (an exception would also let "bookings double as demand rises"
+through), and any three capital letters next to a number are read as a currency code ("ADR 120" becomes money). Known
+limits, left to the second read (FR-33, D-19) and told in the memo: "a factor of three", "3:1", "a quarter more", "by
+12" after a verb of change, money written with letters ("kr"), look-alike letters from other scripts, and the result
+nouns of the promise pattern, which are English hotel and business vocabulary. Why: the checker went through five
+review rounds, and each round found a concrete way to make an unapproved claim green; every one became a test. What
+is left either fails towards amber or needs language understanding that patterns cannot give.
