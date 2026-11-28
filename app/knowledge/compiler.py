@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -69,15 +70,48 @@ def cache_path(request: LLMRequest, settings: Settings) -> Path:
     return settings.cache_dir / f"{request.step}-{hashlib.sha256(material.encode('utf-8')).hexdigest()[:16]}.json"
 
 
-def _answer(request: LLMRequest, client: LLMClient, settings: Settings) -> KnowledgeAnswer:
-    """The cached answer when there is one this code can read; otherwise the model's. Only the main model's answer
-    is cached: after a fallback, the next run asks the main model again. A cache that cannot be written does not
-    stop the run; the next run asks again."""
-    path = cache_path(request, settings)
+@dataclass(frozen=True)
+class Provenance:
+    """Where a run's knowledge comes from: the cache or a request, and the model that compiled it (FR-34)."""
+
+    from_cache: bool
+    answered_by: str
+    model_version: str
+
+
+def knowledge_provenance(
+    brief: Asset, rules: Asset, blog_post: Asset, client: LLMClient, settings: Settings
+) -> Provenance | None:
+    """Call it after compile_knowledge, with the same arguments, to record which model compiled the knowledge and
+    whether it came from the cache. When the client asked the model, its request says; otherwise the knowledge came
+    from the cache, whose record says. None only when neither exists, for example a cache emptied in between."""
+    request = build_request(brief, rules, blog_post)
+    call = next((call for call in reversed(client.calls) if call.step == request.step and not call.error), None)
+    if call is not None:
+        return Provenance(from_cache=False, answered_by=call.answered_by, model_version=call.model_version)
+    cached = _cached(cache_path(request, settings))
+    if cached is None:
+        return None
+    return Provenance(from_cache=True, answered_by=cached.answered_by, model_version=cached.model_version)
+
+
+def _cached(path: Path) -> CachedAnswer | None:
+    """The cached answer, or None when there is none this code can read (not cached yet, or a file left by other
+    code)."""
     try:
-        return CachedAnswer.model_validate_json(path.read_text(encoding="utf-8")).answer
-    except (OSError, ValueError):  # not cached yet, or a file left by other code: ask the model
-        pass
+        return CachedAnswer.model_validate_json(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _answer(request: LLMRequest, client: LLMClient, settings: Settings) -> KnowledgeAnswer:
+    """The cached answer when there is one; otherwise the model's. Only the main model's answer is cached: after a
+    fallback, the next run asks the main model again. A cache that cannot be written does not stop the run; the next
+    run asks again."""
+    path = cache_path(request, settings)
+    cached = _cached(path)
+    if cached is not None:
+        return cached.answer
     answered = client.ask(request)
     if not answered.call.fallback_used:
         cached = CachedAnswer(

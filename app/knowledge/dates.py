@@ -82,9 +82,9 @@ def start_date(text: str, reference: date | None) -> date | None:
 
 def read_rhythm(text: str) -> str:
     """weekly, monthly, quarterly or yearly, when the text names exactly one period and nothing else: "Monthly",
-    "Reviewed every quarter", "Annual review". Anything else is "": "twice a year", "half-yearly", "biannual" or
-    "every two weeks" name no rhythm code can map exactly, and code never guesses one."""
-    words = [word for word in re.findall(r"[a-z]+", comparable(text)) if word not in _RHYTHM_FILLERS]
+    "Reviewed every quarter", "Annual review". Anything else is "": "twice a year", "half-yearly", "biannual",
+    "6-monthly" or "every two weeks" name no rhythm code can map exactly, and code never guesses one."""
+    words = [word for word in re.findall(r"[a-z0-9]+", comparable(text)) if word not in _RHYTHM_FILLERS]
     return _RHYTHMS.get(words[0], "") if len(words) == 1 else ""
 
 

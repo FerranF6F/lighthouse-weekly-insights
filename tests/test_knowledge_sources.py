@@ -49,7 +49,7 @@ def test_fr04_kit_brief_is_overdue_and_its_owner_gets_a_signal(tmp_path):
     [signal] = overdue_signals(knowledge)
     assert (signal.source_file, signal.source_owner, signal.owner_team) == (BRIEF_FILE, "PMM Independents", "")
     assert "14 November 2026" in signal.title
-    assert (signal.evidence[0].ref, signal.evidence[0].quote) == ("brief", "14 August 2026")
+    assert (signal.evidence[0].ref, signal.evidence[0].quote) == ("brief", "2026-08-14")  # the date code read
 
 
 def test_fr04_kit_rules_show_no_owner_and_the_note_they_make_about_themselves(tmp_path):
@@ -240,6 +240,9 @@ def test_fr04_dates_are_read_as_english_writes_them(text, expected):
         ("semi-annually", ""),
         ("biannual", ""),
         ("every two weeks", ""),
+        ("6-monthly", ""),
+        ("3-monthly", ""),
+        ("2-yearly", ""),
     ],
 )
 def test_fr04_rhythms_are_read_from_the_documents_words(text, expected):

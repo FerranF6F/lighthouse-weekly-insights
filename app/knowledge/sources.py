@@ -79,7 +79,7 @@ def compile_source(
         status=freshness(last_updated, rhythm, as_of),
         notes=check.copied(about.notes, document, "A note"),
     )
-    return info, _overdue_signal(info, date_text)
+    return info, _overdue_signal(info)
 
 
 def _labelled(owner: str, document: Document) -> bool:
@@ -101,10 +101,10 @@ def freshness(last_updated: date | None, rhythm: str, as_of: date) -> Freshness:
     return Freshness.CURRENT
 
 
-def _overdue_signal(info: SourceInfo, date_text: str) -> list[Signal]:
-    """The signal to the source's owner. Its evidence is the source's role and its last update as the document
-    writes it, so the same overdue source gives the same signal next week, even renamed or saved again, and an
-    updated one a new signal."""
+def _overdue_signal(info: SourceInfo) -> list[Signal]:
+    """The signal to the source's owner. Its evidence is the source's role and the last update code read from it
+    (as YYYY-MM-DD, whatever the model copied around the date), so the same overdue source gives the same signal next
+    week, even renamed or saved again, and an updated one a new signal."""
     if info.status is not Freshness.OVERDUE or info.last_updated is None:
         return []
     name = f'"{info.title}"' if info.title else info.file_name
@@ -113,7 +113,7 @@ def _overdue_signal(info: SourceInfo, date_text: str) -> list[Signal]:
         f"{name} is overdue for its {info.review_rhythm} review: last updated {spoken(info.last_updated)}, "
         f"next review {spoken(review)}."
     )
-    evidence = Evidence(ref=info.role.value, quote=date_text)
+    evidence = Evidence(ref=info.role.value, quote=info.last_updated.isoformat())
     return [
         Signal.create(
             SignalKind.SOURCE_OVERDUE,

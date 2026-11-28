@@ -18,8 +18,8 @@ import pytest
 from app.config import Settings
 from app.contracts import Asset, AssetRole, IgnoredKind, Knowledge, SignalKind
 from app.ingest import read_assets
+from app.knowledge import Provenance, compile_knowledge, knowledge_provenance
 from app.knowledge import answer as answer_module
-from app.knowledge import compile_knowledge
 from app.knowledge.answer import KnowledgeAnswer, build_request
 from app.knowledge.compiler import CachedAnswer, cache_path
 from app.knowledge.dates import start_date
@@ -197,29 +197,90 @@ def line_net_reports(knowledge: Knowledge) -> list[str]:
 
 
 def test_fr02_a_qualifier_left_out_gets_the_rest_of_the_line_added(tmp_path):
-    def no_qualifier(answer: KnowledgeAnswer) -> None:
+    def no_qualifier(answer: KnowledgeAnswer) -> None:  # left out of the limiting elements too
+        answer.brief.proof_points[0].qualifier = ""
+        answer.brief.proof_points[0].limiting_elements = ["average", "in the first six months"]
+
+    def qualifier_in_elements(answer: KnowledgeAnswer) -> None:
         answer.brief.proof_points[0].qualifier = ""
 
-    knowledge = compile_answer(tmp_path, edited(recorded_answer(), no_qualifier))
+    knowledge = compile_answer(tmp_path / "missing", edited(recorded_answer(), no_qualifier))
+    listed = compile_answer(tmp_path / "listed", edited(recorded_answer(), qualifier_in_elements))
     pp1 = knowledge.claims.proof_points[0]
 
     assert pp1.qualifier == "" and PP1_REST_OF_LINE in pp1.limiting_elements
     assert line_net_reports(knowledge) == ['"2025", "40", "310"']
+    # When the model still lists the qualifier's parts as limiting elements, its line holds them: kept and enough.
+    assert listed.claims.proof_points[0].limiting_elements == PP1_ELEMENTS and line_net_reports(listed) == []
 
 
 def test_fr02_a_wording_cut_short_gets_the_rest_of_the_line_added(tmp_path):
     cut = "Hotels using Pricing Manager see an average 8% RevPAR uplift"
 
-    def cut_short(answer: KnowledgeAnswer) -> None:
+    def cut_short(answer: KnowledgeAnswer) -> None:  # the cut part is also missing from the limiting elements
+        answer.brief.proof_points[0].wording = cut
+        answer.brief.proof_points[0].limiting_elements.remove("in the first six months")
+
+    def cut_but_listed(answer: KnowledgeAnswer) -> None:
         answer.brief.proof_points[0].wording = cut
 
-    knowledge = compile_answer(tmp_path, edited(recorded_answer(), cut_short))
+    knowledge = compile_answer(tmp_path / "missing", edited(recorded_answer(), cut_short))
+    listed = compile_answer(tmp_path / "listed", edited(recorded_answer(), cut_but_listed))
     pp1 = knowledge.claims.proof_points[0]
     added = [element for element in pp1.limiting_elements if element.startswith("in the first six months")]
 
     assert pp1.wording == cut
     assert added == [f'in the first six months." {PP1_REST_OF_LINE}']
     assert line_net_reports(knowledge) == ['"six"']
+    # When the model still lists the cut part as a limiting element, its line holds it, so it is kept and enough.
+    assert listed.claims.proof_points[0].limiting_elements == PP1_ELEMENTS and line_net_reports(listed) == []
+
+
+def test_fr02_a_wording_cut_at_its_start_keeps_the_limiting_elements_its_line_holds(tmp_path):
+    def cut_start(answer: KnowledgeAnswer) -> None:
+        answer.brief.proof_points[0].wording = "8% RevPAR uplift in the first six months."
+
+    knowledge = compile_answer(tmp_path, edited(recorded_answer(), cut_start))
+
+    assert knowledge.claims.proof_points[0].limiting_elements == PP1_ELEMENTS  # "average" is on the line
+    assert knowledge.ignored == []
+
+
+def test_fr02_the_line_net_runs_on_every_brief_line_that_holds_the_wording(tmp_path):
+    brief, rules, blog = kit_assets()
+    glance = brief.model_copy(deep=True)
+    glance.sections[3].lines.append(f"At a glance: {PP1_WORDING}")  # before the proof points
+
+    def bare(answer: KnowledgeAnswer) -> None:
+        answer.brief.proof_points[0].qualifier = ""
+        answer.brief.proof_points[0].limiting_elements = ["average", "in the first six months"]
+
+    pp1 = compile_answer(tmp_path, edited(recorded_answer(), bare), (glance, rules, blog)).claims.proof_points[0]
+
+    assert pp1.wording == PP1_WORDING and PP1_REST_OF_LINE in pp1.limiting_elements
+
+
+def test_fr02_the_rest_of_a_line_stops_at_another_proof_points_claim(tmp_path):
+    brief, rules, blog = kit_assets()
+    second = '"Direct bookings rise 5% in the first month." Source: 2026 pilot, n=40.'
+    shared = with_line(brief, "Always include the qualifier.", f"Always include the qualifier. {second}")
+
+    def two_on_one_line(answer: KnowledgeAnswer) -> None:
+        pp = answer.brief.proof_points[0].model_copy(
+            update={
+                "wording": "Direct bookings rise 5% in the first month.",
+                "qualifier": "2026 pilot, n=40.",
+                "limiting_elements": ["in the first month", "2026 pilot", "n=40"],
+            }
+        )
+        answer.brief.proof_points.insert(1, pp)
+
+    knowledge = compile_answer(tmp_path, edited(recorded_answer(), two_on_one_line), (shared, rules, blog))
+    pp1, pp2 = knowledge.claims.proof_points[:2]
+
+    assert pp1.limiting_elements == PP1_ELEMENTS
+    assert pp2.limiting_elements == ["in the first month", "2026 pilot", "n=40"]
+    assert knowledge.ignored == []
 
 
 def test_fr02_two_entries_for_one_proof_point_are_merged_never_the_weaker_kept(tmp_path):
@@ -541,6 +602,20 @@ def test_nfr02_the_cache_keeps_which_model_answered(tmp_path):
     cached = CachedAnswer.model_validate_json(cache_path(build_request(*kit_assets()), settings).read_text("utf-8"))
 
     assert cached.answered_by == "counting" and cached.answer == recorded_answer()
+
+
+def test_nfr02_provenance_says_whether_the_knowledge_came_from_the_cache_and_which_model(tmp_path):
+    settings = settings_for(tmp_path)
+    provider = CountingProvider(recorded_answer())
+    first, second = LLMClient(provider, None, settings), LLMClient(provider, None, settings)
+
+    compile_knowledge(*kit_assets(), first, settings)
+    compile_knowledge(*kit_assets(), second, settings)
+
+    assert knowledge_provenance(*kit_assets(), first, settings) == Provenance(False, "counting", "")
+    assert knowledge_provenance(*kit_assets(), second, settings) == Provenance(True, "counting", "")
+    empty = settings_for(tmp_path / "empty")
+    assert knowledge_provenance(*kit_assets(), LLMClient(provider, None, empty), empty) is None
 
 
 class DownProvider(LLMProvider):

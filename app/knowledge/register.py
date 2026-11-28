@@ -117,23 +117,29 @@ def _proof_points(items: list[ProofPointAnswer], brief: Document, check: Verifie
         else:
             entries[comparable(wording)] = _Entry(wording, qualifier, list(item.limiting_elements))
     ordered = sorted(entries.values(), key=lambda entry: brief.position(entry.wording))
-    return [_limited(f"PP{n}", entry, brief, check) for n, entry in enumerate(ordered, 1)]
+    return [
+        _limited(f"PP{n}", entry, [other for other in ordered if other is not entry], brief, check)
+        for n, entry in enumerate(ordered, 1)
+    ]
 
 
-def _limited(pp_id: str, entry: _Entry, brief: Document, check: Verifier) -> ProofPoint:
-    """The proof point with the limiting elements its wording or qualifiers hold word for word, plus each other
-    qualifier whole, and then the two safety nets, so that a missed element makes the check stricter, never looser:
+def _limited(pp_id: str, entry: _Entry, others: list[_Entry], brief: Document, check: Verifier) -> ProofPoint:
+    """The proof point with the limiting elements its wording, its qualifiers or the brief's lines that hold its
+    wording hold word for word, plus each other qualifier whole, and then the two safety nets, so that a missed
+    element makes the check stricter, never looser:
     - D-33: when a number of the qualifier is in no limiting element, the whole qualifier becomes one;
-    - D-34: when a number on the brief's line that holds the wording is outside the wording, the qualifier and every
-      limiting element, the rest of the line becomes one. It catches a qualifier left out and a wording cut short.
+    - D-34: on every brief line that holds the wording, when a number outside the wording is outside the qualifier and
+      every limiting element too, the rest of that line becomes one. It catches a qualifier left out and a wording
+      cut short. The rest stops at another proof point's wording or qualifier on the same line.
     Anything added whole loses its final period, as a sentence may quote it in brackets."""
-    texts = [entry.wording, entry.qualifier, *entry.other_qualifiers]
+    lines = [normalise(line) for s in brief.asset.sections for line in s.lines if is_verbatim(entry.wording, line)]
+    texts = [entry.wording, entry.qualifier, *entry.other_qualifiers, *lines]
     limiting = []
     for element in unique([unquote(element) for element in entry.elements if element.strip()]):
         if any(is_verbatim(element, text) for text in texts if text):
             limiting.append(element)
         else:
-            reason = f"A limiting element of {pp_id} is not word for word in its wording or qualifier: left out."
+            reason = f"A limiting element of {pp_id} is not word for word in its wording, qualifier or line: left out."
             check.report(pp_id, reason, element)
     limiting += [_bare(qualifier) for qualifier in entry.other_qualifiers]
     uncovered = _uncovered_numbers(entry.qualifier, limiting)
@@ -141,27 +147,36 @@ def _limited(pp_id: str, entry: _Entry, brief: Document, check: Verifier) -> Pro
         limiting.append(_bare(entry.qualifier))
         reason = f"Numbers in the qualifier of {pp_id} are in no limiting element, so the whole qualifier is one."
         check.report(pp_id, reason, _listed(uncovered))
-    line = next((line for s in brief.asset.sections for line in s.lines if is_verbatim(entry.wording, line)), "")
-    rest, uncovered = _rest_of_line(normalise(line), entry.wording, [entry.qualifier, *limiting])
-    if rest:
-        limiting += rest
-        reason = f"Numbers on the brief's line for {pp_id} are in no limiting element, so the rest of the line is one."
-        check.report(pp_id, reason, _listed(uncovered))
+    stops = [text for other in others for text in (other.wording, other.qualifier) if text]
+    stops = [text for text in stops if comparable(text) != comparable(entry.qualifier)]
+    for line in lines:
+        rest, uncovered = _rest_of_line(line, entry.wording, [entry.qualifier, *limiting], stops)
+        if rest:
+            limiting += rest
+            reason = f"Numbers on a brief line for {pp_id} are in no limiting element, so the rest of the line is one."
+            check.report(pp_id, reason, _listed(uncovered))
     return ProofPoint(id=pp_id, wording=entry.wording, qualifier=entry.qualifier, limiting_elements=unique(limiting))
 
 
-def _rest_of_line(line: str, wording: str, covering: list[str]) -> tuple[list[str], list[re.Match[str]]]:
-    """The parts of the line before and after the wording that hold a number outside the wording and the covering
-    texts, each without its quotation marks and final period; and those numbers."""
+def _rest_of_line(
+    line: str, wording: str, covering: list[str], stops: list[str]
+) -> tuple[list[str], list[re.Match[str]]]:
+    """The parts of the line before and after the wording, each up to the nearest stop (another proof point's
+    wording or qualifier), that hold a number outside the wording and the covering texts, without their quotation
+    marks and final period; and those numbers."""
     found = re.search(re.escape(normalise(wording)), line, re.IGNORECASE)
     if not found:
         return [], []
-    uncovered = _uncovered_numbers(line, [wording, *covering])
-    pieces = [(0, found.start()), (found.end(), len(line))]
+    stop_spans = [m.span() for s in stops for m in re.finditer(re.escape(normalise(s)), line, re.IGNORECASE)]
+    start = max([end for begin, end in stop_spans if end <= found.start()], default=0)
+    stop = min([begin for begin, end in stop_spans if begin >= found.end()], default=len(line))
+    pieces = [(start, found.start()), (found.end(), stop)]
+    numbers = _uncovered_numbers(line, [wording, *covering])
+    uncovered = [n for n in numbers if any(begin <= n.start() < end for begin, end in pieces)]
     rest = [
-        _bare(line[start:end].strip(QUOTES + " "))
-        for start, end in pieces
-        if any(start <= number.start() < end for number in uncovered)
+        _bare(line[begin:end].strip(QUOTES + " "))
+        for begin, end in pieces
+        if any(begin <= number.start() < end for number in uncovered)
     ]
     return rest, uncovered
 

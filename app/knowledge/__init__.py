@@ -3,9 +3,10 @@
 
 The pipeline calls `compile_knowledge(brief, rules, blog_post, client, settings)`. One model request reads the three
 documents; code verifies every copied text, gives the ids, reads the dates, computes freshness and raises signals.
-The answer is cached by everything the model sees, so unchanged files make no request.
+The answer is cached by everything the model sees, so unchanged files make no request; `knowledge_provenance` then
+says, for the run record, whether the knowledge came from the cache and which model compiled it (FR-34).
 """
 
-from .compiler import compile_knowledge
+from .compiler import Provenance, compile_knowledge, knowledge_provenance
 
-__all__ = ["compile_knowledge"]
+__all__ = ["Provenance", "compile_knowledge", "knowledge_provenance"]
