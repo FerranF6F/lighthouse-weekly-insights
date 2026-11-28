@@ -60,8 +60,8 @@ def _length(part: Part, limit: int | None, label: str) -> list[Check]:
 
 
 def _capitals(subject: Part, allowed: bool) -> list[Check]:
-    """All caps is red. A single word in capitals may be an acronym or may be shouting: code cannot tell, so it is
-    a warning for a person."""
+    """All caps is red. A word of four or more capital letters may be an acronym or may be shouting: code cannot tell,
+    so it is a warning for a person ("check the capitals")."""
     if allowed:
         return []
     letters = [c for c in subject.text if c.isalpha()]
@@ -79,7 +79,7 @@ def _capitals(subject: Part, allowed: bool) -> list[Check]:
             word,
             f'"{word}" is written in capitals, and the rules do not allow all caps: code cannot tell an acronym from '
             "shouting.",
-            f'Write "{word}" in normal case, unless it is an acronym.',
+            f'Check the capitals: write "{word}" in normal case, unless it is an acronym.',
         )
         for word in shouting
     ]

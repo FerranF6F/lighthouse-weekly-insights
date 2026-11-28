@@ -6,7 +6,7 @@ from __future__ import annotations
 import time
 
 from app.checks import check_draft
-from app.contracts import CheckStatus
+from app.contracts import AssetRole, BannedWord, CheckStatus
 
 from .checks_kit import (
     APPROVAL_MODE_INDEX,
@@ -114,6 +114,17 @@ def test_fr17_competitor_names_match_ignoring_case():
     assert check.status is RED and check.span == "RATEWISE"
 
 
+def test_fr17_a_competitor_only_the_brief_names_is_red():
+    knowledge = kit_knowledge()
+    knowledge.claims.competitors = ["PriceBot"]
+    draft, index = with_sentence("Unlike pricebot, you see the reason for each change.", blog(BLOG_CHECK_4))
+
+    result = check_draft(draft, knowledge, kit_source_texts(), [])  # no names from the calls
+
+    [check] = checks_of(result, "FR-17", index=index)
+    assert check.status is RED and check.span == "pricebot"
+
+
 def test_fr17_a_promise_or_a_competitor_in_the_greeting_is_red_too():
     draft = example_draft()
     draft.greeting = "Hi, we guarantee 20% more revenue, unlike RateWise!"
@@ -169,6 +180,31 @@ def test_fr19_cutting_edge_and_adr_are_red():
 
 def test_fr19_banned_words_match_whole_words_only():
     assert sentence_checks("FR-19", "Check the address on your invoices.", blog(BLOG_CHECK_1)) == []
+
+
+def test_fr19_a_banned_word_with_an_english_ending_is_red():
+    knowledge = kit_knowledge()
+    knowledge.claims.banned_words += [
+        BannedWord(word="skyrocket", source=AssetRole.RULES),
+        BannedWord(word="leverage", source=AssetRole.RULES),
+    ]
+    for sentence, span in (
+        ("Your bookings keep skyrocketing.", "skyrocketing"),
+        ("We leveraged local events.", "leveraged"),
+        ("Two game-changers for your week.", "game-changers"),
+        ("Fewer ADRs to track.", "ADRs"),
+    ):
+        draft, index = with_sentence(sentence, blog(BLOG_CHECK_1))
+        [check] = checks_of(run_checks(draft, knowledge), "FR-19", index=index)
+        assert check.status is RED and check.span == span, sentence
+
+
+def test_fr19_an_ending_never_makes_a_word_inside_another_word():
+    knowledge = kit_knowledge()
+    knowledge.claims.banned_words.append(BannedWord(word="OTA", source=AssetRole.BRIEF))
+    draft, index = with_sentence("Notably, quotas and yielding hotels are fine.", blog(BLOG_CHECK_1))
+
+    assert [c.span for c in checks_of(run_checks(draft, knowledge), "FR-19", index=index)] == ["yielding"]
 
 
 def test_fr19_a_hyphen_and_a_space_count_as_the_same():

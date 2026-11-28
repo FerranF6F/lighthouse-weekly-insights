@@ -56,15 +56,29 @@ def _loose(text: str) -> str:
     return comparable(text).replace("-", " ")
 
 
-def find_span(fragment: str, text: str, *, loose: bool = False) -> str:
-    """The fragment as the text writes it, or "" when the text does not hold it. `app.text.is_verbatim` decides
-    whether it is there; with `loose`, a hyphen and a space count as the same ("cutting edge", "cutting-edge").
+def find_span(fragment: str, text: str, *, loose: bool = False, endings: bool = False) -> str:
+    """The fragment as the text writes it, or "" when the text does not hold it, as whole words. `app.text.is_verbatim`
+    decides whether it is there. With `loose`, a hyphen and a space count as the same ("cutting edge", "cutting-edge").
+    With `endings`, the last word may also take an English ending: "-s", "-es", "-ed" or "-ing", with a final "e"
+    dropped before "-ed" and "-ing" ("skyrocketing" for "skyrocket", "leveraged" for "leverage").
 
     To recover the spelling, the text is folded one character at a time, the same way, remembering where each folded
     character comes from."""
     fold: Callable[[str], str] = _loose if loose else comparable
     wanted = fold(fragment)
-    if not is_verbatim(wanted, fold(text)):
+    if not wanted:
+        return ""
+    pattern = re.escape(wanted)
+    if endings and wanted[-1].isalpha():
+        dropped_e = f"|{re.escape(wanted[:-1])}(?:ed|ing)" if wanted.endswith("e") else ""
+        pattern = f"(?:{pattern}(?:s|es|ed|ing)?{dropped_e})"
+    start = r"(?<!\w)" if re.match(r"\w", wanted) else ""  # whole words, as is_verbatim matches them
+    end = r"(?!\w)" if re.match(r"\w", wanted[-1]) else ""
+    whole_words = re.compile(start + pattern + end)
+    if endings:
+        if not whole_words.search(" ".join(fold(text).split())):  # a quick look before the slow pass below
+            return ""
+    elif not is_verbatim(wanted, fold(text)):
         return ""
     folded: list[str] = []
     origin: list[int] = []
@@ -74,10 +88,10 @@ def find_span(fragment: str, text: str, *, loose: bool = False) -> str:
             continue
         folded.extend(piece)
         origin.extend([position] * len(piece))
-    start = r"(?<!\w)" if re.match(r"\w", wanted) else ""  # whole words, as is_verbatim matches them
-    end = r"(?!\w)" if re.match(r"\w", wanted[-1]) else ""
-    match = re.search(start + re.escape(wanted) + end, "".join(folded))
-    return text[origin[match.start()] : origin[match.end() - 1] + 1] if match else fragment.strip()
+    match = whole_words.search("".join(folded))
+    if match is None:
+        return "" if endings else fragment.strip()
+    return text[origin[match.start()] : origin[match.end() - 1] + 1]
 
 
 def make_check(

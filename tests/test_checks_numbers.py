@@ -204,6 +204,7 @@ FAST_REPLIES = ProofPoint(
     limiting_elements=["Internal survey", "n=88"],
 )
 FASTER_SETUP = ProofPoint(id="PP1", wording="Setup is 3x faster.", qualifier="Survey of 40 hotels, 2% margin of error.")
+MORE_NIGHTS = ProofPoint(id="PP1", wording="Owners book twelve more nights a year.")
 SECTION = (
     "We counted 500 guests, 8 rooms, 5 checks, 1 owner and 3 steps; each review takes half an hour. "
     "Owners got 12 more nights."
@@ -308,7 +309,7 @@ def test_fr16_half_is_a_duration_only_before_a_unit_or_after_first_second_or_las
 # ---------------------------------------------------------------- comparatives and proof point numbers (D-30)
 
 
-def test_fr16_a_number_followed_by_a_comparative_states_a_result():
+def test_fr16_a_number_followed_by_a_comparative_directly_or_after_one_word_states_a_result():
     # blog check 1 holds "two" as a count ("two weeks"): as a count, "two hours less" would be green
     for sentence, span in (
         ("Owners get twelve more nights a year.", "twelve"),
@@ -334,10 +335,24 @@ def test_fr16_a_comparative_after_a_link_word_or_before_the_number_is_not_a_resu
     assert number_checks("One more thing: start with your weekends.", blog(BLOG_CHECK_1)) == []
 
 
-def test_fr16_a_proof_point_number_written_as_a_count_is_checked_as_the_proof_point():
-    [check] = number_checks("Check the next 6 weeks first.", blog(BLOG_CHECK_1))  # PP1's wording says "six months"
+def test_fr16_a_proof_point_number_followed_by_the_same_word_is_checked_as_the_proof_point():
+    [check] = number_checks("Results show within 6 months.", blog(BLOG_CHECK_1))  # PP1's wording: "six months"
 
     assert check.status is RED and "PP1" in check.reason and "n=310" in check.reason
+
+
+def test_fr16_a_proof_point_number_before_another_word_is_an_ordinary_number():
+    [weeks] = number_checks("Check the next 6 weeks first.", blog(BLOG_CHECK_1))
+    [tips] = brief_checks("Here are twelve tips.", "S1", proof_point=MORE_NIGHTS)
+
+    assert weeks.status is WARNING and "n=310" not in weeks.reason  # a count, found only in an uncited source
+    assert tips.status is RED and "proof point" not in tips.reason  # a count no document holds, not the proof point
+
+
+def test_fr16_a_proof_point_number_in_another_form_with_the_same_word_is_the_proof_point():
+    [check] = brief_checks("Owners book 12 more nights a year.", "S1", proof_point=MORE_NIGHTS)
+
+    assert check.status is AMBER and "PP1" in check.reason and "wording" in check.reason
 
 
 def test_fr16_a_currency_sign_after_the_number_is_the_same_amount():

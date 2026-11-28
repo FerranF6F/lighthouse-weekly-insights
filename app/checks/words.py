@@ -2,10 +2,11 @@
 
 - Always red (FR-17): guarantees and promises of results, statements about future features, and named competitors.
   The phrase patterns describe how English writes a promise or a roadmap statement; the competitor names come from
-  the week's calls. A reason quotes the brief's own rule when the brief has one. Patterns cannot catch every
-  paraphrase: the second read (FR-33) can add what they miss.
+  the week's calls and from the brief, and match ignoring case. A reason quotes the brief's own rule when the brief
+  has one. Patterns cannot catch every paraphrase: the second read (FR-33) can add what they miss.
 - Amber (FR-18): a product fact the brief does not mention, named in the sentence; its approver is the brief's owner.
-- Red (FR-19): a word from the banned list (the union of the brief's and the rules'), matched as a whole word.
+- Red (FR-19): a word from the banned list (the union of the brief's and the rules'), matched as a whole word, also
+  with an English ending ("-s", "-es", "-ed", "-ing").
 
 Banned words and product-fact names match with a hyphen and a space counted as the same: "cutting edge" is the
 banned "cutting-edge".
@@ -126,7 +127,7 @@ def check_product_facts(part: Part, facts: list[ProductFact], brief: str, owner:
 def check_banned_words(part: Part, register: ClaimsRegister) -> list[Check]:
     checks = []
     for banned in register.banned_words:
-        span = find_span(banned.word, part.text, loose=True) if banned.word.strip() else ""
+        span = find_span(banned.word, part.text, loose=True, endings=True) if banned.word.strip() else ""
         if span:
             reason = f'"{span}" is a word not to use (banned by the {banned.source.value.replace("_", " ")}).'
             checks.append(make_check(part, "FR-19", "banned word", RED, span, reason, "Use another word."))

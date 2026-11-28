@@ -22,18 +22,19 @@ def check_draft(
 
     `source_texts` holds everything a part can cite (FR-13): the sections of the week's documents, each with its
     heading, the kept calls and the proof points. `competitor_names` holds the names the voice-of-customer step found
-    in the calls and the competitors the brief names (FR-17); they match ignoring case. A check's id changes with any
-    edit to its part, so an approval stops covering an edited sentence.
+    in the calls; the competitors the brief names come from the knowledge (FR-17). Names match ignoring case. A
+    check's id changes with any edit to its part, so an approval stops covering an edited sentence.
     """
     sources = index_sources(source_texts)
     brief, owner = _brief(knowledge)
     known = set(sources.texts)
+    competitors = [*competitor_names, *knowledge.claims.competitors]  # from the calls, and from the brief itself
     checks = check_format(draft, knowledge.rules)
     for part in cited_parts(draft):
         checks += _references(part, known)
     for part in reading_order(draft):  # the greeting and the sign-off too: they can hold a claim like any sentence
         checks += check_banned_words(part, knowledge.claims)
-        checks += check_always_red(part, knowledge.claims, competitor_names)
+        checks += check_always_red(part, knowledge.claims, competitors)
         checks += check_product_facts(part, knowledge.product_facts, brief, owner)
         checks += check_numbers(part, sources, knowledge.claims, owner)
     unique: dict[str, Check] = {}

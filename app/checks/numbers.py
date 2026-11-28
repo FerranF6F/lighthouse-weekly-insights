@@ -3,10 +3,11 @@
 Code finds every number in a part, in digits or in English words, and tells the two kinds apart by how English writes
 them. A number states a result when it is a percentage ("7%", "seven percent", "7-percent", or a share such as "nine
 out of ten", "1/3" or "two-thirds of"), a multiple ("3x", "x3", "three times", "twice", "in half", "double your"), a
-money amount ("$40", "40 $", "40 euros") or a comparison ("five more nights", "two hours less a week"); any other
-number is a count, a duration or a date. Number words start at "two": "one" is too common as a pronoun to count. A
-number written in a form code does not read ("7,5", "27/11/2026") is treated like a result: it is never green without
-a proof point. And whatever its form, a number that a proof point's wording contains is checked as a result.
+money amount ("$40", "40 $", "40 euros") or a comparison: a comparative right after it or after one word ("five more
+nights", "two hours less a week"). Any other number is a count, a duration or a date. Number words start at "two":
+"one" is too common as a pronoun to count. A number written in a form code does not read ("7,5", "27/11/2026") is
+treated like a result: it is never green without a proof point. And whatever its form, a number of a proof point's
+wording followed by the same word as there is checked as a result ("4 weeks" against "four weeks"; not "4 tips").
 
 Two numbers are the same when their kind and value are equal: "two weeks" matches "2 weeks", "3x" matches "three
 times", and "7%" never matches "17%". A number with a unit code does not read ("24h", "10k") only matches the same
@@ -109,6 +110,7 @@ _COMPARATIVE = re.compile(
 )
 _DURATION = re.compile(r"\s+(?:a|an)\s+(?:minute|hour|day|night|week|month|season|year|dozen)s?\b", re.IGNORECASE)
 _PERIOD_BEFORE = re.compile(r"\b(?:first|second|last)\s+$", re.IGNORECASE)  # "the first half of the year"
+_NEXT_WORD = re.compile(r"[\s-]*([^\W\d_]+)")
 _DETERMINER = re.compile(r"\s+(?:your|their|our|the|its|his|her|my|as|of)\b", re.IGNORECASE)
 _SKIPPED = re.compile(r"https?://\S+|www\.\S+|\{\{.*?\}\}")  # links and merge fields are not numbers of the text
 
@@ -280,17 +282,34 @@ def index_sources(source_texts: list[SourceText]) -> Sources:
 
 
 def check_numbers(part: Part, sources: Sources, register: ClaimsRegister, owner: str) -> list[Check]:
-    """One check per number of the part. `owner` is the brief's owner, who approves an amber claim. A number whose
-    value a proof point's wording holds is a result, whatever its form ("6 weeks" against "the first six months")."""
-    wordings = {pp.id: {n.value for n in find_numbers(pp.wording)} for pp in register.proof_points}
-    in_a_wording = set().union(*wordings.values())
+    """One check per number of the part. `owner` is the brief's owner, who approves an amber claim.
+
+    A result number matches the proof points whose wording holds its value. Any other number matches a proof point
+    only when the same word follows it in both, whatever its form: "6 months" against "the first six months" is a
+    result, "the next 6 weeks" is an ordinary number."""
+    wordings = [
+        (pp, [(n.value, _next_word(pp.wording, n.end)) for n in find_numbers(pp.wording)])
+        for pp in register.proof_points
+    ]
     checks = []
     for number in find_numbers(part.text):
-        if number.states_result or number.value in in_a_wording:
-            checks.append(_result(part, number, sources, register, wordings, owner))
+        word = _next_word(part.text, number.end)
+        stated = [
+            pp
+            for pp, numbers in wordings
+            if any(value == number.value and (number.states_result or after == word) for value, after in numbers)
+        ]
+        if number.states_result or stated:
+            checks.append(_result(part, number, sources, stated, owner))
         else:
             checks.append(_other(part, number, sources))
     return checks
+
+
+def _next_word(text: str, end: int) -> str:
+    """The word right after a number, in lower case: "months" in "six months", "" when none follows."""
+    match = _NEXT_WORD.match(text, end)
+    return match.group(1).lower() if match else ""
 
 
 def _missing(proof_point: ProofPoint, text: str) -> list[str]:
@@ -302,16 +321,8 @@ def _keeps_wording(proof_point: ProofPoint, text: str) -> bool:
     return is_verbatim(proof_point.wording.strip().removesuffix("."), text)
 
 
-def _result(
-    part: Part,
-    number: Number,
-    sources: Sources,
-    register: ClaimsRegister,
-    wordings: dict[str, set[str]],
-    owner: str,
-) -> Check:
-    """`wordings` holds the values of the numbers in each proof point's wording, by proof point id."""
-    stated = [pp for pp in register.proof_points if number.value in wordings[pp.id]]
+def _result(part: Part, number: Number, sources: Sources, stated: list[ProofPoint], owner: str) -> Check:
+    """`stated` holds the proof points whose wording states the number."""
     if stated:  # the one the sentence cites first, then the one it keeps best
 
         def closeness(pp: ProofPoint) -> tuple[bool, int, bool]:
