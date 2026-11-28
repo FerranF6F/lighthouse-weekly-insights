@@ -35,6 +35,7 @@ from .checks_kit import (
 
 GREEN, WARNING, AMBER, RED = CheckStatus.GREEN, CheckStatus.WARNING, CheckStatus.AMBER, CheckStatus.RED
 EURO, YEN, ZERO_WIDTH_SPACE, FULL_WIDTH_PERCENT = chr(0x20AC), chr(0x00A5), chr(0x200B), chr(0xFF05)
+HALF, THREE_QUARTERS = chr(0x00BD), chr(0x00BE)
 LIMITING_ELEMENTS = ["average", "in the first six months", "2025 customer study", "hotels with 40+ rooms", "n=310"]
 
 
@@ -467,6 +468,15 @@ def test_fr16_a_full_width_percent_sign_counts_like_the_plain_one():
     [check] = brief_checks(f"Revenue rose 8{FULL_WIDTH_PERCENT}.", "S1")
 
     assert check.status is RED and check.span == f"8{FULL_WIDTH_PERCENT}" and "result" in check.reason
+
+
+def test_fr16_a_fraction_sign_is_a_share_not_two_counts():
+    # blog check 1 holds a "1" (its heading) and the section below holds a 3 and a 4: read as counts, both pass
+    [half] = number_checks(f"Do it in {HALF} the time.", blog(BLOG_CHECK_1))
+    [three_quarters] = brief_checks(f"{THREE_QUARTERS} of owners raised revenue.", "S1", section="Step 3 of 4.")
+
+    assert half.status is RED and half.span == HALF and "result" in half.reason
+    assert three_quarters.status is RED and three_quarters.span == THREE_QUARTERS
 
 
 def test_fr16_a_currency_sign_after_the_number_is_the_same_amount():

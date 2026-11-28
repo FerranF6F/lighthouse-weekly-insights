@@ -16,16 +16,18 @@ from dataclasses import dataclass
 from ..contracts import Check, CheckStatus, Draft, DraftPart, DraftPartName
 from ..text import comparable, is_verbatim, normalise
 
+FRACTION_SLASH = chr(0x2044)  # what NFKC writes inside a fraction sign: the half sign becomes "1", this, "2"
+
 
 def visible(text: str) -> tuple[str, list[int]]:
     """The text as `app.text` reads it, one character at a time: invisible characters dropped (zero-width spaces, soft
-    hyphens) and compatibility forms folded (a full-width percent sign reads "%"), so that neither can hide a number
-    or a phrase from a pattern. With it, for each character, its position in the text, so that what a pattern finds
-    can be traced back to the text as written. Spaces stay as they are."""
+    hyphens) and compatibility forms folded (a full-width percent sign reads "%", the half sign "1/2"), so that neither
+    can hide a number or a phrase from a pattern. With it, for each character, its position in the text, so that what
+    a pattern finds can be traced back to the text as written. Spaces stay as they are."""
     shown: list[str] = []
     kept: list[int] = []
     for position, char in enumerate(text):
-        piece = char if char.isascii() or char.isspace() else normalise(char)
+        piece = char if char.isascii() or char.isspace() else normalise(char).replace(FRACTION_SLASH, "/")
         shown.extend(piece)
         kept.extend([position] * len(piece))
     return "".join(shown), kept
