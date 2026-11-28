@@ -1,8 +1,8 @@
 """Step 2 · Compile the knowledge: current product facts from the blog post, and the ones the brief lacks (FR-31).
 
 The model proposes each fact with its words copied from the post. Code finds the section that holds the quote,
-checks the rest against that section, reads the date, marks whether the brief mentions the feature, and raises a
-signal to the brief's owner for each fact the brief does not mention.
+checks the feature's name against that section and the other words against the post, reads the date, marks whether
+the brief mentions the feature, and raises a signal to the brief's owner for each fact the brief does not mention.
 """
 
 from __future__ import annotations
