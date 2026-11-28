@@ -32,7 +32,7 @@ from ..contracts import (
     Theme,
     VoiceOfCustomer,
 )
-from ..text import comparable, is_verbatim
+from ..text import comparable, is_verbatim, normalise
 from .request import VoiceAnswer
 
 _CALLS, _SECTIONS, _ANY = "one of the calls", "a section of the previous email", "a call or a previous email section"
@@ -87,13 +87,23 @@ class _Sources:
     def drop(self, ref: str, reason: str, detail: str, kind: IgnoredKind = IgnoredKind.UNVERIFIED_EXTRACTION) -> None:
         self.ignored.append(IgnoredItem(kind=kind, ref=ref, reason=reason, detail=detail))
 
+    def unlabelled(self, ref: str, text: str) -> str:
+        """A quote as it is stored: without a speaker label of `ref` in front, so that a later run where the model
+        leaves the label out gives the same evidence and the same signal key (FR-29)."""
+        return _without_label(text, {speaker for speaker, _ in self.lines.get(ref, []) if speaker})
+
+
+def _without_label(text: str, speakers: set[str]) -> str:
+    """The text without a leading "speaker:" when the speaker is one of `speakers`, compared case-blind."""
+    label, colon, rest = normalise(text).partition(":")
+    return rest.strip() if colon and comparable(label) in {comparable(speaker) for speaker in speakers} else text
+
 
 def _holds(words: str, speaker: str, text: str, label_allowed: bool) -> bool:
     """Whether a line's words hold the text word for word. With `label_allowed`, a text that starts with this line's
     own label ("Rep: ...") is matched without it, as the model saw the line; a label alone holds nothing."""
-    label = comparable(f"{speaker}:")
-    if label_allowed and speaker and comparable(text).startswith(label):
-        text = comparable(text).removeprefix(label)
+    if label_allowed and speaker:
+        text = _without_label(text, {speaker})
     return is_verbatim(text, words)
 
 
@@ -169,7 +179,7 @@ def _rep_issues(answer: VoiceAnswer, sources: _Sources, knowledge: Knowledge) ->
         issue = RepIssue(
             call_id=call.id,
             kind=kind,
-            quote=item.quote,
+            quote=sources.unlabelled(call.id, item.quote),
             date=call.date,
             explanation=explanation,
             product_fact_id=fact.id,
@@ -189,7 +199,7 @@ def _rep_issues(answer: VoiceAnswer, sources: _Sources, knowledge: Knowledge) ->
         issue = RepIssue(
             call_id=item.call_id,
             kind=RepIssueKind(item.kind),
-            quote=item.quote,
+            quote=sources.unlabelled(item.call_id, item.quote),
             date=sources.calls[item.call_id].date,
             explanation=item.explanation,
             product_fact_id=fact_id,
@@ -272,7 +282,10 @@ def _contradictions(answer: VoiceAnswer, sources: _Sources, knowledge: Knowledge
                 sources.drop(item.ref, reason, item.quote)
                 continue
             contradiction = Contradiction(
-                ref=item.ref, target_id=check.target_id, quote=item.quote, explanation=item.explanation
+                ref=item.ref,
+                target_id=check.target_id,
+                quote=sources.unlabelled(item.ref, item.quote),
+                explanation=item.explanation,
             )
             contradictions.setdefault((check.target_id, item.ref, found[0]), contradiction)
     return list(contradictions.values())

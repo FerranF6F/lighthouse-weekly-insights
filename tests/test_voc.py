@@ -405,6 +405,15 @@ def test_fr11_a_rep_statement_quoted_with_its_speaker_label_is_kept_and_its_line
     assert [item.detail for item in dropped(voc)] == ["Rep:", f"Customer: {guarantee}", guarantee]
 
 
+def test_fr11_a_rep_statement_with_or_without_its_label_gives_the_same_signal_key():
+    guarantee = "We guarantee you twenty percent more revenue."
+    calls = [call("c-1", "2027-01-05", "en", "Customer: Is it worth it?", f"Rep: {guarantee}")]
+    labelled = run(calls, answer(rep_statements=[statement("c-1", "guarantee", f"REP:{guarantee}")]))
+    plain = run(calls, answer(rep_statements=[statement("c-1", "guarantee", guarantee)]))
+    assert labelled.rep_issues[0].quote == plain.rep_issues[0].quote == guarantee
+    assert [signal.key for signal in labelled.signals] == [signal.key for signal in plain.signals]
+
+
 def test_fr11_a_rep_line_is_never_a_customer_quote():
     guarantee = "We guarantee you twenty percent more revenue."
     calls = [call("c-1", "2027-01-05", "en", "Customer: Is it worth it?", f"Rep: {guarantee}", f"Rep: {NOT_AVAILABLE}")]
@@ -528,6 +537,7 @@ def test_fr32_one_quote_against_two_claims_gives_two_signals_with_their_own_keys
         ),
     )
     assert [(item.ref, item.target_id) for item in voc.contradictions] == [("c-1", "PP1"), ("c-1", "KM1")]
+    assert [item.quote for item in voc.contradictions] == [quote, quote]  # stored without the label
     assert len({signal.key for signal in voc.signals}) == len(voc.signals) == 2
 
 
