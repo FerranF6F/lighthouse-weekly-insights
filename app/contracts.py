@@ -140,7 +140,7 @@ class ClaimsRegister(Contract):
 class ChecklistItem(Contract):
     """One item of the pre-send checklist, and whether the app checks it (FR-03, FR-22)."""
 
-    text: str  # verbatim from the rules
+    text: str  # verbatim from the rules, or written by code for a limit it could not read ("check it by hand")
     checked_by_app: bool
 
 
