@@ -1,0 +1,344 @@
+"""Step 7 · The review screen: what the screen shows, in plain words (FR-01, FR-05, FR-12, FR-20, FR-22, FR-24).
+
+The page is a thin renderer: everything it shows is put together here from the review pack, the checks of the
+owner's current draft and the approval requests, so what the owner sees can be tested without a browser. The words
+come from the pack (every check carries its reason and next step); this module only labels, groups and counts.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from typing import Any
+
+from ..contracts import (
+    Angle,
+    ApprovalRequest,
+    AssetRole,
+    Check,
+    CheckResult,
+    CheckStatus,
+    Draft,
+    DraftPart,
+    Freshness,
+    IgnoredItem,
+    IgnoredKind,
+    ReviewPack,
+    SourceText,
+)
+
+STATUS_ORDER = {CheckStatus.RED: 0, CheckStatus.AMBER: 1, CheckStatus.WARNING: 2, CheckStatus.GREEN: 3}
+STATUS_WORDS = {
+    CheckStatus.RED: "Must change",
+    CheckStatus.AMBER: "Needs its owner's approval",
+    CheckStatus.WARNING: "Check it (does not block)",
+    CheckStatus.GREEN: "OK",
+}
+PART_ORDER = ["subject", "preview", "greeting", "body", "cta", "sign_off", "draft"]
+PART_LABELS = {
+    "subject": "Subject",
+    "preview": "Preview",
+    "greeting": "Greeting",
+    "cta": "Button",
+    "sign_off": "Sign-off",
+    "draft": "Whole draft",
+}
+ROLE_NAMES = {
+    AssetRole.BRIEF: "positioning brief",
+    AssetRole.BLOG_POST: "blog post",
+    AssetRole.RULES: "email rules",
+    AssetRole.CALL_EXPORT: "call export",
+    AssetRole.CALL_TRANSCRIPTS: "call transcripts",
+    AssetRole.PREVIOUS_EMAIL: "previous email",
+    AssetRole.NOT_EMAIL_ASSET: "not an email asset",
+    AssetRole.UNKNOWN: "not sure",
+}
+IGNORED_WORDS = {  # (one, more than one)
+    IgnoredKind.OTHER_SEGMENT: ("call from another segment", "calls from other segments"),
+    IgnoredKind.DUPLICATE: ("duplicate call", "duplicate calls"),
+    IgnoredKind.FAILED_RECORDING: ("failed recording", "failed recordings"),
+    IgnoredKind.PADDING_COLLAPSED: ("call with repeated lines collapsed", "calls with repeated lines collapsed"),
+    IgnoredKind.QUARANTINED_LINE: (
+        "line addressed to AI systems (quarantined)",
+        "lines addressed to AI systems (quarantined)",
+    ),
+    IgnoredKind.NOT_EMAIL_ASSET: ("file that is not an email asset", "files that are not email assets"),
+    IgnoredKind.UNVERIFIED_EXTRACTION: (
+        "item the model read that is not in its source (dropped)",
+        "items the model read that are not in their source (dropped)",
+    ),
+    IgnoredKind.UNVERIFIED_FLAG: (
+        "model flag that points to no text (dropped)",
+        "model flags that point to no text (dropped)",
+    ),
+    IgnoredKind.UNREADABLE: ("file or call that could not be read", "files or calls that could not be read"),
+    IgnoredKind.UNDECIDED: (
+        "item code could not decide: check it by hand",
+        "items code could not decide: check them by hand",
+    ),
+}
+EXCERPT = 600  # characters of a source shown under a part
+DETAIL = 300  # characters of an ignored item's detail
+
+
+# ---------------------------------------------------------------- the pack
+
+
+def pack_view(pack: ReviewPack) -> dict[str, Any]:
+    """Everything the screen shows about one run, apart from the checks of the current draft."""
+    rules = pack.knowledge.rules if pack.knowledge else None
+    return {
+        "run_id": pack.run.run_id,
+        "as_of": pack.run.as_of.isoformat(),
+        "audience": pack.audience,
+        "error": pack.error,
+        "banners": pack.banners,
+        "assets": [
+            {
+                "file_name": asset.file_name,
+                "role": asset.role.value,
+                "role_label": ROLE_NAMES[asset.role],
+                "confident": asset.role_confident,
+                "reason": asset.role_reason,
+            }
+            for asset in pack.assets
+        ],
+        "role_choices": [
+            {"value": role.value, "label": ROLE_NAMES[role]} for role in AssetRole if role is not AssetRole.UNKNOWN
+        ],
+        "angles": [_angle(angle, pack) for angle in pack.angles],
+        "why_angle": _why_angle(pack),
+        "draft": _draft(pack.draft, pack.source_texts) if pack.draft else None,
+        "limits": {
+            "subject": rules.subject_max_chars if rules else None,
+            "preview": rules.preview_max_chars if rules else None,
+        },
+        "ignored": _ignored(pack),
+        "manual": {
+            "checklist": [item.text for item in rules.checklist if not item.checked_by_app] if rules else [],
+            "required_parts": list(rules.required_parts) if rules else [],
+            "audience_rules": list(rules.audience_rules) if rules else [],
+        },
+        "sources": [
+            {
+                "file_name": source.file_name,
+                "role_label": ROLE_NAMES[source.role],
+                "version": source.version,
+                "last_updated": source.last_updated.isoformat() if source.last_updated else "",
+                "owner": source.owner or "no owner",
+                "status": source.status.value,
+                "note": _freshness_note(source.status, source.review_rhythm, source.owner),
+            }
+            for source in pack.sources
+        ],
+    }
+
+
+def evidence_words(angle: Angle) -> str:
+    """The customer evidence behind an angle, counted by code (FR-09, FR-12)."""
+    if not angle.evidence_calls:
+        return "No customer calls behind it: it relies on the blog post alone."
+    by_count = sorted(angle.evidence_by_language.items(), key=lambda item: (-item[1], item[0]))
+    languages = ", ".join(f"{count} in {language}" for language, count in by_count)
+    calls = _count(angle.evidence_calls, "call", "calls")
+    return f"{calls} ask about this" + (f" ({languages})" if languages else "") + "."
+
+
+def _angle(angle: Angle, pack: ReviewPack) -> dict[str, Any]:
+    section = next((section for section in pack.blog_sections if section.id == angle.blog_section_id), None)
+    return {
+        "id": angle.id,
+        "title": angle.title,
+        "rationale": angle.rationale,
+        "chosen": pack.draft is not None and pack.draft.angle_id == angle.id,
+        "blog_section": section.heading if section else angle.blog_section_id,
+        "evidence": evidence_words(angle),
+    }
+
+
+def _why_angle(pack: ReviewPack) -> dict[str, Any] | None:
+    """The angle of the current draft, with the blog section it uses and the customer theme behind it."""
+    angle = next((angle for angle in pack.angles if pack.draft and angle.id == pack.draft.angle_id), None)
+    if angle is None:
+        return None
+    theme = next((theme for theme in (pack.voc.themes if pack.voc else []) if theme.id == angle.theme_id), None)
+    return {
+        **_angle(angle, pack),
+        "theme": theme.label if theme else "",
+        "call_ids": list(theme.call_ids) if theme else [],
+        "quotes": [
+            {
+                "call_id": quote.call_id,
+                "text": quote.text,
+                "english": quote.english if quote.english != quote.text else "",
+            }
+            for quote in (theme.quotes if theme else [])
+        ],
+    }
+
+
+def _draft(draft: Draft, source_texts: list[SourceText]) -> dict[str, Any]:
+    """Every part of the draft with the sources it cites, each with a label and the text it holds."""
+    sources = {text.id: text for text in source_texts}
+
+    def part(draft_part: DraftPart) -> dict[str, Any]:
+        cited = dict.fromkeys([*draft_part.source_ids, *draft_part.proof_point_ids])
+        return {"text": draft_part.text, "sources": [_source(source_id, sources.get(source_id)) for source_id in cited]}
+
+    return {
+        "angle_id": draft.angle_id,
+        "subject": part(draft.subject),
+        "preview": part(draft.preview),
+        "greeting": draft.greeting,
+        "body": [part(sentence) for sentence in draft.body],
+        "cta": part(draft.cta),
+        "cta_url": draft.cta_url,
+        "sign_off": draft.sign_off,
+    }
+
+
+def _source(source_id: str, text: SourceText | None) -> dict[str, str]:
+    if text is None:
+        return {"id": source_id, "label": f"{source_id} (not in this week's documents)", "text": ""}
+    if text.kind == "proof_point":
+        label = f"proof point {source_id}"
+    elif text.kind == "call":
+        label = f"call {source_id}"
+    else:
+        heading = text.text.strip().splitlines()[0] if text.text.strip() else source_id
+        label = f"{ROLE_NAMES[text.role] if text.role else 'document'}: {_cut(heading, 60)}"
+    return {"id": source_id, "label": label, "text": _cut(text.text, EXCERPT)}
+
+
+def _ignored(pack: ReviewPack) -> dict[str, Any]:
+    """What the run left out or changed, counted by kind, and every item with its reason (constitution, principle 4).
+    Items kept by the knowledge and the voice-of-customer steps are shown too, once each."""
+    items: dict[tuple[str, str, str, str], IgnoredItem] = {}
+    for item in [
+        *pack.ignored,
+        *(pack.knowledge.ignored if pack.knowledge else []),
+        *(pack.voc.ignored if pack.voc else []),
+    ]:
+        items.setdefault((item.kind, item.ref, item.reason, item.detail), item)
+    counts = Counter(item.kind for item in items.values())
+    summary = []
+    for kind in IgnoredKind:
+        if counts[kind]:
+            line = _count(counts[kind], *IGNORED_WORDS[kind])
+            if kind is IgnoredKind.OTHER_SEGMENT and pack.audience:
+                line += f" (the audience is {pack.audience})"
+            summary.append(line)
+    return {
+        "summary": summary,
+        "items": [
+            {
+                "kind": IGNORED_WORDS[item.kind][0],
+                "ref": item.ref,
+                "reason": item.reason,
+                "detail": _cut(item.detail, DETAIL),
+            }
+            for item in items.values()
+        ],
+    }
+
+
+def _freshness_note(status: Freshness, rhythm: str, owner: str) -> str:
+    who = owner or "no owner"
+    review = f"its {rhythm} review" if rhythm else "review"
+    if status is Freshness.OVERDUE:
+        return f"Overdue for {review} (owner: {who}). It does not block approval; check it is still current."
+    if status is Freshness.DUE:
+        return f"Due for {review} (owner: {who}). It does not block approval."
+    if status is Freshness.UNKNOWN:
+        return "Its review date is unknown. It does not block approval."
+    return ""
+
+
+# ---------------------------------------------------------------- the checks
+
+
+def checks_view(result: CheckResult, requests: list[ApprovalRequest], approved: frozenset[str]) -> dict[str, Any]:
+    """The checks of the owner's current draft, most serious first, each with what to do and, for an amber claim,
+    where its approval request stands; and whether approval is blocked, in plain words (FR-20, FR-22, FR-24)."""
+    by_check = {request.check_id: request for request in requests}
+    blocking = result.blocking(approved)
+    blocking_ids = {check.id for check in blocking}
+    ordered = sorted(
+        result.checks,
+        key=lambda check: (STATUS_ORDER[check.status], PART_ORDER.index(check.part), check.index or 0),
+    )
+    counts = Counter(check.status.value for check in result.checks)
+    return {
+        "checks": [_check(check, by_check.get(check.id), check.id in blocking_ids) for check in ordered],
+        "counts": {status.value: counts[status.value] for status in CheckStatus},
+        "blocked": bool(blocking),
+        "approve_label": approve_label(blocking, by_check),
+    }
+
+
+def part_label(part: str, index: int | None) -> str:
+    """How the screen names a part: "Subject", "Body sentence 3", "Button"."""
+    if part == "body" and index is not None:
+        return f"Body sentence {index + 1}"
+    return PART_LABELS.get(part, part)
+
+
+def approve_label(blocking: list[Check], requests: dict[str, ApprovalRequest]) -> str:
+    """What the approve button says: why it is blocked, or that the draft can be approved."""
+    if not blocking:
+        return "Approve and export"
+    reasons = []
+    reds = sum(check.status is CheckStatus.RED for check in blocking)
+    if reds:
+        reasons.append(f"{_count(reds, 'red check', 'red checks')} to fix")
+    ambers = [check for check in blocking if check.status is CheckStatus.AMBER]
+    unsent = [check for check in ambers if check.id not in requests]
+    pending = [check for check in ambers if check.id in requests and requests[check.id].status == "pending"]
+    rejected = [check for check in ambers if check.id in requests and requests[check.id].status == "rejected"]
+    if pending:
+        owners = sorted({check.approver or "the brief's owner" for check in pending})
+        reasons.append(f"{_count(len(pending), 'claim', 'claims')} waiting on {', '.join(owners)}")
+    if unsent:
+        reasons.append(f"{_count(len(unsent), 'claim', 'claims')} to send for approval or rewrite")
+    if rejected:
+        reasons.append(f"{_count(len(rejected), 'claim', 'claims')} rejected: rewrite")
+    return "Approve and export: blocked, " + ", ".join(reasons)
+
+
+def _check(check: Check, request: ApprovalRequest | None, blocks: bool) -> dict[str, Any]:
+    status_words = STATUS_WORDS[check.status]
+    if check.status is CheckStatus.AMBER and not blocks:
+        status_words = "Approved by its owner"
+    return {
+        "id": check.id,
+        "status": check.status.value,
+        "status_words": status_words,
+        "requirement": check.requirement,
+        "part": check.part,
+        "index": check.index,
+        "part_label": part_label(check.part, check.index),
+        "span": check.span,
+        "reason": check.reason,
+        "next_step": check.next_step,
+        "approver": check.approver,
+        "blocks": blocks,
+        "can_ask": check.status is CheckStatus.AMBER and request is None,
+        "request": _request(request) if request else None,
+    }
+
+
+def _request(request: ApprovalRequest) -> dict[str, str]:
+    owner = request.owner_team or "the brief's owner"
+    words = {
+        "pending": f"Sent to {owner}: waiting for their approval.",
+        "approved": f"Approved by {owner}.",
+        "rejected": f"Rejected by {owner}: rewrite the sentence.",
+    }[request.status]
+    return {"id": request.id, "status": request.status, "owner": owner, "words": words}
+
+
+def _count(number: int, one: str, more: str) -> str:
+    return f"{number} {one if number == 1 else more}"
+
+
+def _cut(text: str, length: int) -> str:
+    return text if len(text) <= length else text[: length - 1].rstrip() + "…"
