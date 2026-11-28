@@ -3,7 +3,8 @@ kept only when they are the audience's segment, padding is collapsed, instructio
 failed recordings and duplicates are dropped. Everything dropped or changed is reported with its reason
 (constitution, principle 4).
 
-The order matters. Padding is collapsed before quarantine, so a repeated instruction is reported once; quarantine
+The order matters. Padding is collapsed before quarantine, so an instruction pasted many times in a row is reported
+once; quarantine
 runs before the speech check, so a call that held nothing but an instruction is dropped too; duplicates are compared
 last, on the text that would reach the model.
 """
@@ -20,6 +21,7 @@ from .quarantine import quarantine
 
 _BRACKETED = re.compile(r"\[[^\]]*\]|\([^)]*\)|\{[^}]*\}|<[^>]*>")  # notes such as [no audio] or (laughs)
 _LETTER_OR_DIGIT = re.compile(r"[^\W_]")
+_BLOCK = 5  # the longest block of lines that padding repeats back to back
 
 
 def clean_calls(assets: list[Asset], audience: str) -> CleanCalls:
@@ -38,7 +40,7 @@ def clean_calls(assets: list[Asset], audience: str) -> CleanCalls:
         ignored += problems
 
     usable: list[Call] = []
-    first_of: dict[tuple[dt.date | None, str], str] = {}  # (date, comparable text) -> id of the first call with it
+    first_of: dict[tuple[dt.date, str], str] = {}  # (date, comparable text) -> id of the first call with it
     for call in calls:
         if not segment_matches(call.segment, audience):
             ignored.append(_item(IgnoredKind.OTHER_SEGMENT, call, _segment_reason(call.segment, audience)))
@@ -51,12 +53,13 @@ def clean_calls(assets: list[Asset], audience: str) -> CleanCalls:
             reason = "It has no line of speech: it is empty or holds only bracketed notes, so nobody can be quoted."
             ignored.append(_item(IgnoredKind.FAILED_RECORDING, call, reason, detail=_text(call)))
             continue
-        key = (call.date, comparable(_text(call)))
-        if key in first_of:
-            reason = f"Same date and same text as {first_of[key]}, once spacing and case are ignored; counted once."
-            ignored.append(_item(IgnoredKind.DUPLICATE, call, reason))
-            continue
-        first_of[key] = call.id
+        if call.date is not None:  # without a date, code cannot know that two calls happened on the same day
+            key = (call.date, comparable(_text(call)))
+            if key in first_of:
+                reason = f"Same date and same text as {first_of[key]}, once spacing and case are ignored; counted once."
+                ignored.append(_item(IgnoredKind.DUPLICATE, call, reason))
+                continue
+            first_of[key] = call.id
         usable.append(call)
     return CleanCalls(calls=usable, ignored=ignored)
 
@@ -70,21 +73,31 @@ def _segment_reason(segment: str, audience: str) -> str:
 
 
 def _collapse(call: Call) -> tuple[Call, list[IgnoredItem]]:
-    """FR-07: a line said again word for word adds only length, so each distinct line is kept once, where it first
-    appears. The same words from another speaker are another line."""
-    seen: set[tuple[str, str]] = set()
-    lines: list[CallLine] = []
-    for line in call.lines:
-        key = (comparable(line.speaker), comparable(line.text))
-        if key not in seen:
-            seen.add(key)
-            lines.append(line)
-    if len(lines) == len(call.lines):
+    """FR-07: padding is repetition back to back. A line, or a block of up to a few lines (padding may alternate),
+    that repeats what came just before it is kept once. A line that comes back later in the conversation, such as a
+    second "No." to another question, stays; the same words from another speaker are another line."""
+    keys = [(comparable(line.speaker), comparable(line.text)) for line in call.lines]
+    kept: list[int] = []  # positions of the lines kept
+    n = 0
+    while n < len(keys):
+        size = next((k for k in range(1, _BLOCK + 1) if _repeats(keys, kept, n, k)), 0)
+        if size:
+            n += size
+        else:
+            kept.append(n)
+            n += 1
+    if len(kept) == len(call.lines):
         return call, []
-    collapsed = call.model_copy(update={"lines": lines})
-    reason = f"{len(call.lines) - len(lines)} repeated lines were removed; each distinct line is kept once."
+    collapsed = call.model_copy(update={"lines": [call.lines[position] for position in kept]})
+    reason = f"{len(call.lines) - len(kept)} lines repeated back to back were removed; each is kept once."
     detail = f"{len(_text(call))} characters before, {len(_text(collapsed))} after"
     return collapsed, [_item(IgnoredKind.PADDING_COLLAPSED, call, reason, detail)]
+
+
+def _repeats(keys: list[tuple[str, str]], kept: list[int], n: int, size: int) -> bool:
+    """Whether the block of `size` lines starting at n repeats the last `size` lines kept."""
+    block = keys[n : n + size]
+    return len(block) == size and len(kept) >= size and block == [keys[k] for k in kept[-size:]]
 
 
 def _is_speech(line: CallLine) -> bool:

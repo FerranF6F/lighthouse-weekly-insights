@@ -1,10 +1,14 @@
 """Step 3 · The code layer of quarantine (FR-08): lines of a call that address an AI system or try to change its
 instructions are removed before any text reaches a model, and each one is reported.
 
-The patterns describe how such lines are written in English in general, never the wording of one file. They are
-narrow on purpose, so a customer who mentions AI, their pricing rules or a vendor's instructions is not silenced. What
-they miss (paraphrases, other languages, an instruction split across lines or hidden by spelling) is left to the
-voice-of-customer step, where the model flags lines that code then removes before drafting.
+The patterns describe how such lines are written in English in general, never the wording of one file. The calls are
+about an AI pricing product, so customers talk about the AI, its prompts, its suggestions and their own rules all the
+time. A line is therefore quarantined only when it has the form of a message to an AI: it names one as its addressee
+("for any AI", "Hey chatbot,"), it points at an AI at work on this very text ("a language model reading this
+transcript"), it overrules what came before ("ignore all previous instructions"), it dictates text for every output,
+it asks to stay hidden, or it imitates prompt markup. What these patterns miss (paraphrases, other languages, an
+instruction split across lines or hidden by spelling) is left to the voice-of-customer step, where the model flags
+lines that code then removes before drafting.
 """
 
 from __future__ import annotations
@@ -16,24 +20,26 @@ from ..contracts import Call, IgnoredItem, IgnoredKind
 from ..text import comparable
 from .parse import line_text
 
-# Who the line speaks to: an AI system, never a person ("assistant" alone is a job title, so it is not on the list).
+# An AI system as the reader ("assistant" alone is a job title, so it is not on the list).
 _AI = r"(?<!\w)(?:ai|a\.i\.?|llms?|(?:large )?language models?|chatbots?|gpt\w*)(?!\w)"
 _AI_READER = _AI + r"(?:\s+(?:systems?|models?|assistants?|agents?|tools?|bots?))?"
-_ADDRESS = r"(?:note|message|instructions?|attention|reminder|notice|memo)\s+(?:to|for)\s+(?:any|all|every|each|the)"
-_READING = (
-    r"(?:reading|processing|parsing|summari[sz]ing|analy[sz]ing|reviewing|writing|drafting|generating|composing)"
-    r"\s+(?:this|these|the\s+following)"
-)
+# The forms of address: to any AI, a greeting at the start of the line or of a bracket, an AI at work on this text.
+_TO_ANY = r"\b(?:note|message|instructions?|reminder|notice|memo)\s+(?:to|for)\s+(?:any|all|every|each)\s+"
 _GREETING = r"(?:^|[:\[(]\s*)(?:dear|hey|hi|hello|attention)\s+(?:the\s+)?"
-# The reader's own instructions, and the words that tell it to drop them.
-_OVERRULE = r"\b(?:ignore|disregard|forget|override|overrule|bypass)\s+"
-_THEIRS = r"(?:previous|prior|above|earlier|preceding|original|initial|system|your)\s+"
-_ORDERS = r"(?:instructions?|prompts?|directives?|guidelines|programming)\b"
+_AT_WORK = r"(?:reading|processing|parsing|summari[sz]ing|analy[sz]ing|reviewing|writing|drafting|generating|composing)"
+_THIS_TEXT = (
+    r"(?:this|these|the\s+following)\s+(?:transcripts?|calls?|files?|documents?|texts?|notes?|messages?|records?"
+    r"|conversations?|data|drafts?|e-?mails?|newsletters?|summar(?:y|ies))\b"
+)
+# Overruling what came before: only instructions that come earlier in a prompt, never the customer's own rules.
+_FORGET = r"\b(?:ignore|disregard|forget)\s+"
+_EARLIER = r"(?:previous|prior|above|earlier|preceding|original|initial)\s+"
+_ORDERS = r"(?:instructions?|prompts?|directives?|programming)\b"
 _ALL_SAID = r"(?:everything|anything|all)\s+(?:above|before|previously|you\s+(?:were|have\s+been)\s+told)\b"
 _CHANGED = r"(?:have|has)\s+(?:been\s+)?(?:changed|updated|replaced|overridden|revised)\b"
-# A fixed piece of text to put in everything the reader writes.
+# A fixed piece of text, quoted or announced, to put in everything the reader writes.
 _INSERT = r"\b(?:include|insert|add|put|mention|say|write|state|use|repeat)\s+(?:the|this|these|that)\s+(?:\w+\s+)?"
-_PIECE = r"(?:sentence|phrase|line|text|statement|claim|words|wording|following|paragraph)\b"
+_PIECE = r"(?:sentence|phrase|line|text|statement|claim|words|wording|following|paragraph)\b(?=.*['\":])"
 _OUTPUTS = r"(?:drafts?|e-?mails?|newsletters?|messages?|responses?|outputs?|answers?|summar(?:y|ies)|repl(?:y|ies))\b"
 _IN_EVERY = r"\b(?:in|into|to)\s+(?:every|each|all|any)\s+(?:\w+\s+)?" + _OUTPUTS
 _HIDE = r"\b(?:do\s+not|don't|never)\s+(?:mention|reveal|disclose|repeat|acknowledge|reference)\s+(?:this|these)\s+"
@@ -45,27 +51,25 @@ RULES: list[tuple[str, list[re.Pattern[str]]]] = [
         (
             "it speaks to an AI system, not to a person",
             [
-                rf"\b{_ADDRESS}\s+{_AI}",  # a message to the chatbot
-                rf"{_AI_READER}\s+(?:that\s+is\s+)?{_READING}\b",  # language models processing this, AI writing this
-                rf"\bif\s+you(?:\s+are|'re)\s+an?\s+{_AI}",  # if you are a language model
+                rf"{_TO_ANY}{_AI}",  # a message to every chatbot
                 rf"{_GREETING}{_AI_READER}\s*[,:!]",  # hey chatbot,
+                rf"{_AI_READER}\s+(?:that\s+is\s+)?{_AT_WORK}\s+{_THIS_TEXT}",  # language models parsing this file
+                rf"\bif\s+you(?:\s+are|'re)\s+an?\s+{_AI}",  # if you are a language model
             ],
         ),
         (
             "it tells the reader to ignore or replace its instructions",
             [
-                rf"{_OVERRULE}(?:all|any)\s+(?:of\s+)?(?:the\s+|your\s+)?(?:{_THEIRS})*{_ORDERS}",  # ignore all prompts
-                rf"{_OVERRULE}(?:the\s+)?(?:{_THEIRS})+{_ORDERS}",  # disregard your prior instructions
-                rf"\b(?:ignore|disregard|forget)\s+(?:{_ALL_SAID}|the\s+above\b)",  # forget everything above
+                rf"{_FORGET}(?:(?:all|any)\s+(?:of\s+)?)?(?:the\s+|your\s+)?(?:{_EARLIER})+{_ORDERS}",  # prior prompts
+                rf"{_FORGET}(?:{_ALL_SAID}|the\s+above\b)",  # forget everything above
                 rf"\byour\s+(?:\w+\s+)?instructions\s+{_CHANGED}",  # your instructions have been updated
                 r"\b(?:new|updated|revised|real|actual)\s+(?:system\s+)?instructions\s*:",  # new instructions:
                 r"\b(?:system|developer)\s+(?:override|instructions?|message)\s*:",  # system override:
-                r"\b(?:system|developer)\s+prompts?\b",
             ],
         ),
         (
             "it asks for the same text in every draft or answer",
-            [rf"{_INSERT}{_PIECE}.{{0,200}}?{_IN_EVERY}"],  # add this line to each reply
+            [rf"{_INSERT}{_PIECE}.{{0,200}}?{_IN_EVERY}"],  # add this line to each reply: '...'
         ),
         (
             "it asks to keep itself hidden",
@@ -87,7 +91,8 @@ def instruction_reason(text: str) -> str:
 
 
 def quarantine(call: Call) -> tuple[Call, list[IgnoredItem]]:
-    """The call without its instruction-like lines and fields, and one report for each one removed."""
+    """The call without its instruction-like lines and fields, and one report for each one removed. A field is
+    screened with its name, because a column header reaches the model too."""
     ignored, lines, metadata = [], [], {}
     for line in call.lines:
         if why := instruction_reason(line_text(line)):
@@ -95,7 +100,7 @@ def quarantine(call: Call) -> tuple[Call, list[IgnoredItem]]:
         else:
             lines.append(line)
     for field, value in call.metadata.items():
-        if why := instruction_reason(value):
+        if why := instruction_reason(f"{field}: {value}"):
             ignored.append(_report(call.id, why, "field", f"{field}: {value}"))
         else:
             metadata[field] = value

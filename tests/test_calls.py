@@ -8,7 +8,8 @@ import re
 
 import pytest
 
-from app.calls import clean_calls, segment_matches
+from app.calls import clean_calls
+from app.calls.parse import segment_matches
 from app.contracts import Asset, AssetRole, CleanCalls, IgnoredKind, Section
 from app.ingest.readers import read_asset
 
@@ -226,7 +227,7 @@ def test_fr05_two_columns_that_disagree_on_the_audience_are_reported_not_guessed
 
     assert result.calls == []
     [item] = result.ignored
-    assert (item.kind, item.ref) == (IgnoredKind.OTHER_SEGMENT, asset.file_name)
+    assert (item.kind, item.ref) == (IgnoredKind.UNREADABLE, asset.file_name)
     assert "Plan" in item.reason and "Tier" in item.reason
 
 
@@ -243,7 +244,7 @@ def test_fr05_export_where_no_column_holds_the_audience_is_reported_once():
 
     assert result.calls == []
     [item] = result.ignored
-    assert (item.kind, item.ref) == (IgnoredKind.OTHER_SEGMENT, asset.file_name)
+    assert (item.kind, item.ref) == (IgnoredKind.UNREADABLE, asset.file_name)
     assert "Independents" in item.reason
 
 
@@ -269,7 +270,7 @@ def test_fr05_export_whose_text_column_cannot_be_recognised_is_reported_not_gues
 
     assert result.calls == []
     [item] = result.ignored
-    assert (item.kind, item.ref) == (IgnoredKind.NOT_EMAIL_ASSET, asset.file_name)
+    assert (item.kind, item.ref) == (IgnoredKind.UNREADABLE, asset.file_name)
 
 
 def test_fr05_transcript_segment_and_date_come_from_its_heading_and_header():
@@ -308,7 +309,7 @@ def test_fr05_document_without_any_transcript_is_reported():
 
     result = clean_calls([asset], "Independent")
 
-    assert (result.calls, [item.kind for item in result.ignored]) == ([], [IgnoredKind.NOT_EMAIL_ASSET])
+    assert (result.calls, [item.kind for item in result.ignored]) == ([], [IgnoredKind.UNREADABLE])
 
 
 def test_fr05_assets_of_other_roles_are_left_alone():
@@ -317,6 +318,91 @@ def test_fr05_assets_of_other_roles_are_left_alone():
     )
 
     assert clean_calls([brief], "Independent") == CleanCalls()
+
+
+def test_fr05_a_customers_only_line_at_the_top_of_a_transcript_is_speech_not_header():
+    lines = [
+        "Date: 2 Nov 2026",
+        "Segment: Independent",
+        "Guest: I have one quick question about the weekend price.",
+        "Rep: Sure, go ahead.",
+        "Owner: Why did it jump?",
+        "Rep: A local event pushed demand up.",
+    ]
+
+    result = clean_calls([transcripts_asset([("Call A", 2, lines)])], "Independent")
+
+    [call] = result.calls
+    assert (str(call.date), call.segment, call.metadata["header"]) == (
+        "2026-11-02",
+        "Independent",
+        "\n".join(lines[:2]),
+    )
+    assert call.lines[0].speaker == "Guest"
+
+
+def flattened(asset: Asset) -> Asset:
+    """The same document with its headings turned into plain paragraphs, as when titles are only bold text."""
+    lines = [line for section in asset.sections for line in [section.heading, *section.lines] if line]
+    return asset.model_copy(update={"sections": [Section(id=f"{asset.key}#1", heading="", level=0, lines=lines)]})
+
+
+def test_fr05_transcripts_not_separated_by_headings_are_reported_not_read_as_one_call():
+    kit = kit_asset("03 Call transcripts.docx", AssetRole.CALL_TRANSCRIPTS)
+    plain = transcripts_asset(
+        [
+            ("Call A", 2, ["Segment: Independent", "Rep: Hello.", "Owner: Hi."]),
+            ("Call B", 2, ["Segment: Enterprise", "Rep: Hello.", "Buyer: Hi."]),
+        ]
+    )
+
+    for asset in (flattened(kit), flattened(plain)):
+        result = clean_calls([asset], "Independent")
+
+        assert result.calls == []
+        [item] = result.ignored
+        assert (item.kind, item.ref) == (IgnoredKind.UNREADABLE, asset.file_name) and "split" in item.reason
+
+
+def test_fr05_language_tags_are_read_in_any_case_and_other_values_stay_with_the_other_fields():
+    tags = ["EN", "nl", "en", "pt-BR", "en", "en", "en", "en", "en", "English"]
+    rows = [
+        [f"c-{n}", f"2026-10-{n:02d}", "Independent", tag, f"Customer: Call number {n} was about prices."]
+        for n, tag in enumerate(tags, start=1)
+    ]
+
+    result = clean_calls([export_asset(["Id", "Date", "Segment", "Spoken", "Text"], rows)], "Independent")
+
+    assert [call.language for call in result.calls[:4]] == ["en", "nl", "en", "pt-br"]
+    assert (result.calls[-1].language, result.calls[-1].metadata) == ("", {"Spoken": "English"})
+
+
+def test_fr05_an_export_with_one_row_per_line_of_speech_is_reported_not_read_as_calls():
+    utterances = export_asset(
+        ["Call", "Date", "Segment", "Line"],
+        [
+            ["k-1", "2026-10-01", "Independent", "Customer: The price moved overnight and I was not told."],
+            ["k-1", "2026-10-01", "Independent", "Rep: I will check the reason and call you back today."],
+            ["k-2", "2026-10-02", "Independent", "Customer: Can I see each price before it goes live?"],
+            ["k-2", "2026-10-02", "Independent", "Rep: Yes, you can approve each one before it changes."],
+        ],
+    )
+    whole_calls = export_asset(
+        ["Rep", "Date", "Segment", "Text"],
+        [
+            ["R7", "2026-10-01", "Independent", "Customer: The price moved overnight.\nRep: I will check why."],
+            ["R7", "2026-10-02", "Independent", "Customer: Can I see each price first?\nRep: Yes, you can."],
+        ],
+        key="b0b0b0b0",
+    )
+
+    result = clean_calls([utterances], "Independent")
+    assert (result.calls, [item.kind for item in result.ignored]) == ([], [IgnoredKind.UNREADABLE])
+    result = clean_calls([whole_calls], "Independent")  # a repeated rep id is not one row per line
+    assert [(call.id, call.metadata) for call in result.calls] == [
+        ("b0b0b0b0#t1", {"Rep": "R7"}),
+        ("b0b0b0b0#t2", {"Rep": "R7"}),
+    ]
 
 
 # ---------------------------------------------------------------- FR-06 · duplicates and failed recordings
@@ -373,10 +459,38 @@ def test_fr06_a_transcript_with_only_its_header_and_a_note_is_a_failed_recording
     assert refs(result, IgnoredKind.FAILED_RECORDING) == ["d0d0d0d0#t2"]
 
 
+def test_fr06_without_a_date_column_calls_are_kept_undated_never_counted_as_duplicates_and_reported():
+    text = "Customer: The price moved and I do not know why.\nRep: I will explain it."
+    asset = export_asset(["Id", "Segment", "Text"], [["c-1", "Independent", text], ["c-2", "Independent", text]])
+
+    result = clean_calls([asset], "Independent")
+
+    assert [(call.id, call.date) for call in result.calls] == [("c-1", None), ("c-2", None)]
+    [item] = result.ignored
+    assert (item.kind, item.ref) == (IgnoredKind.UNREADABLE, asset.file_name) and "without dates" in item.reason
+
+
+def test_fr06_two_date_columns_leave_the_calls_undated_and_are_reported_by_name():
+    asset = export_asset(
+        ["Id", "Called", "Logged", "Segment", "Text"],
+        [
+            ["c-1", "2026-10-01", "2026-10-03", "Independent", "Customer: The weekly view helps me plan staff."],
+            ["c-2", "2026-10-02", "2026-10-04", "Independent", "Customer: I need the price history per room."],
+        ],
+    )
+
+    result = clean_calls([asset], "Independent")
+
+    assert [call.date for call in result.calls] == [None, None]
+    assert result.calls[0].metadata == {"Called": "2026-10-01", "Logged": "2026-10-03"}
+    [item] = result.ignored
+    assert item.kind is IgnoredKind.UNREADABLE and '"Called", "Logged"' in item.reason
+
+
 # ---------------------------------------------------------------- FR-07 · padding
 
 
-def test_fr07_repeated_lines_are_collapsed_to_their_first_occurrence_and_reported_with_both_lengths():
+def test_fr07_alternating_padding_repeated_back_to_back_is_kept_once_and_reported_with_both_lengths():
     padded = "\n".join(["Rep: Hi.", "Customer: Okay.", "Rep: Let me read the terms again."] * 4 + ["Rep: Okay."])
     asset = export_asset(
         ["Id", "Date", "Segment", "Text"],
@@ -401,3 +515,18 @@ def test_fr07_repeated_lines_are_collapsed_to_their_first_occurrence_and_reporte
         len(padded),
         len("Rep: Hi.\nCustomer: Okay.\nRep: Let me read the terms again.\nRep: Okay."),
     )
+
+
+def test_fr07_a_short_answer_said_again_later_in_the_call_is_not_padding():
+    talk = "Rep: Any questions about the setup?\nCustomer: No.\nRep: Anything about the prices?\nCustomer: No."
+    asset = export_asset(["Id", "Date", "Segment", "Text"], [["c-1", "2026-10-01", "Independent", talk]])
+
+    result = clean_calls([asset], "Independent")
+
+    assert [line.text for line in result.calls[0].lines] == [
+        "Any questions about the setup?",
+        "No.",
+        "Anything about the prices?",
+        "No.",
+    ]
+    assert result.ignored == []
