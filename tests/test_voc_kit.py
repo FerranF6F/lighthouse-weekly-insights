@@ -140,6 +140,8 @@ def test_fr09_the_largest_theme_comes_first_and_every_quote_is_in_its_call():
     assert [len(theme.call_ids) for theme in voc.themes] == sorted((len(t.call_ids) for t in voc.themes), reverse=True)
     assert all(quote.call_id in theme.call_ids for theme in voc.themes for quote in theme.quotes)
     assert any(quote.language == "nl" and quote.english for theme in voc.themes for quote in theme.quotes)
+    not_counted = {item.ref for item in voc.ignored if "in no theme" in item.reason}
+    assert not_counted == {transcript(2), transcript(3), transcript(4), "call_052"}  # reported, not lost
 
 
 def test_fr10_the_seven_pre_october_not_available_answers_are_outdated_with_their_dates():

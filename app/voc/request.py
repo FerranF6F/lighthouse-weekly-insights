@@ -169,12 +169,9 @@ def build_request(calls: list[Call], sections: list[Section], knowledge: Knowled
 
 
 def render_call(call: Call) -> str:
-    """A call as the model reads it: its id in square brackets with what is known about it, then its lines."""
+    """A call as the model reads it: its id in square brackets with what is known about it, then its lines as
+    "speaker: words"."""
     known = {"date": call.date or "", "language": call.language, "segment": call.segment}
     header = ", ".join(f"{name}: {value}" for name, value in known.items() if value)
-    return "\n".join([f"[{call.id}] {header}".rstrip(), *(shown_line(line.speaker, line.text) for line in call.lines)])
-
-
-def shown_line(speaker: str, text: str) -> str:
-    """A call line as the model reads it, and as code looks for quotes in it: "speaker: words"."""
-    return f"{speaker}: {text}" if speaker else text
+    lines = (f"{line.speaker}: {line.text}" if line.speaker else line.text for line in call.lines)
+    return "\n".join([f"[{call.id}] {header}".rstrip(), *lines])

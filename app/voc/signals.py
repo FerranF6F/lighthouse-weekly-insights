@@ -23,6 +23,8 @@ _REP_ISSUES = {
 def build_signals(
     voc: VoiceOfCustomer, calls: list[Call], previous_email: Asset | None, knowledge: Knowledge
 ) -> list[Signal]:
+    """The signals of the verified voice of customer, in this order: rep issues, the outdated answers, contradictions
+    by claim, action requests. `owner_team` is left to routing."""
     owners = {source.file_name: source.owner for source in knowledge.sources}
     features = {fact.id: fact.feature for fact in knowledge.product_facts}
     file_of = {call.id: call.source_file for call in calls}
