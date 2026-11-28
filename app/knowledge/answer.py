@@ -29,6 +29,9 @@ Copy, never rewrite. Every text you return must appear word for word in the docu
 same numbers, same order. Leave out quotation marks that only surround a text. If a document does not say
 something, leave the field empty; never guess, complete or fix a text.
 
+Return every item of each list, never a selection: all the proof points, all the kinds of claim not allowed, all
+the key messages, all the words to use or avoid, and every numeric limit the rules state.
+
 What a document says about itself:
 - its version number, without a word such as "Version" before it;
 - the date it was last updated, edited, approved or published (the date only);
@@ -39,26 +42,28 @@ What a document says about itself:
 
 From the brief:
 - what it says about itself;
-- the audience segment: the short name of the segment the brief is written for, as its title or a label names it
-  (for example "Small Clinics"), not the description of those people;
-- every proof point the brief currently approves: the claim's wording, its qualifier (the source, study, sample or
-  scope the brief attaches to it) and its limiting elements: every part of the wording or the qualifier that limits
-  the claim, such as an average, a time period, a study and its year, the population covered, a sample size. Write
-  each limiting element as the shortest phrase that carries the limit, copied from the wording or the qualifier,
-  without the claim's own result: from "an average 12% gain in the first year", return "average" and "in the first
-  year". Other examples: "2019 member survey", "clinics with 3+ doctors", "n=95";
+- the audience segment: the name the brief gives the customer segment it is written for (for example "Small
+  Clinics"). Only the segment's name: no product name, and not the description of those people;
+- every proof point the brief currently approves: the claim's wording, its qualifier and its limiting elements. The
+  qualifier is only the text that limits the claim, such as a study, a population, a sample or a period: no label
+  in front of it, and no instruction to the writer. The limiting elements are every part of the wording or the
+  qualifier that limits the claim, such as an average, a time period, a study and its year, the population covered,
+  a sample size. Write each limiting element as the shortest phrase that carries the limit, copied from the wording
+  or the qualifier, without the claim's own result: from "an average 12% gain in the first year", return "average"
+  and "in the first year". Other examples: "2019 member survey", "clinics with 3+ doctors", "n=95";
 - the kinds of claim the brief does not allow, each with its kind: guarantee (a promised result), roadmap (features
   not yet available), competitor (naming or comparing with another company), or other;
 - competitor names the brief itself gives, if any;
-- the key messages, and the words the brief asks to use;
-- the words or phrases the brief asks to avoid. Return each one on its own, without the words that introduce it:
-  from 'Avoid: buzzwords like "synergy" and "leverage"', return "synergy" and "leverage".
+- all the key messages, and the words the brief asks to use;
+- the words or phrases the brief asks to avoid. Return each one on its own, without the words that introduce it and
+  without any condition or note about it: from 'Avoid: buzzwords like "synergy" and "leverage" (unless Legal
+  agrees)', return "synergy" and "leverage".
 
 From the rules:
 - what they say about themselves;
-- numeric limits, each with the phrase that states it: the subject's maximum characters and maximum emoji, the
-  preview's maximum characters, the body's minimum and maximum words, and how many proof points the email needs.
-  "No emoji" states a maximum of 0;
+- every numeric limit the rules state, each with the phrase that states it: the subject's maximum characters and
+  maximum emoji, the preview's maximum characters, the body's minimum and maximum words, and how many proof points
+  the email must use (a number may be written in words). "No emoji" states a maximum of 0;
 - rules that apply, each with the phrase that states it: the subject must not be in all capitals; the preview must
   not repeat the subject; the button text must start with a verb;
 - the exact greeting and sign-off, and the parts the body must contain;
@@ -92,7 +97,7 @@ class DocumentFacts(BaseModel):
 
 class ProofPointAnswer(BaseModel):
     wording: str = Field(description=COPY)
-    qualifier: str = Field("", description=COPY)
+    qualifier: str = Field("", description="Only the text that limits the claim: no label, no instruction. " + COPY)
     limiting_elements: list[str] = Field([], description="Short phrases, each " + COPY.lower())
 
 

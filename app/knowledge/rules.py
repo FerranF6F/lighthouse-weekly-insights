@@ -3,7 +3,8 @@
 Each limit and each rule comes with the phrase that states it. Code keeps a limit only when its phrase is word for
 word in the rules and writes its number; a rule only when its phrase is word for word in the rules. Whatever fails
 stays at "no rule" and is reported. The model labels each checklist item and each other rule with the app check that
-covers it; the ones no check covers go to the owner's checklist as manual.
+covers it; the ones no check covers go to the owner's checklist as manual. So does every numeric limit that was not
+read, so that a limit the model left out is never silent.
 """
 
 from __future__ import annotations
@@ -20,6 +21,14 @@ _NUMBER_WORDS = [
     "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
 ]  # fmt: skip
 _NONE_WORDS = {"no", "none", "never", "zero", "without"}  # how English writes a limit of 0 ("No emoji")
+_LIMIT_LABELS = {  # every numeric limit, as the owner's checklist names it when none was read
+    "subject_max_chars": "subject length limit",
+    "subject_max_emoji": "subject emoji limit",
+    "preview_max_chars": "preview length limit",
+    "body_min_words": "minimum body length",
+    "body_max_words": "maximum body length",
+    "proof_points_required": "proof point count",
+}
 _STRICTER = {  # a limit stated twice keeps the stricter value; an exact count (proof points) keeps the first
     "subject_max_chars": min,
     "subject_max_emoji": min,
@@ -27,6 +36,8 @@ _STRICTER = {  # a limit stated twice keeps the stricter value; an exact count (
     "body_max_words": min,
     "body_min_words": max,
 }
+# A checkbox written before a checklist item: "[ ]", "[x]", or a ballot-box character.
+_BOX = re.compile(r"^(?:\[[ xX]?\]|[" + "".join(map(chr, (0x2610, 0x2611, 0x2612))) + r"])\s*")
 _RULES = {  # a rule the model may find -> the FormatRules field it sets, and the value it sets
     "subject_no_all_caps": ("subject_allows_all_caps", False),
     "preview_must_not_repeat_subject": ("preview_may_repeat_subject", False),
@@ -57,12 +68,18 @@ def compile_rules(answer: RulesAnswer, rules: Document, check: Verifier) -> Form
             field, value = _RULES[rule.name]
             values[field] = value
     checklist = [
-        ChecklistItem(text=text, checked_by_app=item.app_check != "none")
+        ChecklistItem(text=_without_box(text), checked_by_app=item.app_check != "none")
         for item in answer.checklist
         if (text := check.one(item.text, rules, "A checklist item"))
     ]
     unchecked = [item.text for item in answer.format_rules if item.app_check == "none"]
-    checklist += [ChecklistItem(text=text, checked_by_app=False) for text in check.copied(unchecked, rules, "A rule")]
+    checked = check.copied(unchecked, rules, "A rule")
+    checklist += [ChecklistItem(text=_without_box(text), checked_by_app=False) for text in checked]
+    checklist += [  # a limit code could not read is never silent: the owner checks it by hand
+        ChecklistItem(text=f"No {label} was read from the rules: check it by hand", checked_by_app=False)
+        for name, label in _LIMIT_LABELS.items()
+        if name not in values
+    ]
     return FormatRules(
         **values,
         required_parts=check.copied(answer.required_parts, rules, "A required part"),
@@ -83,6 +100,12 @@ def states(value: int, phrase: str) -> bool:
         return True
     other_numbers = [word for word in words if word.isdigit() or word in _NUMBER_WORDS]
     return value == 0 and not _NONE_WORDS.isdisjoint(words) and not other_numbers
+
+
+def _without_box(text: str) -> str:
+    """The item without the checkbox written before it ("[ ] Footer is present" becomes "Footer is present"); what
+    is left is still word for word in the rules."""
+    return _BOX.sub("", text).strip() or text
 
 
 def _once(items: list[ChecklistItem]) -> list[ChecklistItem]:

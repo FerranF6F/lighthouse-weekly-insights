@@ -13,7 +13,16 @@ from app.contracts import Asset, AssetRole, FormatRules
 from app.knowledge.answer import ChecklistAnswer, DocumentFacts, KnowledgeAnswer, LimitAnswer, RuleAnswer, RulesAnswer
 from app.knowledge.rules import states
 
-from .test_knowledge import _assets, compile_answer, compile_kit, edited, ignored_details, kit_assets, recorded_answer
+from .test_knowledge import (
+    _assets,
+    compile_answer,
+    compile_kit,
+    edited,
+    ignored_details,
+    kit_assets,
+    recorded_answer,
+    with_line,
+)
 
 
 def variant_rules() -> Asset:
@@ -80,6 +89,26 @@ def test_fr03_kit_format_rules_come_from_the_rules_document(tmp_path):
     assert len(rules.required_parts) == 4 and len(rules.audience_rules) >= 1
 
 
+def test_fr03_a_checkbox_before_a_checklist_item_is_not_kept(tmp_path):
+    brief, rules, blog = kit_assets()
+    boxes = with_line(with_line(rules, "[ ] Footer", "[x] Footer"), "[ ] Test send", "☐ Test send")
+
+    def boxed(answer: KnowledgeAnswer) -> None:
+        answer.rules.checklist = [
+            ChecklistAnswer(text="[ ] Unengaged-contacts toggle is on", app_check="none"),
+            ChecklistAnswer(text="[x] Footer with unsubscribe link and address is present", app_check="none"),
+            ChecklistAnswer(text="☐ Test send checked on mobile", app_check="none"),
+        ]
+
+    checklist = compile_answer(tmp_path, edited(recorded_answer(), boxed), (brief, boxes, blog)).rules.checklist
+
+    assert [item.text for item in checklist][:3] == [
+        "Unengaged-contacts toggle is on",
+        "Footer with unsubscribe link and address is present",
+        "Test send checked on mobile",
+    ]
+
+
 def test_fr03_kit_checklist_lists_as_manual_what_no_app_check_covers(tmp_path):
     checklist = compile_kit(tmp_path).rules.checklist
     manual = [item.text for item in checklist if not item.checked_by_app]
@@ -111,9 +140,36 @@ def test_fr03_a_rules_variant_changes_the_rules_without_code_changes(tmp_path):
 
 def test_fr03_the_kits_values_are_not_kept_for_rules_that_do_not_state_them(tmp_path):
     knowledge = compile_answer(tmp_path, recorded_answer(), variant_assets())
+    rules = knowledge.rules
 
-    assert knowledge.rules == FormatRules()
+    assert rules.model_dump(exclude={"checklist"}) == FormatRules().model_dump(exclude={"checklist"})
+    assert [item.text for item in rules.checklist] == [UNREAD.format(label) for label in UNREAD_LABELS]
     assert "45 characters or fewer." in " ".join(ignored_details(knowledge))
+
+
+UNREAD = "No {} was read from the rules: check it by hand"
+UNREAD_LABELS = [
+    "subject length limit",
+    "subject emoji limit",
+    "preview length limit",
+    "minimum body length",
+    "maximum body length",
+    "proof point count",
+]
+
+
+def test_fr03_a_limit_the_answer_leaves_out_goes_to_the_owners_checklist(tmp_path):
+    def no_count(answer: KnowledgeAnswer) -> None:
+        answer.rules.limits = [limit for limit in answer.rules.limits if limit.name != "proof_points_required"]
+
+    rules = compile_answer(tmp_path, edited(recorded_answer(), no_count)).rules
+    manual = [item.text for item in rules.checklist if not item.checked_by_app]
+
+    assert rules.proof_points_required is None
+    assert UNREAD.format("proof point count") in manual
+    assert [text for text in manual if text.endswith("was read from the rules: check it by hand")] == [
+        UNREAD.format("proof point count")
+    ]
 
 
 def test_fr03_changing_a_limit_in_the_rules_changes_the_result(tmp_path):

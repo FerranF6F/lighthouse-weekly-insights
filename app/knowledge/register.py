@@ -24,6 +24,10 @@ from .answer import BriefAnswer, ProofPointAnswer
 from .verify import QUOTES, Document, Verifier, unique, unquote
 
 _QUOTED = re.compile(r"[\"“]([^\"“”]+)[\"”]")  # a text in double quotation marks
+_NOTE = re.compile(r"\s*\([^()]*\)\s*$")  # a note in brackets at the end of a word
+# A generic source label before a qualifier, such as "Source:"; what follows is still word for word in the brief.
+# The list is closed: any other label ("UK hotels only:") may itself be a limit, so it stays for the nets to see.
+_LABEL = re.compile(r"^(?:sources?|based on|data|reference|note)\s*:\s*", re.IGNORECASE)
 # Numbers as English writes them, in digits or in words, as the safety nets look for them in a qualifier or a line.
 _NUMBER = re.compile(
     r"\d+(?:[.,]\d+)*|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen"
@@ -42,8 +46,9 @@ def compile_claims(
     rules_kept = [(rule.kind, check.one(rule.text, brief, "A claim rule")) for rule in answer.forbidden]
     forbidden = sorted([(kind, text) for kind, text in rules_kept if text], key=lambda rule: brief.position(rule[1]))
     messages = sorted(check.copied(answer.key_messages, brief, "A key message"), key=brief.position)
-    brief_words = _with_quoted(check.copied(answer.avoid_words, brief, "A word to avoid"))
-    rules_words = _with_quoted(check.copied(rules_avoid_words, rules, "A word to avoid"))
+    # Quoted words first, then notes: a word quoted inside a bracket note is still banned.
+    brief_words = _without_notes(_with_quoted(check.copied(answer.avoid_words, brief, "A word to avoid")))
+    rules_words = _without_notes(_with_quoted(check.copied(rules_avoid_words, rules, "A word to avoid")))
     return ClaimsRegister(
         brief_version=version,
         audience_segment=check.one(answer.audience_segment, brief, "The audience segment"),
@@ -53,10 +58,16 @@ def compile_claims(
             n for n in check.copied(answer.competitors, brief, "A competitor name") if _is_name(n, brief, check)
         ],
         key_messages=[KeyMessage(id=f"KM{n}", text=text) for n, text in enumerate(messages, 1)],
-        use_words=check.copied(answer.use_words, brief, "A word to use"),
+        use_words=_without_notes(check.copied(answer.use_words, brief, "A word to use")),
         banned_words=[BannedWord(word=word, source=AssetRole.BRIEF) for word in brief_words]
         + [BannedWord(word=word, source=AssetRole.RULES) for word in rules_words],
     )
+
+
+def _without_notes(words: list[str]) -> list[str]:
+    """Each word without a note in brackets at its end: "AI-powered (unless Legal agrees)" becomes "AI-powered". Both
+    are verbatim, and a shorter banned word matches more sentences, so a note can only make a ban stricter."""
+    return unique([_NOTE.sub("", word).strip() or word for word in words])
 
 
 def _with_quoted(words: list[str]) -> list[str]:
@@ -78,7 +89,12 @@ def _is_name(name: str, brief: Document, check: Verifier) -> bool:
 
 @dataclass
 class _Entry:
-    """A verified proof point before it gets its id."""
+    """A verified proof point before it gets its id.
+
+    Its qualifier has no generic source label in front ("Source:" is removed; any other label stays, as it may be a
+    limit), but it may still end with a usage note for the writer
+    (a reminder to always include it). Code keeps that note, because removing a sentence could drop a real limit;
+    the checks rely on the limiting elements, never on the qualifier's text."""
 
     wording: str
     qualifier: str
@@ -100,7 +116,7 @@ def _proof_points(items: list[ProofPointAnswer], brief: Document, check: Verifie
     entries for the same wording are merged, never one dropped, and the duplicate is reported."""
     entries: dict[str, _Entry] = {}
     for item in items:
-        wording, qualifier = unquote(item.wording), unquote(item.qualifier)
+        wording, qualifier = unquote(item.wording), _LABEL.sub("", unquote(item.qualifier))
         if not wording:
             continue
         if not brief.holds(wording):
