@@ -36,8 +36,8 @@ class Settings:
     llm_record_dir: Path | None = None  # when set, every live answer is saved there
 
     # Time budgets in seconds, and retries
-    attempt_timeout_s: float = 30.0  # one model call
-    ask_deadline_s: float = 60.0  # one request to the model, retries and repair included
+    attempt_timeout_s: float = 60.0  # one model call; the voice-of-customer answer has taken up to 45 s
+    ask_deadline_s: float = 90.0  # one request to the model, retries and repair included
     max_attempts: int = 3  # calls per generation, for transient errors only
     backoff_base_s: float = 0.5
     backoff_max_s: float = 4.0
