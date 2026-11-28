@@ -1,0 +1,14 @@
+{
+  "flags": [
+    {
+      "sentence": "Making automatic adjustments based on real market demand ensures your property stays competitive throughout every single season of the year.",
+      "kind": "result",
+      "reason": "Claims the product ensures competitive property status year-round, which is not covered by any proof point or key message."
+    },
+    {
+      "sentence": "Connecting your system to manage rates effectively allows you to maintain full visibility without adding extra complexity to your schedule.",
+      "kind": "product_fact",
+      "reason": "States what the product does regarding system connection and visibility without support from the claims register."
+    }
+  ]
+}

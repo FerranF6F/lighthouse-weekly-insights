@@ -1,0 +1,82 @@
+{
+  "angles": [
+    {
+      "title": "Approval Mode and Review Control",
+      "rationale": "Connects blog section on approval mode with customer calls wanting control before changes go live.",
+      "blog_section_id": "d7ec50d4#5",
+      "theme_id": "T1"
+    },
+    {
+      "title": "Weekly Rate Checks and RevPAR Uplift",
+      "rationale": "Connects blog section on weekly checks with general hotel performance interests.",
+      "blog_section_id": "d7ec50d4#4",
+      "theme_id": "T2"
+    },
+    {
+      "title": "Simple Setup and Time Savings",
+      "rationale": "Connects blog section on routine checks with customer desire for simple, hands-off management.",
+      "blog_section_id": "d7ec50d4#1",
+      "theme_id": "T2"
+    }
+  ],
+  "draft": {
+    "subject": {
+      "text": "Simple weekly rate checks for hotels 🏨",
+      "source_ids": [
+        "d7ec50d4#1"
+      ]
+    },
+    "preview": {
+      "text": "Catch pricing mistakes early with a simple routine every Monday morning.",
+      "source_ids": [
+        "d7ec50d4#1"
+      ]
+    },
+    "body": [
+      {
+        "text": "Rates are not something you set once a year because demand moves and local events come and go quickly.",
+        "source_ids": [
+          "d7ec50d4#1"
+        ]
+      },
+      {
+        "text": "Taking a few minutes each week is a simple way to catch most of what matters for your property.",
+        "source_ids": [
+          "d7ec50d4#1"
+        ]
+      },
+      {
+        "text": "Many hoteliers want to maintain complete control and see what the system plans to change before it goes live.",
+        "source_ids": [
+          "d7ec50d4#5",
+          "call_005",
+          "call_045"
+        ]
+      },
+      {
+        "text": "With approval mode, Pricing Manager suggests a change and shows the reason so you can approve it with one click.",
+        "source_ids": [
+          "d7ec50d4#5"
+        ]
+      },
+      {
+        "text": "Hotels using Pricing Manager see an average 8% RevPAR uplift in the first six months, according to a 2025 customer study of hotels with 40+ rooms (n=310).",
+        "source_ids": [
+          "PP1"
+        ]
+      },
+      {
+        "text": "Using a hands-off approach gives you time back to focus on your guests while keeping your rates automatic and reliable.",
+        "source_ids": [
+          "d7ec50d4#1"
+        ]
+      }
+    ],
+    "cta": {
+      "text": "Book a walkthrough",
+      "source_ids": [
+        "d7ec50d4#7"
+      ]
+    }
+  }
+}
