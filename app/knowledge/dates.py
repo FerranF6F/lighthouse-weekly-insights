@@ -50,14 +50,19 @@ def read_date(text: str) -> date | None:
 
 
 def start_date(text: str, reference: date | None) -> date | None:
-    """When something started, from how a text says it: a full date gives that day, and a month gives its first day
-    ("June 2026" gives 1 June 2026). A month without a year ("in June") takes the year of the reference, the date of
-    the document that says it: the latest such month not after that date. Anything else gives None."""
-    if full := read_date(text):
-        return full
+    """When something started, from how a text says it. `reference` is the date of the document that says it (its
+    own date, copied from it and read by code), or None when it states none.
+
+    A full date gives that day, and a month with a year gives its first day ("June 2026" gives 1 June 2026). A month
+    without a year ("in June") infers its year from the document's date: the latest such month not after it, so a
+    document dated January that says "in October" means October of the year before; with no document date it gives
+    None. A start after the document's date is not resolvable, so it gives None too: code does not guess."""
     text = comparable(text)
-    if match := _MONTH_YEAR.search(text):
-        return date(int(match[2]), _month(match[1]), 1)
+    start = read_date(text)
+    if start is None and (match := _MONTH_YEAR.search(text)):
+        start = date(int(match[2]), _month(match[1]), 1)
+    if start is not None:
+        return start if reference is None or start <= reference else None
     months = _MONTH_ALONE.findall(text)
     if len(months) != 1 or _YEAR.search(text) or reference is None:
         return None

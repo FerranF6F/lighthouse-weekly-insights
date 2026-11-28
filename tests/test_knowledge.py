@@ -1,8 +1,10 @@
 """Step 2 · Compile the knowledge: the claims register (FR-02), product facts (FR-31) and the cache (NFR-02).
 
-The kit tests replay a real Gemini answer recorded once (`fixtures/recordings/knowledge-*.json`). Answers the model
-would not give, such as a fabricated item, are the recorded answer changed in memory and replayed with
-`FakeProvider.record`. The helpers here are shared with the other knowledge test files.
+The kit tests replay, in memory with `FakeProvider.record`, a real Gemini answer to the kit's request
+(`KIT_ANSWER`). It came from the fallback model, gemini-3.5-flash-lite, because the main model's daily free quota was
+used up, so it is kept under its model's name and not as a recording of the main model; a recording of the main model
+(with LLM_FALLBACK_MODEL=off) is pending. Answers the model would not give, such as a fabricated item, are that answer
+changed in memory. The helpers here are shared with the other knowledge test files.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from app.text import is_verbatim
 
 from .conftest import KIT_AS_OF, KIT_DIR, RECORDINGS_DIR, fast_settings
 
+KIT_ANSWER = RECORDINGS_DIR / "knowledge-kit-flash-lite.json"
 PP1_WORDING = "Hotels using Pricing Manager see an average 8% RevPAR uplift in the first six months."
 PP1_QUALIFIER = "2025 customer study, hotels with 40+ rooms, n=310."
 PP1_ELEMENTS = ["average", "in the first six months", "2025 customer study", "hotels with 40+ rooms", "n=310"]
@@ -51,9 +54,8 @@ def text_of(asset: Asset) -> str:
 
 @cache
 def recorded_answer() -> KnowledgeAnswer:
-    """The real model's answer on the kit, as recorded. Tests change copies of it (`edited`), never the answer."""
-    path = RECORDINGS_DIR / f"{build_request(*kit_assets()).key}.json"
-    return KnowledgeAnswer.model_validate_json(path.read_text(encoding="utf-8"))
+    """The real model's answer on the kit. Tests change copies of it (`edited`), never the answer."""
+    return KnowledgeAnswer.model_validate_json(KIT_ANSWER.read_text(encoding="utf-8"))
 
 
 def settings_for(tmp_path, **overrides) -> Settings:
@@ -63,9 +65,8 @@ def settings_for(tmp_path, **overrides) -> Settings:
 
 
 def compile_kit(tmp_path, **overrides) -> Knowledge:
-    """The knowledge of the kit from the recorded answer, through the client the app builds."""
-    settings = settings_for(tmp_path, **overrides)
-    return compile_knowledge(*kit_assets(), build_client(settings), settings)
+    """The knowledge of the kit from the real answer."""
+    return compile_answer(tmp_path, recorded_answer(), **overrides)
 
 
 def compile_answer(tmp_path, answer: KnowledgeAnswer, assets=None, **overrides) -> Knowledge:
@@ -224,7 +225,10 @@ def test_fr02_a_version_word_before_the_number_is_not_kept(tmp_path):
 
 @pytest.mark.live
 def test_fr02_live_kit_register_from_the_real_model(tmp_path):
-    settings = dataclasses.replace(Settings.from_env(), as_of=KIT_AS_OF, cache_dir=tmp_path / "cache")
+    """Only the main model may answer: no fallback. With LLM_RECORD_DIR=fixtures/recordings it records the answer."""
+    settings = dataclasses.replace(
+        Settings.from_env(), as_of=KIT_AS_OF, cache_dir=tmp_path / "cache", llm_fallback_model=None
+    )
     knowledge = compile_knowledge(*kit_assets(), build_client(settings), settings)
 
     assert len(knowledge.claims.proof_points) == 3
@@ -294,6 +298,25 @@ def test_fr31_a_feature_the_brief_mentions_is_in_the_brief_and_raises_no_signal(
     assert not any(signal.kind is SignalKind.PRODUCT_FACT_NOT_IN_BRIEF for signal in knowledge.signals)
 
 
+def test_fr31_a_month_without_a_year_takes_its_year_from_the_posts_own_date(tmp_path):
+    brief, rules, blog = kit_assets()
+    january = blog.model_copy(deep=True)
+    january.sections[0].lines = [line.replace("10 November 2026", "12 January 2027") for line in blog.sections[0].lines]
+
+    def dated(answer: KnowledgeAnswer) -> None:
+        answer.blog_post.about.date = "12 January 2027"
+
+    def undated(answer: KnowledgeAnswer) -> None:
+        answer.blog_post.about.date = ""
+
+    later = compile_answer(tmp_path / "later", edited(recorded_answer(), dated), (brief, rules, january))
+    no_date = compile_answer(tmp_path / "no-date", edited(recorded_answer(), undated))
+
+    assert (later.sources[2].last_updated, later.product_facts[0].introduced) == (dt.date(2027, 1, 12), "October")
+    assert later.product_facts[0].introduced_on == dt.date(2026, 10, 1)
+    assert no_date.product_facts[0].introduced == "October" and no_date.product_facts[0].introduced_on is None
+
+
 @pytest.mark.parametrize(
     ("text", "reference", "expected"),
     [
@@ -301,8 +324,12 @@ def test_fr31_a_feature_the_brief_mentions_is_in_the_brief_and_raises_no_signal(
         ("in Sept. 2025", None, dt.date(2025, 9, 1)),
         ("3 March 2026", None, dt.date(2026, 3, 3)),
         ("October", dt.date(2026, 11, 10), dt.date(2026, 10, 1)),  # the post's year
-        ("in December", dt.date(2026, 11, 10), dt.date(2025, 12, 1)),  # not after the post's date
+        ("in October", dt.date(2027, 1, 15), dt.date(2026, 10, 1)),  # a January post: October of the year before
+        ("in December", dt.date(2026, 11, 10), dt.date(2025, 12, 1)),  # the latest December not after the post
         ("October", None, None),  # no year and no date to take it from
+        ("November 2026", dt.date(2026, 11, 10), dt.date(2026, 11, 1)),
+        ("December 2026", dt.date(2026, 11, 10), None),  # after the post's date: not resolvable
+        ("15 November 2026", dt.date(2026, 11, 10), None),
         ("last spring", dt.date(2026, 11, 10), None),
         ("between May and June", dt.date(2026, 11, 10), None),
     ],

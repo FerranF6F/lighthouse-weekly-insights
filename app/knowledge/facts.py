@@ -22,7 +22,8 @@ def compile_facts(
     """Facts whose quote is in a section of the post and whose feature name is in that section, in the post's order,
     numbered PF1, PF2... A description or a date that is not word for word in the post is cleared and reported, and
     the fact stays: dropping it would also drop the amber check on sentences that mention it (FR-18).
-    `published` is the post's own date, which gives a month without a year its year."""
+    `published` is the post's own date, copied from the post and read by code (None when it states none): a month
+    without a year infers its year from it, and a start after it stays empty (dates.start_date)."""
     facts: list[ProductFact] = []
     for item in answer.product_facts:
         feature, quote = unquote(item.feature), unquote(item.quote)
