@@ -322,7 +322,7 @@ Retries, fallbacks and JSON repairs are recorded (FR-34) but not counted here.
 | FR-22, FR-23 | W3.2 | approved |
 | FR-24 | W3.2 (request), W4.3 (inbox) | approved |
 | FR-25 | W0.2 (model part), W3.1 | model part built (W0.2) |
-| FR-26 | W1.4 (assets), W3.1, W3.3 | approved |
+| FR-26 | W1.4 (assets), W3.1, W3.3 | red-team assets and cases built (W1.4) |
 | FR-34 | W3.1 (owner's edits and minutes to approval in W3.2) | approved |
 | FR-27 | W4.1 | approved |
 | FR-28, FR-29 | W4.2 (signals produced in W2.1 and W2.2) | approved |
