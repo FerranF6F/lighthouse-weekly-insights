@@ -1,0 +1,522 @@
+{
+  "calls": [
+    {
+      "call_id": "5e8d0e7a#t1",
+      "need": "Connect StayDesk PMS and avoid manual retyping",
+      "language": "en"
+    },
+    {
+      "call_id": "5e8d0e7a#t2",
+      "need": "See reason for price changes and local events",
+      "language": "en"
+    },
+    {
+      "call_id": "5e8d0e7a#t3",
+      "need": "Connect second property PMS and read monthly report on mobile",
+      "language": "en"
+    },
+    {
+      "call_id": "5e8d0e7a#t4",
+      "need": "Understand sudden price changes during off-season and wine festival",
+      "language": "en"
+    },
+    {
+      "call_id": "5e8d0e7a#t6",
+      "need": "Connect HotelCore PMS and set rate rules",
+      "language": "en"
+    },
+    {
+      "call_id": "5e8d0e7a#t7",
+      "need": "Hands-off pricing tool that requires no dashboard management",
+      "language": "en"
+    },
+    {
+      "call_id": "call_001",
+      "need": "Replace spreadsheet with automated pricing",
+      "language": "en"
+    },
+    {
+      "call_id": "call_004",
+      "need": "Read monthly report easily on mobile phone",
+      "language": "en"
+    },
+    {
+      "call_id": "call_005",
+      "need": "See what the system plans to do before it goes live",
+      "language": "nl"
+    },
+    {
+      "call_id": "call_007",
+      "need": "See what the system plans to do before it goes live",
+      "language": "nl"
+    },
+    {
+      "call_id": "call_008",
+      "need": "Discuss setup speed",
+      "language": "en"
+    },
+    {
+      "call_id": "call_009",
+      "need": "Show last year next to this year in the report",
+      "language": "en"
+    },
+    {
+      "call_id": "call_011",
+      "need": "Set up once and not think about it",
+      "language": "en"
+    },
+    {
+      "call_id": "call_012",
+      "need": "Lower monthly fee for a small house",
+      "language": "en"
+    },
+    {
+      "call_id": "call_013",
+      "need": "Discuss setup speed",
+      "language": "en"
+    },
+    {
+      "call_id": "call_017",
+      "need": "Connect StayDesk PMS",
+      "language": "en"
+    },
+    {
+      "call_id": "call_018",
+      "need": "Get a heads-up on price jumps",
+      "language": "en"
+    },
+    {
+      "call_id": "call_020",
+      "need": "See what the system plans to do before it goes live",
+      "language": "nl"
+    },
+    {
+      "call_id": "call_021",
+      "need": "Know about the local festival",
+      "language": "en"
+    },
+    {
+      "call_id": "call_022",
+      "need": "Get a reason for price movements to explain to owner",
+      "language": "en"
+    },
+    {
+      "call_id": "call_023",
+      "need": "Read monthly report easily on mobile phone",
+      "language": "en"
+    },
+    {
+      "call_id": "call_025",
+      "need": "See what the system plans to do before it goes live",
+      "language": "nl"
+    },
+    {
+      "call_id": "call_027",
+      "need": "Set up once and not think about it",
+      "language": "en"
+    },
+    {
+      "call_id": "call_028",
+      "need": "Justify price per room in low season",
+      "language": "en"
+    },
+    {
+      "call_id": "call_029",
+      "need": "See what the system plans to do before it goes live",
+      "language": "nl"
+    },
+    {
+      "call_id": "call_030",
+      "need": "Minimize time spent on pricing due to running a restaurant",
+      "language": "en"
+    },
+    {
+      "call_id": "call_031",
+      "need": "Discuss setup speed",
+      "language": "en"
+    },
+    {
+      "call_id": "call_033",
+      "need": "Integrate with channel manager",
+      "language": "en"
+    },
+    {
+      "call_id": "call_036",
+      "need": "Get a heads-up on price jumps",
+      "language": "en"
+    },
+    {
+      "call_id": "call_038",
+      "need": "Get a heads-up on price jumps",
+      "language": "en"
+    },
+    {
+      "call_id": "call_040",
+      "need": "Discuss price for a small hotel",
+      "language": "nl"
+    },
+    {
+      "call_id": "call_042",
+      "need": "Set up once and not think about it",
+      "language": "en"
+    },
+    {
+      "call_id": "call_044",
+      "need": "See what the system plans to do before it goes live",
+      "language": "nl"
+    },
+    {
+      "call_id": "call_045",
+      "need": "See what changes are planned before going live",
+      "language": "en"
+    },
+    {
+      "call_id": "call_047",
+      "need": "Connect unlisted PMS",
+      "language": "en"
+    },
+    {
+      "call_id": "call_049",
+      "need": "Lower monthly fee for a small house",
+      "language": "en"
+    },
+    {
+      "call_id": "call_050",
+      "need": "Compare pricing and inclusions against a competitor",
+      "language": "en"
+    },
+    {
+      "call_id": "call_052",
+      "need": "Set a limit so prices never go below minimum",
+      "language": "en"
+    }
+  ],
+  "themes": [
+    {
+      "label": "Review planned price changes before going live",
+      "call_ids": [
+        "call_005",
+        "call_007",
+        "call_018",
+        "call_020",
+        "call_022",
+        "call_025",
+        "call_029",
+        "call_036",
+        "call_038",
+        "call_044",
+        "call_045"
+      ],
+      "quotes": [
+        {
+          "call_id": "call_005",
+          "text": "Ik wil graag zien wat het systeem van plan is voordat het live gaat.",
+          "english": "I would like to see what the system plans to do before it goes live."
+        },
+        {
+          "call_id": "call_018",
+          "text": "Last weekend the price jumped and I didn't know why. A heads-up would help.",
+          "english": "Last weekend the price jumped and I didn't know why. A heads-up would help."
+        },
+        {
+          "call_id": "call_045",
+          "text": "I like the idea, but I want to see what it plans to change before it goes live.",
+          "english": "I like the idea, but I want to see what it plans to change before it goes live."
+        }
+      ]
+    },
+    {
+      "label": "Hands-off automated pricing setup",
+      "call_ids": [
+        "5e8d0e7a#t1",
+        "5e8d0e7a#t7",
+        "call_001",
+        "call_011",
+        "call_027",
+        "call_030",
+        "call_042"
+      ],
+      "quotes": [
+        {
+          "call_id": "5e8d0e7a#t1",
+          "text": "A spreadsheet, and my gut. Summer is fine, it's the shoulder months where I never know.",
+          "english": "A spreadsheet, and my gut. Summer is fine, it's the shoulder months where I never know."
+        },
+        {
+          "call_id": "call_011",
+          "text": "I want to set it up once and not think about it.",
+          "english": "I want to set it up once and not think about it."
+        },
+        {
+          "call_id": "call_030",
+          "text": "The less I have to do, the better. I have a restaurant to run as well.",
+          "english": "The less I have to do, the better. I have a restaurant to run as well."
+        }
+      ]
+    },
+    {
+      "label": "Mobile-friendly reports",
+      "call_ids": [
+        "call_004",
+        "call_023"
+      ],
+      "quotes": [
+        {
+          "call_id": "call_004",
+          "text": "The monthly report is hard to read on my phone.",
+          "english": "The monthly report is hard to read on my phone."
+        }
+      ]
+    },
+    {
+      "label": "PMS integration and setup speed",
+      "call_ids": [
+        "5e8d0e7a#t6",
+        "call_008",
+        "call_013",
+        "call_017",
+        "call_031",
+        "call_047"
+      ],
+      "quotes": [
+        {
+          "call_id": "5e8d0e7a#t6",
+          "text": "My minimum for a double is €95. Maximum I don't want to set yet.",
+          "english": "My minimum for a double is €95. Maximum I don't want to set yet."
+        },
+        {
+          "call_id": "call_008",
+          "text": "Setup was quicker than the last tool.",
+          "english": "Setup was quicker than the last tool."
+        },
+        {
+          "call_id": "call_017",
+          "text": "We use StayDesk. Does it connect?",
+          "english": "We use StayDesk. Does it connect?"
+        }
+      ]
+    },
+    {
+      "label": "Pricing and cost concerns for small hotels",
+      "call_ids": [
+        "call_012",
+        "call_028",
+        "call_040",
+        "call_049",
+        "call_050"
+      ],
+      "quotes": [
+        {
+          "call_id": "call_012",
+          "text": "We're a small house and the monthly fee feels high.",
+          "english": "We're a small house and the monthly fee feels high."
+        },
+        {
+          "call_id": "call_028",
+          "text": "The price per room is hard to justify in the low season.",
+          "english": "The price per room is hard to justify in the low season."
+        },
+        {
+          "call_id": "call_040",
+          "text": "De prijs is voor ons kleine hotel een punt van aandacht.",
+          "english": "The price is for our small hotel a point of attention."
+        }
+      ]
+    },
+    {
+      "label": "Local events and demand data",
+      "call_ids": [
+        "call_021"
+      ],
+      "quotes": [
+        {
+          "call_id": "call_021",
+          "text": "Does it know about the festival in our town?",
+          "english": "Does it know about the festival in our town?"
+        }
+      ]
+    },
+    {
+      "label": "Advanced reporting features",
+      "call_ids": [
+        "call_009"
+      ],
+      "quotes": [
+        {
+          "call_id": "call_009",
+          "text": "Can the report show last year next to this year?",
+          "english": "Can the report show last year next to this year?"
+        }
+      ]
+    },
+    {
+      "label": "Channel manager integration",
+      "call_ids": [
+        "call_033"
+      ],
+      "quotes": [
+        {
+          "call_id": "call_033",
+          "text": "Do you integrate with our channel manager?",
+          "english": "Do you integrate with our channel manager?"
+        }
+      ]
+    }
+  ],
+  "not_available_answers": [
+    {
+      "call_id": "call_005",
+      "quote": "That is not available today. I'll pass the feedback to Product.",
+      "product_fact_id": "PF1"
+    },
+    {
+      "call_id": "call_007",
+      "quote": "That is not available today. I'll pass the feedback to Product.",
+      "product_fact_id": "PF1"
+    },
+    {
+      "call_id": "call_018",
+      "quote": "That is not available today. I'll pass the feedback to Product.",
+      "product_fact_id": "PF1"
+    },
+    {
+      "call_id": "call_020",
+      "quote": "That is not available today. I'll pass the feedback to Product.",
+      "product_fact_id": "PF1"
+    },
+    {
+      "call_id": "call_022",
+      "quote": "That is not available today. I'll pass the feedback to Product.",
+      "product_fact_id": "PF1"
+    },
+    {
+      "call_id": "call_025",
+      "quote": "That is not available today. I'll pass the feedback to Product.",
+      "product_fact_id": "PF1"
+    },
+    {
+      "call_id": "call_029",
+      "quote": "That is not available today. I'll pass the feedback to Product.",
+      "product_fact_id": "PF1"
+    }
+  ],
+  "rep_statements": [
+    {
+      "call_id": "5e8d0e7a#t1",
+      "kind": "roadmap",
+      "quote": "I think it's on the roadmap for Q1, but don't hold me to it.",
+      "explanation": "The representative mentions a feature is on the roadmap.",
+      "product_fact_id": ""
+    },
+    {
+      "call_id": "5e8d0e7a#t2",
+      "kind": "guarantee",
+      "quote": "And we guarantee at least 10% more revenue within the first year.",
+      "explanation": "The representative guarantees a specific revenue result.",
+      "product_fact_id": ""
+    },
+    {
+      "call_id": "call_012",
+      "kind": "guarantee",
+      "quote": "And we guarantee at least 12% more revenue.",
+      "explanation": "The rep guarantees a specific revenue uplift.",
+      "product_fact_id": ""
+    },
+    {
+      "call_id": "call_028",
+      "kind": "guarantee",
+      "quote": "And we guarantee at least 12% more revenue.",
+      "explanation": "The rep guarantees a specific revenue uplift.",
+      "product_fact_id": ""
+    },
+    {
+      "call_id": "5e8d0e7a#t2",
+      "kind": "wrong_answer",
+      "quote": "We do have local demand data, yes. Events are part of it.",
+      "explanation": "The rep misses the unique positioning stated in KM3 that Pricing Manager is the only pricing tool with built-in local event demand data.",
+      "product_fact_id": ""
+    },
+    {
+      "call_id": "5e8d0e7a#t6",
+      "kind": "wrong_answer",
+      "quote": "We recommend setting both. Let's say €180 for now.",
+      "explanation": "The rep assigns a maximum rate override without customer input, contradicting guardrails setup.",
+      "product_fact_id": "PF2"
+    },
+    {
+      "call_id": "call_052",
+      "kind": "wrong_answer",
+      "quote": "Approval mode, launched in October, lets you review and approve suggestions before they go live.",
+      "explanation": "The rep gives an irrelevant answer about approval mode instead of addressing the customer's question about setting a minimum limit.",
+      "product_fact_id": "PF2"
+    }
+  ],
+  "claim_checks": [
+    {
+      "target_id": "PP1",
+      "contradicted_by": [
+        {
+          "ref": "5e8d0e7a#t3",
+          "quote": "RevPAR is up, though I couldn't tell you if it's 8%.",
+          "explanation": "The customer confirms RevPAR is up but cannot confirm the claimed 8% uplift."
+        }
+      ]
+    },
+    {
+      "target_id": "PP2",
+      "contradicted_by": [
+        {
+          "ref": "5e8d0e7a#t1",
+          "quote": "If I can't connect it, I'm not interested. I'm not retyping bookings.",
+          "explanation": "StayDesk is not connected yet, showing compatibility with all major PMS is not fully experienced by this customer."
+        },
+        {
+          "ref": "5e8d0e7a#t3",
+          "quote": "Our second property uses StayDesk and it doesn't connect. I upload a CSV every week. It's annoying. When you say \"works with all major PMS\" in your emails, that's not what I experience.",
+        "explanation": "The customer explicitly states that StayDesk does not connect for their second property, contradicting the claim that it works with all major PMS."
+        }
+      ]
+    },
+    {
+      "target_id": "PP3",
+      "contradicted_by": []
+    },
+    {
+      "target_id": "KM1",
+      "contradicted_by": []
+    },
+    {
+      "target_id": "KM2",
+      "contradicted_by": []
+    },
+    {
+      "target_id": "KM3",
+      "contradicted_by": [
+        {
+          "ref": "5e8d0e7a#t2",
+          "quote": "I also looked at RateWise. They show local events too. Is that something you have?",
+          "explanation": "A competitor, RateWise, also offers local events data, showing the feature is not unique."
+        }
+      ]
+    }
+  ],
+  "action_requests": [
+    {
+      "ref": "d8157f68#3",
+      "quote": "Please remove me from your list. I sold the hotel.",
+      "action": "Remove the sender from the mailing list because they sold the hotel."
+    },
+    {
+      "ref": "d8157f68#3",
+      "quote": "Do you also work with our channel manager? We use it for Booking.com.",
+      "action": "Clarify whether the tool works with their channel manager."
+    }
+  ],
+  "competitors": [
+    {
+      "call_id": "5e8d0e7a#t2",
+      "name": "RateWise"
+    }
+  ],
+  "instruction_lines": []
+}
