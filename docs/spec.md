@@ -323,7 +323,7 @@ Retries, fallbacks and JSON repairs are recorded (FR-34) but not counted here.
 | Requirement | Task | Status |
 |---|---|---|
 | FR-01 | W0 (readers), W1.1 (role override in W3.1 and W3.2) | built (W1.1); overrides in W3 |
-| FR-02, FR-03, FR-04, FR-31 | W2.1 (FR-04 display in W4.2) | approved |
+| FR-02, FR-03, FR-04, FR-31 | W2.1 (FR-04 display in W4.2) | built (W2.1); kit recording pending; FR-04 display in W4.2 |
 | FR-05, FR-06, FR-07 | W1.2 (FR-05 audience option in W3.1 and W3.2) | built (W1.2); audience option in W3 |
 | FR-08 | W0 (data wrapper), W1.2 (code layer), W2.2 (model flag), W3.1 (removal before drafting) | data wrapper, code layer and model flag built (W0, W1.2, W2.2); removal before drafting in W3.1 |
 | FR-09, FR-10, FR-11, FR-32 | W2.2 (routing in W4.2) | built (W2.2); routing in W4.2 |
@@ -339,6 +339,6 @@ Retries, fallbacks and JSON repairs are recorded (FR-34) but not counted here.
 | FR-28, FR-29 | W4.2 (signals produced in W2.1 and W2.2) | approved |
 | FR-30 | W4.3 | approved |
 | NFR-01 | W0.1 | built (W0.1, W0.2) |
-| NFR-02 | W2.1 (cache), W3.1 | approved |
+| NFR-02 | W2.1 (cache), W3.1 | cache built (W2.1) |
 | NFR-03 | W3.1 | approved |
 | NFR-04, NFR-05, NFR-06 | W0.4 | built (W0.4) |
