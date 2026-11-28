@@ -9,6 +9,7 @@ answer one step their own way, replace the run's client with a spy that replays 
 
 from __future__ import annotations
 
+import datetime as dt
 import shutil
 import time
 from pathlib import Path
@@ -411,6 +412,46 @@ def test_fr33_approval_reads_an_edited_draft_again_and_can_only_add_flags(kit, m
     assert checks.blocking()  # amber claims block approval until their owner approves them
     stored = load_pack(pack.run.run_id, settings)
     assert stored.run.model_calls[-1].step == "second_read"  # FR-34: the approval's request is in the run
+    assert stored.model_copy(update={"run": pack.run}) == pack  # and nothing else in the stored pack changed
+
+
+def approval_read(pack: ReviewPack, monkeypatch: pytest.MonkeyPatch, settings) -> None:
+    """The owner edits the first sentence and approves: the second read runs again on the edited draft."""
+    spy_on(monkeypatch, Spy(second_read=[SecondReadAnswer(flags=[])]))
+    read_for_approval(pack, edited(pack, 0, "A sentence the owner rewrote."), settings=settings)
+
+
+def test_fr34_a_run_its_approval_read_and_its_approval_keep_every_model_call_and_the_edits(monkeypatch, tmp_path):
+    settings = settings_in(tmp_path)
+    pack = run_week(KIT_DIR, settings=settings)
+    approval_read(pack, monkeypatch, settings)
+    edit = OwnerEdit(part="body", index=0, before=pack.draft.body[0].text, after="A sentence the owner rewrote.")
+
+    record = record_approval(pack.run.run_id, [edit], dt.datetime.now(dt.UTC), settings)
+
+    assert [call.step for call in record.model_calls] == [*FIRST_RUN, "second_read"]
+    assert record.owner_edits == [edit] and record.minutes_to_approval is not None and record.minutes_to_approval >= 0
+    stored = load_pack(pack.run.run_id, settings)
+    assert stored.run == record and stored.draft == pack.draft and stored.checks == pack.checks
+
+
+def test_fr34_another_angle_picked_from_an_older_copy_of_the_pack_keeps_the_calls_added_since(monkeypatch, tmp_path):
+    settings = settings_in(tmp_path)
+    pack = run_week(KIT_DIR, settings=settings)
+    approval_read(pack, monkeypatch, settings)  # the stored record now holds a request `pack` does not
+
+    chosen = choose_angle(pack, "A2", settings=settings)
+
+    steps = [*FIRST_RUN, "second_read", "draft_for_angle", "second_read"]
+    assert [call.step for call in chosen.run.model_calls] == steps
+    assert load_pack(pack.run.run_id, settings).run == chosen.run
+
+
+def test_fr34_every_time_the_pipeline_stamps_is_timezone_aware_utc(kit, tmp_path):
+    settings = stored_copy(kit, tmp_path)
+    for record in (kit.run, load_pack(kit.run.run_id, settings).run):
+        assert record.started_at.utcoffset() == dt.timedelta(0)
+        assert record.draft_ready_at.utcoffset() == dt.timedelta(0)
 
 
 def test_fr33_approval_of_the_unchanged_draft_asks_nothing(kit, monkeypatch):

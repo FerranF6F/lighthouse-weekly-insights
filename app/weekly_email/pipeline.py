@@ -158,12 +158,11 @@ def read_for_approval(
         return checks, flags
     knowledge, _ = _week_of(pack)
     client: LLMClient | None = None
-    dropped: list[IgnoredItem] = []
     try:
         client = build_client(settings, fault=fault)
-        added, new_flags, dropped = second_read(client, draft, knowledge)
+        added, new_flags, _ = second_read(client, draft, knowledge)
     finally:  # answered or failed, the request belongs in the run's record (FR-34)
-        _add_to_stored_run(pack, client, dropped, settings, fault)
+        _add_to_stored_run(pack, client, settings, fault)
     flags += [flag for flag in new_flags if flag not in flags]
     return CheckResult(checks=_unique_checks([*checks.checks, *added])), flags
 
@@ -543,34 +542,33 @@ def _texts(draft: Draft) -> list[str]:
 
 def _saved(pack: ReviewPack, client: LLMClient | None, settings: Settings, fault: str | None) -> ReviewPack:
     """The pack with its record brought up to date, stored (FR-34): every model request of this client, the fault
-    simulated, the checks by colour, and when the draft was ready."""
-    record = pack.run.model_copy(
-        update={
-            "model_calls": [*pack.run.model_calls, *(client.calls if client else [])],
-            "fault_simulated": _faults(pack.run.fault_simulated, fault or settings.llm_fault),
-            "checks_by_status": _by_status(pack.checks),
-            "draft_ready_at": _now() if pack.draft else None,
-        }
+    simulated, the checks by colour, and when the draft was ready. When the run is already stored, its stored record
+    is the base, so nothing another call added since the caller read the pack (an approval's second read, the
+    owner's edits) is lost."""
+    stored = load_pack(pack.run.run_id, settings)
+    record = _with_calls(stored.run if stored else pack.run, client, settings, fault).model_copy(
+        update={"checks_by_status": _by_status(pack.checks), "draft_ready_at": _now() if pack.draft else None}
     )
     pack = pack.model_copy(update={"run": record})
     save_pack(pack, settings)
     return pack
 
 
-def _add_to_stored_run(
-    pack: ReviewPack, client: LLMClient | None, dropped: list[IgnoredItem], settings: Settings, fault: str | None
-) -> None:
-    """Add a second read at approval to the stored run: its request, the fault simulated, and the flags it made
-    that point to no sentence of the draft. A pack never stored is stored with them."""
+def _add_to_stored_run(pack: ReviewPack, client: LLMClient | None, settings: Settings, fault: str | None) -> None:
+    """Add a second read at approval to the stored run record: its request and the fault simulated. Nothing else in
+    the pack changes: it still holds the generated draft and its checks. A pack never stored is stored with them."""
     stored = load_pack(pack.run.run_id, settings) or pack
-    record = stored.run.model_copy(
+    save_pack(stored.model_copy(update={"run": _with_calls(stored.run, client, settings, fault)}), settings)
+
+
+def _with_calls(record: RunRecord, client: LLMClient | None, settings: Settings, fault: str | None) -> RunRecord:
+    """The record with this client's requests added after the ones it holds, and the fault simulated, if any."""
+    return record.model_copy(
         update={
-            "model_calls": [*stored.run.model_calls, *(client.calls if client else [])],
-            "fault_simulated": _faults(stored.run.fault_simulated, fault or settings.llm_fault),
+            "model_calls": [*record.model_calls, *(client.calls if client else [])],
+            "fault_simulated": _faults(record.fault_simulated, fault or settings.llm_fault),
         }
     )
-    ignored = [*stored.ignored, *(item for item in dropped if item not in stored.ignored)]
-    save_pack(stored.model_copy(update={"run": record, "ignored": ignored}), settings)
 
 
 def _faults(recorded: str, fault: str | None) -> str:
