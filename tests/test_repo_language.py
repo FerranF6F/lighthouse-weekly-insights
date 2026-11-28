@@ -14,6 +14,7 @@ from .conftest import REPO_ROOT
 SKIPPED_ANYWHERE = {".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache"}
 SKIPPED_AT_ROOT = {"kit", ".local", "out", "data"}  # the kit, local notes and runtime output
 SKIPPED_FILES = {"CLAUDE.local.md"}  # local notes, never committed
+SKIPPED_PREFIXES = {(".claude", "worktrees")}  # task worktrees: other checkouts, each checked on its own
 TEXT_SUFFIXES = {".py", ".md", ".toml", ".txt", ".json", ".html", ".js", ".css", ".yaml", ".yml", ".cfg", ".ini"}
 TEXT_NAMES = {".gitignore", ".env.example"}
 
@@ -37,6 +38,8 @@ def text_files(root: Path) -> list[Path]:
     for path in sorted(root.rglob("*")):
         relative = path.relative_to(root)
         if any(part in SKIPPED_ANYWHERE for part in relative.parts) or relative.parts[0] in SKIPPED_AT_ROOT:
+            continue
+        if relative.parts[:2] in SKIPPED_PREFIXES:
             continue
         if not path.is_file():
             continue
