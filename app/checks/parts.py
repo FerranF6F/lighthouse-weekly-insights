@@ -48,12 +48,11 @@ class Part:
     text: str
     index: int | None = None
     cited: tuple[str, ...] = ()
-    proof_point_ids: tuple[str, ...] = ()
 
 
 def part_of(name: DraftPartName, draft_part: DraftPart, index: int | None = None) -> Part:
     cited = tuple(dict.fromkeys([*draft_part.source_ids, *draft_part.proof_point_ids]))
-    return Part(name, draft_part.text, index, cited, tuple(dict.fromkeys(draft_part.proof_point_ids)))
+    return Part(name, draft_part.text, index, cited)
 
 
 def cited_parts(draft: Draft) -> list[Part]:

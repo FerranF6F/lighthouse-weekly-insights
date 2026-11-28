@@ -7,9 +7,11 @@ from app.contracts import CheckStatus
 
 from .checks_kit import (
     PP1_INDEX,
+    PP1_SENTENCE,
     checks_of,
     example_draft,
     kit_knowledge,
+    part,
     previous_email_draft,
     run_checks,
 )
@@ -151,19 +153,41 @@ def test_fr15_a_button_without_text_is_red():
     assert check.status is RED
 
 
+def proof_point_check(draft):
+    [check] = [c for c in format_checks(draft) if "proof point" in c.reason]
+    return check
+
+
 def test_fr15_the_draft_must_use_as_many_proof_points_as_the_rules_require():
     draft = example_draft()
-    draft.body[0].proof_point_ids = ["PP3"]
-    draft.body[0].source_ids.append("PP3")
-    [two] = [c for c in format_checks(draft) if "proof point" in c.reason]
+    draft.body[0] = part("Rates update every night.", "PP3")  # a second proof point, used verbatim
+    two = proof_point_check(draft)
 
     draft = example_draft()
-    draft.body[PP1_INDEX].proof_point_ids = []
-    draft.body[PP1_INDEX].source_ids = []
-    [none] = [c for c in format_checks(draft) if "proof point" in c.reason]
+    draft.body[PP1_INDEX] = part("A short weekly habit adds up quickly.")
+    none = proof_point_check(draft)
 
-    assert two.status is RED and two.span == "PP3, PP1"
+    assert two.status is RED and two.span == "PP1, PP3"
     assert none.status is RED and "0 proof points" in none.reason
+
+
+def test_fr15_a_proof_point_cited_but_not_used_is_not_counted():
+    draft = example_draft()
+    sentence = "Hotels that keep a short weekly routine tend to catch the costly mistakes in good time."
+    draft.body[PP1_INDEX] = part(sentence, proof_point_ids=("PP1",))
+
+    check = proof_point_check(draft)
+
+    assert check.status is RED and "0 proof points" in check.reason
+
+
+def test_fr15_a_proof_point_used_but_not_declared_is_counted():
+    draft = example_draft()
+    draft.body[PP1_INDEX] = part(PP1_SENTENCE)  # the approved wording and its qualifier, citing nothing
+
+    check = proof_point_check(draft)
+
+    assert check.status is GREEN and check.span == "PP1"
 
 
 def test_fr15_a_limit_the_rules_do_not_set_is_not_checked():
