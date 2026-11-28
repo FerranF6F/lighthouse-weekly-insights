@@ -15,18 +15,20 @@ from functools import cache
 
 import pytest
 
+from app.checks import check_draft
 from app.config import Settings
-from app.contracts import Asset, AssetRole, IgnoredKind, Knowledge, SignalKind
+from app.contracts import Asset, AssetRole, IgnoredKind, Knowledge, SignalKind, SourceText
 from app.ingest import read_assets
 from app.knowledge import Provenance, compile_knowledge, knowledge_provenance
 from app.knowledge import answer as answer_module
-from app.knowledge.answer import KnowledgeAnswer, build_request
+from app.knowledge.answer import KnowledgeAnswer, ProofPointAnswer, build_request
 from app.knowledge.compiler import CachedAnswer, cache_path
 from app.knowledge.dates import start_date
 from app.llm import FakeProvider, LLMClient, LLMProvider, LLMRequest, LLMResult, build_client
 from app.llm.errors import LLMTransientError
 from app.text import is_verbatim
 
+from . import checks_kit
 from .conftest import KIT_AS_OF, KIT_DIR, RECORDINGS_DIR, fast_settings
 
 KIT_ANSWER = RECORDINGS_DIR / "knowledge-kit-flash-lite.json"
@@ -281,6 +283,92 @@ def test_fr02_the_rest_of_a_line_stops_at_another_proof_points_claim(tmp_path):
     assert pp1.limiting_elements == PP1_ELEMENTS
     assert pp2.limiting_elements == ["in the first month", "2026 pilot", "n=40"]
     assert knowledge.ignored == []
+
+
+W2 = "Hotels fill 12 more nights a year."
+Q2 = "2024 guest survey, n=95."
+W3 = "Setup takes 15 minutes."
+Q3 = "2026 onboarding log, n=40."
+
+
+def on_pp1_line(new_line: str) -> tuple[Asset, Asset, Asset]:
+    """The kit with the brief's line of the 8% proof point replaced by another line."""
+    brief, rules, blog = kit_assets()
+    changed = brief.model_copy(deep=True)
+    for section in changed.sections:
+        section.lines = [new_line if line.startswith('"Hotels using') else line for line in section.lines]
+    return changed, rules, blog
+
+
+def with_proof_points(pp1_qualifier: str, pp1_elements: list[str], *more: ProofPointAnswer) -> KnowledgeAnswer:
+    def change(answer: KnowledgeAnswer) -> None:
+        answer.brief.proof_points[0].qualifier = pp1_qualifier
+        answer.brief.proof_points[0].limiting_elements = pp1_elements
+        answer.brief.proof_points.extend(more)
+
+    return edited(recorded_answer(), change)
+
+
+def fr16(knowledge: Knowledge, sentence: str, wording: str) -> set[str]:
+    """The checker's verdicts (FR-16) on a body sentence that uses the proof point with this wording."""
+    pp = next(pp for pp in knowledge.claims.proof_points if pp.wording == wording)
+    texts = [text for text in checks_kit.kit_source_texts() if text.kind != "proof_point"]
+    texts += [
+        SourceText(id=p.id, kind="proof_point", text=f"{p.wording} {p.qualifier}".strip())
+        for p in knowledge.claims.proof_points
+    ]
+    draft, index = checks_kit.with_sentence(sentence, proof_point_ids=(pp.id,))
+    result = check_draft(draft, knowledge, texts, checks_kit.COMPETITORS)
+    return {check.status.value for check in checks_kit.checks_of(result, "FR-16", index=index)}
+
+
+def full(wording: str, qualifier: str) -> str:
+    return f"{wording.removesuffix('.')} ({qualifier.removesuffix('.')})."
+
+
+def test_fr02_a_shared_qualifier_after_two_wordings_still_limits_a_proof_point_without_one(tmp_path):
+    line = f'"{PP1_WORDING}" "{W2}" Source: {PP1_QUALIFIER}'
+    pp2 = ProofPointAnswer(
+        wording=W2, qualifier=PP1_QUALIFIER, limiting_elements=["a year", "2025 customer study", "n=310"]
+    )
+    answer = with_proof_points("", ["average", "in the first six months"], pp2)
+
+    knowledge = compile_answer(tmp_path, answer, on_pp1_line(line))
+
+    assert "green" not in fr16(knowledge, PP1_WORDING, PP1_WORDING)  # the bare claim, without its qualifier
+
+
+def test_fr02_a_qualifier_given_to_another_proof_point_still_limits_its_own(tmp_path):
+    line = f'"{PP1_WORDING}" Source: {PP1_QUALIFIER} "{W2}" Source: {Q2}'
+    pp2 = ProofPointAnswer(wording=W2, qualifier=PP1_QUALIFIER, limiting_elements=["2025 customer study", "n=310"])
+    answer = with_proof_points("", ["average", "in the first six months"], pp2)
+
+    knowledge = compile_answer(tmp_path, answer, on_pp1_line(line))
+
+    assert "green" not in fr16(knowledge, PP1_WORDING, PP1_WORDING)
+
+
+def test_fr02_three_proof_points_on_one_line_each_keep_only_their_own_limits(tmp_path):
+    line = f'"{PP1_WORDING}" Source: {PP1_QUALIFIER} "{W2}" Source: {Q2} "{W3}" Source: {Q3}'
+    pp2 = ProofPointAnswer(wording=W2, qualifier=Q2, limiting_elements=["a year", "2024 guest survey", "n=95"])
+    pp3 = ProofPointAnswer(wording=W3, qualifier=Q3, limiting_elements=["2026 onboarding log", "n=40"])
+
+    knowledge = compile_answer(tmp_path, with_proof_points(PP1_QUALIFIER, PP1_ELEMENTS, pp2, pp3), on_pp1_line(line))
+
+    assert knowledge.ignored == []
+    for wording, qualifier in [(PP1_WORDING, PP1_QUALIFIER), (W2, Q2), (W3, Q3)]:
+        assert fr16(knowledge, full(wording, qualifier), wording) == {"green"}
+    assert "green" not in fr16(knowledge, W2, W2)
+
+
+def test_fr02_limiting_elements_that_are_bare_numbers_limit_nothing(tmp_path):
+    answer = with_proof_points("", ["average", "in the first six months", "2025", "40", "310"])
+
+    knowledge = compile_answer(tmp_path, answer)
+
+    assert PP1_REST_OF_LINE in knowledge.claims.proof_points[0].limiting_elements
+    sentence = f"{PP1_WORDING.removesuffix('.')} (2025 data, 40 hotels, 310 nights)."
+    assert "green" not in fr16(knowledge, sentence, PP1_WORDING)
 
 
 def test_fr02_two_entries_for_one_proof_point_are_merged_never_the_weaker_kept(tmp_path):

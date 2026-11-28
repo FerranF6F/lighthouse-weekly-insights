@@ -31,6 +31,7 @@ _NUMBER = re.compile(
     r"|thousand|million)\b",
     re.IGNORECASE,
 )
+_LETTER = re.compile(r"[^\W\d_]")  # any letter, in any alphabet
 
 
 def compile_claims(
@@ -130,7 +131,9 @@ def _limited(pp_id: str, entry: _Entry, others: list[_Entry], brief: Document, c
     - D-33: when a number of the qualifier is in no limiting element, the whole qualifier becomes one;
     - D-34: on every brief line that holds the wording, when a number outside the wording is outside the qualifier and
       every limiting element too, the rest of that line becomes one. It catches a qualifier left out and a wording
-      cut short. The rest stops at another proof point's wording or qualifier on the same line.
+      cut short. Only when the proof point's own qualifier is on that line (and D-33 guards its numbers) does the
+      rest stop at another proof point's wording or qualifier; otherwise it runs to the line's ends.
+    An element covers a number only when it also holds a word: "2025" alone limits nothing.
     Anything added whole loses its final period, as a sentence may quote it in brackets."""
     lines = [normalise(line) for s in brief.asset.sections for line in s.lines if is_verbatim(entry.wording, line)]
     texts = [entry.wording, entry.qualifier, *entry.other_qualifiers, *lines]
@@ -150,7 +153,9 @@ def _limited(pp_id: str, entry: _Entry, others: list[_Entry], brief: Document, c
     stops = [text for other in others for text in (other.wording, other.qualifier) if text]
     stops = [text for text in stops if comparable(text) != comparable(entry.qualifier)]
     for line in lines:
-        rest, uncovered = _rest_of_line(line, entry.wording, [entry.qualifier, *limiting], stops)
+        own_qualifier_here = bool(entry.qualifier) and is_verbatim(entry.qualifier, line)
+        line_stops = stops if own_qualifier_here else []
+        rest, uncovered = _rest_of_line(line, entry.wording, [entry.qualifier, *limiting], line_stops)
         if rest:
             limiting += rest
             reason = f"Numbers on a brief line for {pp_id} are in no limiting element, so the rest of the line is one."
@@ -190,9 +195,11 @@ def _listed(numbers: list[re.Match[str]]) -> str:
 
 
 def _uncovered_numbers(text: str, covering: list[str]) -> list[re.Match[str]]:
-    """The numbers of the text that fall inside none of the covering texts, where they stand in the text. Case is
-    ignored and the text is normalised as app.text does, so the positions are those of `normalise(text)`."""
+    """The numbers of the text that fall inside none of the covering texts, where they stand in the text. A covering
+    text counts only when it holds a letter, so a bare number ("2025") covers nothing. Case is ignored and the text
+    is normalised as app.text does, so the positions are those of `normalise(text)`."""
     text = normalise(text)
-    spans = [m.span() for c in covering if c.strip() for m in re.finditer(re.escape(normalise(c)), text, re.IGNORECASE)]
+    worded = [c for c in covering if _LETTER.search(c)]
+    spans = [m.span() for c in worded for m in re.finditer(re.escape(normalise(c)), text, re.IGNORECASE)]
     numbers = _NUMBER.finditer(text)
     return [n for n in numbers if not any(start <= n.start() and n.end() <= end for start, end in spans)]

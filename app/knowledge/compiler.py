@@ -83,8 +83,10 @@ def knowledge_provenance(
     brief: Asset, rules: Asset, blog_post: Asset, client: LLMClient, settings: Settings
 ) -> Provenance | None:
     """Call it after compile_knowledge, with the same arguments, to record which model compiled the knowledge and
-    whether it came from the cache. When the client asked the model, its request says; otherwise the knowledge came
-    from the cache, whose record says. None only when neither exists, for example a cache emptied in between."""
+    whether it came from the cache. It reads the client's latest knowledge request, so a run uses one client for one
+    compile (the pipeline builds a client per run and compiles once). When that client asked the model, its request
+    says; otherwise the knowledge came from the cache, whose record says. None only when neither exists, for example
+    a cache emptied in between."""
     request = build_request(brief, rules, blog_post)
     call = next((call for call in reversed(client.calls) if call.step == request.step and not call.error), None)
     if call is not None:
