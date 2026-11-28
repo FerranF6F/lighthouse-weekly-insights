@@ -246,7 +246,7 @@ class IgnoredKind(StrEnum):
     UNVERIFIED_EXTRACTION = "unverified_extraction"
     UNVERIFIED_FLAG = "unverified_flag"
     UNREADABLE = "unreadable"  # a file, or the calls in it, that code could not read reliably: a person checks it
-    UNDECIDED = "undecided"  # verified, but code cannot decide it (for example an answer with no date): a person checks it
+    UNDECIDED = "undecided"  # verified, but code cannot decide it (an answer with no date): a person checks it
 
 
 class IgnoredItem(Contract):
