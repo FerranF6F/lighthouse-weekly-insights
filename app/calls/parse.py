@@ -39,16 +39,18 @@ _FIELD_PARTS = re.compile(r"\s[|" + chr(0x00B7) + chr(0x2022) + r"]\s|[,;]\s")
 
 
 def segment_matches(segment: str, audience: str) -> bool:
-    """FR-05: a call's segment is the audience when the two are equal ignoring case, punctuation and a final
-    plural "s". Reading uses it to find the segment column; cleaning, to keep the audience's calls."""
+    """FR-05: a call's segment is the audience when the two are equal ignoring case, punctuation, spaces and a final
+    plural "s". Reading uses it to find the segment column; cleaning, to keep the audience's calls. An unknown
+    audience ("") matches nothing; cleaning then skips the segment filter."""
     key = _segment_key(audience)
     return bool(key) and _segment_key(segment) == key
 
 
 def export_calls(asset: Asset, audience: str) -> tuple[list[Call], list[IgnoredItem]]:
     """One call per row of a call export, or nothing and the reason when its calls cannot be read reliably. A date
-    column that cannot be recognised is reported too, and the calls are kept without dates."""
-    rows = asset.rows
+    column that cannot be recognised is reported too, and the calls are kept without dates. A fully blank row is not
+    a call. Without an audience there is no segment column to find, so the segment stays with the other fields."""
+    rows = [row for row in asset.rows if any(value.strip() for value in row.values())]
     columns = [column for column in asset.columns if any(row.get(column) for row in rows)]  # with some value
     text = _text_column(columns, rows)
     if text is None:
@@ -64,8 +66,8 @@ def export_calls(asset: Asset, audience: str) -> tuple[list[Call], list[IgnoredI
     unique_ids = [column for column in id_like if len({row[column] for row in rows}) == len(rows)]
     date, language, own_id = _single(dates), _single(languages), _single(unique_ids)
     others = [column for column in others if column not in (date, language, own_id)]
-    segment, why = _segment_column(others, rows, audience)
-    if segment is None:
+    segment, why = _segment_column(others, rows, audience) if audience.strip() else (None, "")
+    if why:
         return [], [_unreadable(asset, why)]
     recognised = _Columns(text=text, segment=segment, date=date, language=language, own_id=own_id)
     others = [column for column in others if column != segment]
@@ -154,8 +156,8 @@ def _to_date(match: re.Match[str]) -> dt.date | None:
 
 
 def _segment_key(text: str) -> str:
-    """The form segments are compared in: case-folded, punctuation as spaces, without a final "s"."""
-    return re.sub(r"[\W_]+", " ", comparable(text)).strip().removesuffix("s").strip()
+    """The form segments are compared in: case-folded, without punctuation or spaces, without a final "s"."""
+    return re.sub(r"[\W_]+", "", comparable(text)).removesuffix("s")
 
 
 def _unreadable(asset: Asset, why: str) -> IgnoredItem:
@@ -168,7 +170,7 @@ class _Columns:
     """The columns of an export that code recognised; None when no column could be told apart."""
 
     text: str
-    segment: str
+    segment: str | None
     date: str | None
     language: str | None
     own_id: str | None
@@ -186,7 +188,7 @@ def _row_call(asset: Asset, n: int, row: dict[str, str], columns: _Columns, othe
         id=row[columns.own_id] if columns.own_id else f"{asset.key}#t{n}",
         source_file=asset.file_name,
         date=find_date(row.get(columns.date, ""), whole=True) if columns.date else None,
-        segment=row.get(columns.segment, ""),
+        segment=row.get(columns.segment, "") if columns.segment else "",
         language=tag,
         metadata=metadata,
         lines=split_lines(row.get(columns.text, "")),

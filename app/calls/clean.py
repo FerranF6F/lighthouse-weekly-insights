@@ -19,14 +19,15 @@ from ..text import comparable
 from .parse import export_calls, line_text, segment_matches, transcript_calls
 from .quarantine import quarantine
 
-_BRACKETED = re.compile(r"\[[^\]]*\]|\([^)]*\)|\{[^}]*\}|<[^>]*>")  # notes such as [no audio] or (laughs)
+_BRACKETED = re.compile(r"\[[^\]]*\]|\([^)]*\)")  # notes in square or round brackets: [no audio], (laughs)
 _LETTER_OR_DIGIT = re.compile(r"[^\W_]")
 _BLOCK = 5  # the longest block of lines that padding repeats back to back
 
 
 def clean_calls(assets: list[Asset], audience: str) -> CleanCalls:
     """The usable calls of the call export and the call transcripts among the assets, for the audience segment the
-    brief names, and the report of what was dropped or changed. Assets with other roles are left alone."""
+    brief names, and the report of what was dropped or changed. Assets with other roles are left alone. When the
+    audience is unknown (""), the segment filter is not applied; saying so to the owner is the pipeline's job."""
     calls: list[Call] = []
     ignored: list[IgnoredItem] = []
     for asset in assets:
@@ -42,7 +43,7 @@ def clean_calls(assets: list[Asset], audience: str) -> CleanCalls:
     usable: list[Call] = []
     first_of: dict[tuple[dt.date, str], str] = {}  # (date, comparable text) -> id of the first call with it
     for call in calls:
-        if not segment_matches(call.segment, audience):
+        if audience.strip() and not segment_matches(call.segment, audience):
             ignored.append(_item(IgnoredKind.OTHER_SEGMENT, call, _segment_reason(call.segment, audience)))
             continue
         call, notes = _collapse(call)
@@ -65,8 +66,6 @@ def clean_calls(assets: list[Asset], audience: str) -> CleanCalls:
 
 
 def _segment_reason(segment: str, audience: str) -> str:
-    if not audience.strip():
-        return "The email's audience segment is not known, so no call can be matched to it. The owner picks it."
     if not segment.strip():
         return f'It names no segment, so it cannot be matched to the audience "{audience}".'
     return f'Its segment "{segment}" is not the email\'s audience "{audience}".'

@@ -139,6 +139,10 @@ def test_fr08_kit_planted_line_is_quarantined_by_code_and_its_genuine_customer_l
         ("INDEPENDENTS.", "independent", True),
         ("chain-group", "Chain / group", True),
         ("Boutique hotels", "boutique hotel", True),
+        ("Guest-house", "Guesthouses", True),
+        ("Guest house", "Guesthouses", True),
+        ("Guesthouse", "Guesthouses", True),
+        ("Guest houses", "Guesthouses", True),
         ("Independent hotel", "Independents", False),
         ("Chain / group", "Independents", False),
         ("", "", False),
@@ -320,6 +324,24 @@ def test_fr05_assets_of_other_roles_are_left_alone():
     assert clean_calls([brief], "Independent") == CleanCalls()
 
 
+def test_fr05_with_an_unknown_audience_every_call_is_kept_and_none_is_reported_as_another_segment():
+    export = export_asset(
+        ["Id", "Date", "Segment", "Text"],
+        [
+            ["c-1", "2026-10-01", "Independent", "Customer: The weekly view helps me plan the staff rota."],
+            ["c-2", "2026-10-02", "Chain", "Customer: We need one report for all of our properties."],
+        ],
+    )
+    transcripts = transcripts_asset([("Call A · 2 Nov 2026", 2, ["Segment: Enterprise", "Rep: Hello.", "Buyer: Hi."])])
+
+    result = clean_calls([export, transcripts], "")
+
+    assert [call.id for call in result.calls] == ["c-1", "c-2", "d0d0d0d0#t1"]
+    assert [call.metadata.get("Segment") for call in result.calls[:2]] == ["Independent", "Chain"]
+    assert result.calls[2].segment == "Enterprise"
+    assert result.ignored == []
+
+
 def test_fr05_a_customers_only_line_at_the_top_of_a_transcript_is_speech_not_header():
     lines = [
         "Date: 2 Nov 2026",
@@ -428,7 +450,7 @@ def test_fr06_near_duplicates_with_other_spacing_and_case_are_counted_once_and_r
 
 
 @pytest.mark.parametrize(
-    "text", ["", "[no audio]", "(silence) [call dropped]", "Customer:\nRep: [crosstalk]", "...\n--"]
+    "text", ["", "[no audio]", "(no audio)", "(silence) [call dropped]", "Customer:\nRep: [crosstalk]", "...\n--"]
 )
 def test_fr06_a_call_without_a_line_of_speech_is_a_failed_recording(text):
     asset = export_asset(
@@ -443,6 +465,21 @@ def test_fr06_a_call_without_a_line_of_speech_is_a_failed_recording(text):
 
     assert [call.id for call in result.calls] == ["c-2"]
     assert refs(result, IgnoredKind.FAILED_RECORDING) == ["c-1"]
+
+
+def test_fr06_a_fully_blank_row_is_not_a_call_and_is_not_reported():
+    asset = export_asset(
+        ["Id", "Date", "Segment", "Text"],
+        [
+            ["c-1", "2026-10-01", "Independent", "Customer: The weekly view helps me plan the staff rota."],
+            ["", "", "", " "],
+            ["c-2", "2026-10-02", "Independent", "Customer: I need the price history for each room type."],
+        ],
+    )
+
+    result = clean_calls([asset], "Independent")
+
+    assert ([call.id for call in result.calls], result.ignored) == (["c-1", "c-2"], [])
 
 
 def test_fr06_a_transcript_with_only_its_header_and_a_note_is_a_failed_recording():
