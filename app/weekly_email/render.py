@@ -29,8 +29,9 @@ from ..text import is_verbatim
 
 NONE = "(none)"
 PART_LABELS = {"cta": "call to action", "sign_off": "sign-off", "draft": "whole draft"}
-# The labels `label` writes, as a model may copy one at the start of a line it quotes back.
-LABEL = re.compile(r"^(?:subject|preview|greeting|body sentence \d+|call to action|sign-off|whole draft)\s*:\s*", re.I)
+# The labels `label` writes, as a model may copy them into the lines it quotes back.
+LABELS = r"(?:subject|preview|greeting|body sentence \d+|call to action|sign-off|whole draft)\s*:"
+LABEL = re.compile(rf"^{LABELS}\s*", re.IGNORECASE)
 
 
 def register(claims: ClaimsRegister, source_texts: Iterable[SourceText] = ()) -> str:

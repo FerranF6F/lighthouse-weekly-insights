@@ -4,9 +4,9 @@ Patterns in code cannot catch every claim: "your bookings will go up" promises a
 knows. After the final draft, one request reads it against the claims register and lists the sentences that
 promise, compare, state a result or a product fact the register does not cover, or make a claim the brief forbids
 that code does not check. Code keeps a flag only when its sentence is verbatim in the draft, and turns each one into
-an amber claim for the brief's owner. A line label copied from the email, quotes or a final period do not hide a flag,
-and a flag that joins two sentences counts for each one the draft holds. The second read can only add checks: it
-never sees or removes the checker's.
+an amber claim for the brief's owner. A line label copied from the email, quotes or a final punctuation mark do not
+hide a flag, and a flag that joins sentences or lines counts for each one the draft holds. The second read can only
+add checks: it never sees or removes the checker's.
 """
 
 from __future__ import annotations
@@ -25,7 +25,8 @@ from . import render
 
 STEP = "second_read"
 KIND_NAMES = {"promise": "promise", "comparison": "comparison", "result": "result", "product_fact": "product fact"}
-SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+# Where a flag that joins several sentences or lines may be cut: after a sentence end, at a line break, before a label.
+PIECES = re.compile(rf"(?<=[.!?])\s+|\s*\n\s*|\s+(?={render.LABELS})", re.IGNORECASE)
 
 INSTRUCTIONS = "\n\n".join(
     [
@@ -83,7 +84,8 @@ def second_read(
     for flagged in answer.flags:
         text = _clean(flagged.sentence)
         whole = any(is_verbatim(text, part.text) for part in parts)
-        for sentence in [text] if whole else [_clean(piece) for piece in SENTENCE_END.split(text)]:
+        pieces = [] if whole else [piece for piece in map(_clean, PIECES.split(flagged.sentence)) if piece]
+        for sentence in pieces or [text]:
             places = [part for part in parts if is_verbatim(sentence, part.text)]
             if not places:
                 reason = "The second read flagged a sentence that is not in the draft, so the flag was not used."
@@ -104,5 +106,5 @@ def second_read(
 
 def _clean(flagged: str) -> str:
     """A flagged sentence as the draft may hold it: normalised (typographic quotes become straight ones), without the
-    line label of the email block ("body sentence 3:"), quotes around it or a final period."""
-    return render.LABEL.sub("", normalise(flagged).strip("\"' ")).strip("\"' .")
+    line label of the email block ("body sentence 3:"), quotes around it or a final ".", "!" or "?"."""
+    return render.LABEL.sub("", normalise(flagged).strip("\"' ")).strip("\"' .!?")

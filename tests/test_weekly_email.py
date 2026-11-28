@@ -516,6 +516,30 @@ def test_fr33_a_flag_that_joins_two_sentences_counts_for_each_one_the_draft_hold
     assert [item.detail for item in ignored] == ["Start your free trial today"]  # the piece the draft does not hold
 
 
+def test_fr33_a_flag_that_joins_lines_of_the_email_counts_for_each_line_the_draft_holds():
+    draft = example_draft()
+    subject, preview = f"subject: {draft.subject.text}", f"preview: {draft.preview.text}"
+    for joined in (f"{subject}\n{preview}", f"{subject} {preview}"):  # at a line break, or before a label
+        flag = FlaggedSentence(sentence=joined, kind="promise", reason="Promises.")
+        client, _ = scripted(second_read=[SecondReadAnswer(flags=[flag])])
+        checks, _, ignored = second_read(client, draft, kit_knowledge())
+        assert [(check.part, check.status) for check in checks] == [
+            ("subject", CheckStatus.AMBER),
+            ("preview", CheckStatus.AMBER),
+        ]
+        assert ignored == []
+
+
+def test_fr33_a_final_exclamation_or_question_mark_the_model_adds_does_not_hide_a_flag():
+    draft = example_draft()
+    draft.body[LAST].text = PROMISE  # "Your bookings will go up."
+    for written in ("Your bookings will go up!", "Your bookings will go up?"):
+        flag = FlaggedSentence(sentence=written, kind="promise", reason="It promises more bookings.")
+        client, _ = scripted(second_read=[SecondReadAnswer(flags=[flag])])
+        [check], _, ignored = second_read(client, draft, kit_knowledge())
+        assert (check.index, check.span, ignored) == (LAST, "Your bookings will go up", [])
+
+
 def test_fr33_the_second_read_can_only_add_checks():
     pp1 = example_draft().body[PP1_INDEX].text
     flags = [
