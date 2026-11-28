@@ -53,9 +53,12 @@ them; `00` and `06` are reported as not email assets; a folder without the brief
 **FR-02 · The claims register is verified against the brief.** The model extracts proof points, forbidden claim
 types, key messages, vocabulary and the audience segment. Each proof point carries its **limiting elements**: the
 parts of its approved wording and of its qualifier that limit the claim. Every extracted item appears verbatim in the
-brief; an item that does not is dropped and reported. Acceptance: three proof points; the 8% one with the limiting
+brief; an item that does not is dropped and reported. Every number in a proof point's qualifier must fall inside one
+of its limiting elements; when one does not, code adds the whole qualifier as a limiting element, so a missed
+element makes the check stricter, never looser. Acceptance: three proof points; the 8% one with the limiting
 elements "average", "in the first six months", "2025 customer study", "hotels with 40+ rooms" and "n=310" (kit); a
-fabricated item injected into the model's response is dropped.
+fabricated item injected into the model's response is dropped; a response that leaves "hotels with 40+ rooms" out
+of the limiting elements gets the whole qualifier added.
 
 **FR-03 · Format rules come from the rules document.** Length limits, greeting, sign-off, required parts, banned words
 and the pre-send checklist are read from the rules asset, not written in code. Checklist items and format rules the app

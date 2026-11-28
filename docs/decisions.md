@@ -221,3 +221,14 @@ limits, left to the second read (FR-33, D-19) and told in the memo: "a factor of
 nouns of the promise pattern, which are English hotel and business vocabulary. Why: the checker went through five
 review rounds, and each round found a concrete way to make an unapproved claim green; every one became a test. What
 is left either fails towards amber or needs language understanding that patterns cannot give.
+
+## Wave 2 plan (2026-11-28)
+
+**D-33 · A safety net for the limiting elements of a proof point, approved by the user.**
+FR-02 lets the model choose a proof point's limiting elements, and the checker trusts them (FR-16). The words of the
+approved wording are protected anyway, because green needs the wording verbatim; the risk is the qualifier. If the
+model left out an element such as "hotels with 40+ rooms", a draft could state the result without it, to an audience
+the study does not cover. Code now checks that every number in the qualifier falls inside one of the limiting
+elements; when one does not, it adds the whole qualifier as a limiting element. Why: a model mistake can then only make
+the check stricter, never looser. Known limit: a qualifier without numbers ("hotels in Europe only") is not covered by
+this net and is left to the second read (FR-33).
