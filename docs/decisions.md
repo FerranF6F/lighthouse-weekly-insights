@@ -199,3 +199,13 @@ FR-33 (forbidden claims code does not check). Out of scope: the same conversatio
 transcripts. Why: the most damaging failure is an unapproved claim reaching thousands of hotels as green (for example
 "8% drop in occupancy" passing because the number and the qualifier matched a proof point about RevPAR); an extra
 amber costs the owner one click.
+
+**D-31 · Four adjustments to D-30, approved by the user.**
+(1) FR-16: a number from a proof point's wording counts as a result only when it is followed by the same word as in
+the proof point ("12 more nights" against "twelve more nights"), not anywhere in the draft. (2) FR-16: the
+comparative may follow one word after the number ("two hours less"). (3) FR-19: banned words also match with an
+English ending ("-s", "-es", "-ed", "-ing"). (4) FR-26: the command that checks a draft given as a file runs the same
+checks as approval, the second read included when a model is available. Also worded in the spec: the capitals warning
+in FR-15 (a word of four or more capital letters in the subject) and owner names that contain a team's name in
+FR-29. Why: read literally, D-30's proof point rule turned every "four" or "six" in a draft into a result, the
+car-alarm problem of D-18; the other three close gaps the red team found while turning D-30 into cases.
