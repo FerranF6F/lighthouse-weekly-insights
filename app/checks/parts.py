@@ -18,11 +18,17 @@ from ..text import comparable, is_verbatim, normalise
 
 
 def visible(text: str) -> tuple[str, list[int]]:
-    """The text without the invisible characters `app.text` drops (zero-width spaces, soft hyphens), so that they
-    cannot hide a number or a phrase from a pattern; and, for each character kept, its position in the text, so that
-    what a pattern finds can be traced back to the text as written."""
-    kept = [i for i, char in enumerate(text) if char.isascii() or char.isspace() or normalise(char)]
-    return "".join(text[i] for i in kept), kept
+    """The text as `app.text` reads it, one character at a time: invisible characters dropped (zero-width spaces, soft
+    hyphens) and compatibility forms folded (a full-width percent sign reads "%"), so that neither can hide a number
+    or a phrase from a pattern. With it, for each character, its position in the text, so that what a pattern finds
+    can be traced back to the text as written. Spaces stay as they are."""
+    shown: list[str] = []
+    kept: list[int] = []
+    for position, char in enumerate(text):
+        piece = char if char.isascii() or char.isspace() else normalise(char)
+        shown.extend(piece)
+        kept.extend([position] * len(piece))
+    return "".join(shown), kept
 
 
 def traced(text: str, kept: list[int], start: int, end: int) -> tuple[str, int, int]:

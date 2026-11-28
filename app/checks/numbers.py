@@ -1,13 +1,15 @@
 """Step 6 · Check the draft: numbers (FR-16, D-18).
 
 Code finds every number in a part, in digits or in English words, and tells the two kinds apart by how English writes
-them. A number states a result when it is a percentage ("7%", "seven percent", "7-percent", or a share such as "nine
-out of ten", "1/3" or "two-thirds of"), a multiple ("3x", "x3", "three times", "twice", "in half", "double your"), a
-money amount ("$40", "40 $", "40 euros") or a comparison: a comparative right after it or after one word ("five more
-nights", "two hours less a week"). Any other number is a count, a duration or a date. Number words start at "two":
-"one" is too common as a pronoun to count. A number written in a form code does not read ("7,5", "27/11/2026") is
-treated like a result: it is never green without a proof point. And whatever its form, a number of a proof point's
-wording followed by the same word as there is checked as a result ("4 weeks" against "four weeks"; not "4 tips").
+them. A number states a result when it is a percentage ("7%", "seven percent", "7-percent", "7 pct", or a share such
+as "nine out of ten", "1/3" or "two-thirds of"), a multiple ("3x", "x3", "three times", "twice", "in half", "double
+your"), a money amount (any currency sign or three capital letters before or after it: "$40", "40 $", "CHF 40",
+"40SEK", "40 euros") or a comparison: a comparative right after it or after one word ("five more nights", "two hours
+less a week"). Any other number is a count, a duration or a date. Number words start at "two": "one" is too common as
+a pronoun to count. A number written in a form code does not read ("7,5", "27/11/2026") is treated like a result: it
+is never green without a proof point. And whatever its form, a number of a proof point's wording followed by the same
+word as there is checked as a result ("4 weeks" against "four weeks"; not "4 tips"). Numbers are read on the text as
+app.text reads it: invisible characters dropped and full-width signs folded.
 
 Two numbers are the same when their kind and value are equal: "two weeks" matches "2 weeks", "3x" matches "three
 times", and "7%" never matches "17%". A number with a unit code does not read ("24h", "10k") only matches the same
@@ -29,6 +31,7 @@ A section's text includes its heading, and a proof point's source text holds its
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -71,12 +74,15 @@ def _either(words: Iterable[str]) -> str:
 _UNIT = _either(word for word, value in SMALL.items() if value < 10)
 _SCALE = _either(SCALES)
 _WORDS = rf"(?:(?:{_either(TENS)})(?:[\s-](?:{_UNIT}))?|{_either(SMALL)})(?:\s(?:{_SCALE})s?)?|(?:{_SCALE})s?"
-_SIGNS = re.escape("$" + EURO + POUND)
+# Every currency sign Unicode knows (category Sc: the dollar, the euro, the yen, the rupee...), all of them in its first
+# two planes. Built once, when the module loads.
+_SIGNS = re.escape("".join(chr(code) for code in range(0x20000) if unicodedata.category(chr(code)) == "Sc"))
+_CODE = r"(?-i:[A-Z]{3})"  # a currency code is any three capital letters: "CHF", "SEK"; a false "ABC 120" is safe
 _NUMBER = re.compile(
     rf"""
-    (?P<currency>[{_SIGNS}]\s?(?=\d)|\b(?:EUR|USD|GBP)\s(?=\d))?
+    (?P<currency>[{_SIGNS}]\s?(?=\d)|\b(?:{_CODE}|eur|usd|gbp)\s?(?=\d))?
     (?:
-        (?<![\w.,/])(?P<digits>\d+(?:,\d{{3}})*(?:\.\d+)?)
+        (?(currency)|(?<![\w.,/]))(?P<digits>\d+(?:,\d{{3}})*(?:\.\d+)?)   # "EUR500" too
         (?P<odd>(?:/\d+)+|,\d{{1,2}}(?!\d))?            # "1/3", "27/11/2026" or a decimal comma, "7,5"
         (?P<scale>\s(?:{_SCALE}))?(?P<unit>[^\W\d_]+)?
       | \b(?P<words>{_WORDS})(?:\b|(?=fold\b))            # "threefold" too
@@ -84,12 +90,13 @@ _NUMBER = re.compile(
     (?P<plus>\+)?
     (?P<after>
         \s?%
-      | [\s-](?:percent|per\scent|percentage\spoints?)\b
+      | [\s-](?:percent|per\scent|percentage\spoints?|pct)\b
       | \s?[{_SIGNS}]
+      | \s{_CODE}\b
       | \s(?:x|{TIMES_SIGN})(?!\w) | {TIMES_SIGN}
       | \stimes\b
       | [\s-]?fold\b
-      | \s(?:euros?|dollars?|pounds?|EUR|USD|GBP)\b
+      | \s(?:euros?|dollars?|pounds?|eur|usd|gbp)\b
     )?
     """,
     re.IGNORECASE | re.VERBOSE,
@@ -155,7 +162,7 @@ def find_numbers(text: str) -> list[Number]:
     wide += [Number(m.group(0), "multiple", m["digits"], "", m.start(), m.end()) for m in _X_FIRST.finditer(blanked)]
     found = [n for n in found if not any(w.start <= n.start < w.end for w in wide)]
     found = sorted([*found, *wide], key=lambda number: number.start)
-    if len(shown) == len(text):
+    if shown == text:
         return found
     written = []
     for number in found:
@@ -166,18 +173,20 @@ def find_numbers(text: str) -> list[Number]:
 
 def _read_number(match: re.Match[str], text: str) -> Number | None:
     digits, odd, words = match["digits"], match["odd"] or "", match["words"]
-    unit, after = (match["unit"] or "").lower(), (match["after"] or "").strip().lower()
+    unit, after = match["unit"] or "", (match["after"] or "").strip()
     if words and words.lower() == "one" and not after:
         return None
     if digits:
         value = (digits + odd).lower() if odd else _plain(Decimal(digits.replace(",", "")) * _scale(match["scale"]))
     else:
         value = _word_value(words)
-    kind, currency = "other", ""
-    sign = (match["currency"] or "").strip().lower()
-    if sign or after in CURRENCIES:
-        kind, currency = "money", CURRENCIES[sign or after]
-    elif after.startswith("%") or "per" in after:  # "%", "percent", "per cent", "-percent", "percentage points"
+    unit_currency = _currency(unit)  # "5SEK"
+    currency = _currency(match["currency"] or "") or _currency(after) or unit_currency  # "$5", "5 SEK", "5SEK"
+    unit, after = ("" if unit_currency else unit.lower()), after.lower()
+    kind = "other"
+    if currency:
+        kind = "money"
+    elif after.startswith("%") or "per" in after or after.endswith("pct"):  # "-percent", "percentage points", "pct"
         kind = "percent"
     elif unit == "x" or after in ("x", TIMES_SIGN) or after.endswith("fold"):
         kind = "multiple"
@@ -191,6 +200,17 @@ def _read_number(match: re.Match[str], text: str) -> Number | None:
     if unit and unit != "x" and unit not in ORDINAL_SUFFIXES:
         value = (digits + odd + unit).lower()  # a unit code does not read: compared as written
     return Number(match.group(0).strip(), kind, value, currency, match.start(), match.end())
+
+
+def _currency(token: str) -> str:
+    """The currency a sign, a code or a word names: the euro sign and "euros" are "EUR"; any other sign or code, such
+    as the yen sign or "CHF", stays as written; "" when the token names none."""
+    token = token.strip()
+    if token.lower() in CURRENCIES:
+        return CURRENCIES[token.lower()]
+    if (len(token) == 1 and unicodedata.category(token) == "Sc") or re.fullmatch("[A-Z]{3}", token):
+        return token
+    return ""
 
 
 def _read_multiple(match: re.Match[str], text: str) -> Number | None:

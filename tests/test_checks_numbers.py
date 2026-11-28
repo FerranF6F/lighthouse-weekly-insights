@@ -34,7 +34,7 @@ from .checks_kit import (
 )
 
 GREEN, WARNING, AMBER, RED = CheckStatus.GREEN, CheckStatus.WARNING, CheckStatus.AMBER, CheckStatus.RED
-EURO, ZERO_WIDTH_SPACE = chr(0x20AC), chr(0x200B)
+EURO, YEN, ZERO_WIDTH_SPACE, FULL_WIDTH_PERCENT = chr(0x20AC), chr(0x00A5), chr(0x200B), chr(0xFF05)
 LIMITING_ELEMENTS = ["average", "in the first six months", "2025 customer study", "hotels with 40+ rooms", "n=310"]
 
 
@@ -211,7 +211,9 @@ SECTION = (
 )
 
 
-def brief_checks(text: str, *cited: str, proof_point: ProofPoint = FAST_REPLIES, with_text: bool = True) -> list:
+def brief_checks(
+    text: str, *cited: str, proof_point: ProofPoint = FAST_REPLIES, with_text: bool = True, section: str = SECTION
+) -> list:
     """The FR-16 checks of one body sentence, against an invented brief with one proof point and one blog section.
     `with_text=False` leaves the proof point out of the source texts, as if it had not been built."""
     knowledge = Knowledge(
@@ -219,7 +221,7 @@ def brief_checks(text: str, *cited: str, proof_point: ProofPoint = FAST_REPLIES,
         rules=FormatRules(),
         sources=[SourceInfo(role=AssetRole.BRIEF, file_name="brief.docx", owner="Brand team")],
     )
-    sources = [SourceText(id="S1", kind="section", role=AssetRole.BLOG_POST, text=SECTION)]
+    sources = [SourceText(id="S1", kind="section", role=AssetRole.BLOG_POST, text=section)]
     if with_text:
         sources.append(SourceText(id="PP1", kind="proof_point", text=f"{proof_point.wording} {proof_point.qualifier}"))
     sentence = DraftPart(text=text, source_ids=list(cited))
@@ -438,6 +440,33 @@ def test_fr16_an_invisible_character_cannot_hide_a_number():
 
     assert percent.status is RED and percent.span == f"8{ZERO_WIDTH_SPACE}%"  # a percentage, not the count 8
     assert months.status is RED and "PP1" in months.reason  # still "six months" of the proof point
+
+
+def test_fr16_any_currency_sign_or_three_capital_code_makes_a_money_amount():
+    # each sentence cites a section with the same words: a money amount is sourced, not approved, so amber; read as
+    # a count it would be green
+    for sentence, span in (
+        ("Hotels save CHF 500 a month.", "CHF 500"),
+        (f"Hotels save {YEN}500 a month.", f"{YEN}500"),
+        ("Hotels save 500 SEK a month.", "500 SEK"),
+        ("Hotels save EUR500 a month.", "EUR500"),
+    ):
+        [check] = brief_checks(sentence, "S1", section=sentence)
+        assert check.status is AMBER and check.span == span and "result" in check.reason, sentence
+    [plain] = brief_checks("Hotels save CHF 500 a month.", "S1")  # the section holds "500 guests", a count
+    assert plain.status is RED
+
+
+def test_fr16_pct_is_a_percentage():
+    [check] = brief_checks("Revenue rose 8 pct.", "S1")  # the section holds "8 rooms", a count
+
+    assert check.status is RED and check.span == "8 pct" and "result" in check.reason
+
+
+def test_fr16_a_full_width_percent_sign_counts_like_the_plain_one():
+    [check] = brief_checks(f"Revenue rose 8{FULL_WIDTH_PERCENT}.", "S1")
+
+    assert check.status is RED and check.span == f"8{FULL_WIDTH_PERCENT}" and "result" in check.reason
 
 
 def test_fr16_a_currency_sign_after_the_number_is_the_same_amount():
