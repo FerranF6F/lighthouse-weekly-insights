@@ -1,8 +1,10 @@
 """Step 4 · Voice of customer: what code does with the model's answer (FR-08 to FR-11, FR-32).
 
 The model proposes; code verifies (constitution, principle 9). Every quote, name and flagged line must be found word
-for word in the words of a line (not its speaker label) of the call or section it cites, and every id it cites must be
-one that code sent; whatever fails is dropped and reported (principle 4). The checks run in an order that keeps the
+for word in the words of a line of the call or section it cites, and every id it cites must be one that code sent;
+whatever fails is dropped and reported (principle 4). Where the prompt asks for a line "quoted exactly" (flagged lines,
+rep issues, contradictions), the model may keep that line's own speaker label in front; a customer quote and a
+competitor name are looked for in the words alone, so a label is never one. The checks run in an order that keeps the
 evidence clean:
 1. instruction lines: every line that holds a text the model flags is flagged, and nothing is taken from it later;
 2. rep issues: a rep's line is never a customer quote, and each line gives one issue, code's dating first;
@@ -42,9 +44,9 @@ class _Sources:
     def __init__(self, calls: list[Call], sections: list[Section]) -> None:
         self.calls = {call.id: call for call in calls}
         self.sections = {section.id for section in sections}
-        # The words of every line as written, without the speaker label: a label is never a quote or a name.
-        self.lines = {call.id: [line.text for line in call.lines] for call in calls}
-        self.lines |= {section.id: [line for line in [section.heading, *section.lines] if line] for section in sections}
+        # Every line as (speaker label, words as written); a section line has no label.
+        self.lines = {call.id: [(line.speaker, line.text) for line in call.lines] for call in calls}
+        self.lines |= {s.id: [("", line) for line in [s.heading, *s.lines] if line] for s in sections}
         self.scopes = {_CALLS: set(self.calls), _SECTIONS: self.sections, _ANY: set(self.lines)}
         self.flagged: set[tuple[str, str]] = set()  # (ref, line) flagged as an instruction: no evidence comes from it
         self.rep_lines: set[tuple[str, str]] = set()  # (ref, line) of a rep issue: never a customer quote
@@ -59,15 +61,17 @@ class _Sources:
         *,
         kind: IgnoredKind = IgnoredKind.UNVERIFIED_EXTRACTION,
         held_out: set[tuple[str, str]] | None = None,
+        label_allowed: bool = False,
     ) -> list[str]:
-        """Every line of `ref` that holds `text` word for word, or an empty list after reporting why `what` was
-        dropped. `where` says which refs count: the calls, the previous email's sections, or both. The lines in
-        `held_out` hold nothing usable; by default those are the lines flagged as instructions."""
+        """The words of every line of `ref` that holds `text` word for word, or an empty list after reporting why
+        `what` was dropped. `where` says which refs count: the calls, the previous email's sections, or both. The
+        lines in `held_out` hold nothing usable; by default those are the lines flagged as instructions. With
+        `label_allowed`, the text may start with the line's own speaker label."""
         held_out = self.flagged if held_out is None else held_out
         if ref not in self.scopes[where]:
             self.drop(ref, f"{what} was dropped: it cites {ref!r}, which is not {where}.", text, kind)
             return []
-        found = [line for line in self.lines[ref] if is_verbatim(text, line)]
+        found = [words for speaker, words in self.lines[ref] if _holds(words, speaker, text, label_allowed)]
         usable = [line for line in found if (ref, line) not in held_out]
         if usable:
             return usable
@@ -82,6 +86,15 @@ class _Sources:
 
     def drop(self, ref: str, reason: str, detail: str, kind: IgnoredKind = IgnoredKind.UNVERIFIED_EXTRACTION) -> None:
         self.ignored.append(IgnoredItem(kind=kind, ref=ref, reason=reason, detail=detail))
+
+
+def _holds(words: str, speaker: str, text: str, label_allowed: bool) -> bool:
+    """Whether a line's words hold the text word for word. With `label_allowed`, a text that starts with this line's
+    own label ("Rep: ...") is matched without it, as the model saw the line; a label alone holds nothing."""
+    label = comparable(f"{speaker}:")
+    if label_allowed and speaker and comparable(text).startswith(label):
+        text = comparable(text).removeprefix(label)
+    return is_verbatim(text, words)
 
 
 def verify(answer: VoiceAnswer, calls: list[Call], sections: list[Section], knowledge: Knowledge) -> VoiceOfCustomer:
@@ -108,7 +121,13 @@ def _instruction_flags(answer: VoiceAnswer, sources: _Sources) -> list[Instructi
     flags = []
     for item in answer.instruction_lines:
         found = sources.lines_of(
-            item.ref, item.line, "A flagged line", _ANY, kind=IgnoredKind.UNVERIFIED_FLAG, held_out=set()
+            item.ref,
+            item.line,
+            "A flagged line",
+            _ANY,
+            kind=IgnoredKind.UNVERIFIED_FLAG,
+            held_out=set(),
+            label_allowed=True,
         )
         for line in found:
             if (item.ref, line) not in sources.flagged:  # a line flagged twice is one flag
@@ -127,7 +146,7 @@ def _rep_issues(answer: VoiceAnswer, sources: _Sources, knowledge: Knowledge) ->
     issues: dict[tuple[str, str], RepIssue] = {}  # (call id, line) -> the first issue found on that line
 
     for item in answer.not_available_answers:
-        found = sources.lines_of(item.call_id, item.quote, 'A "not available" answer', _CALLS)
+        found = sources.lines_of(item.call_id, item.quote, 'A "not available" answer', _CALLS, label_allowed=True)
         if not found:
             continue
         sources.rep_lines.update((item.call_id, line) for line in found)
@@ -158,7 +177,7 @@ def _rep_issues(answer: VoiceAnswer, sources: _Sources, knowledge: Knowledge) ->
         issues.setdefault((call.id, found[0]), issue)
 
     for item in answer.rep_statements:
-        found = sources.lines_of(item.call_id, item.quote, "A rep statement", _CALLS)
+        found = sources.lines_of(item.call_id, item.quote, "A rep statement", _CALLS, label_allowed=True)
         if not found:
             continue
         sources.rep_lines.update((item.call_id, line) for line in found)
@@ -245,7 +264,7 @@ def _contradictions(answer: VoiceAnswer, sources: _Sources, knowledge: Knowledge
     contradictions: dict[tuple[str, str, str], Contradiction] = {}  # (claim id, ref, line) -> the first one
     for check in answer.claim_checks:
         for item in check.contradicted_by:
-            found = sources.lines_of(item.ref, item.quote, "A contradiction of the brief", _ANY)
+            found = sources.lines_of(item.ref, item.quote, "A contradiction of the brief", _ANY, label_allowed=True)
             if not found:
                 continue
             if check.target_id not in targets:

@@ -193,7 +193,8 @@ def test_fr32_the_pms_proof_point_and_the_only_local_events_message_are_contradi
     pms = contradiction_signal(voc, "PP2")
     assert transcript(3) in {item.ref for item in pms.evidence}
     assert (pms.source_file, pms.source_owner, pms.owner_team) == (BRIEF, "PMM Independents", "")
-    assert [item.ref for item in contradiction_signal(voc, "KM3").evidence] == [transcript(2)]
+    assert [item.ref for item in contradiction_signal(voc, "KM3").evidence] == ["KM3", transcript(2)]
+    assert len({signal.key for signal in voc.signals}) == len(voc.signals)  # every signal has its own key
 
 
 def test_fr32_the_removal_request_in_the_previous_email_replies_is_found():

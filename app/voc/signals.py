@@ -57,7 +57,9 @@ def build_signals(
     texts |= {item.id: item.text for item in knowledge.claims.key_messages}
     for target_id in dict.fromkeys(item.target_id for item in voc.contradictions):
         items = [item for item in voc.contradictions if item.target_id == target_id]
-        evidence = [Evidence(ref=item.ref, quote=item.quote) for item in items]
+        # The claim comes first, so that the same quote against two claims gives two signals with their own keys.
+        evidence = [Evidence(ref=target_id, quote=texts[target_id])]
+        evidence += [Evidence(ref=item.ref, quote=item.quote) for item in items]
         title = f'Customers contradict {target_id} of the brief: "{texts[target_id]}"'
         signals.append(Signal.create(SignalKind.FIELD_CONTRADICTION, title, "high", evidence, **about(brief_file)))
 
