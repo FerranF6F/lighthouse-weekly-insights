@@ -64,8 +64,9 @@ def _new_asset(file_name: str, data: bytes) -> Asset:
 
 
 def _not_read(asset: Asset, why: str) -> Asset:
-    """The asset of a file that cannot be read: not an email asset, for sure, and why."""
-    asset.role, asset.role_confident, asset.role_reason = AssetRole.NOT_EMAIL_ASSET, True, f"Not read: {why}."
+    """The asset of a file that cannot be read: not an email asset, for sure, why, and what to do."""
+    reason = f"Not read: {why}. If it holds one of the week's assets, save it as .docx or .xlsx and add it again."
+    asset.role, asset.role_confident, asset.role_reason = AssetRole.NOT_EMAIL_ASSET, True, reason
     return asset
 
 
