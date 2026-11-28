@@ -20,6 +20,13 @@ _NUMBER_WORDS = [
     "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
 ]  # fmt: skip
 _NONE_WORDS = {"no", "none", "never", "zero", "without"}  # how English writes a limit of 0 ("No emoji")
+_STRICTER = {  # a limit stated twice keeps the stricter value; an exact count (proof points) keeps the first
+    "subject_max_chars": min,
+    "subject_max_emoji": min,
+    "preview_max_chars": min,
+    "body_max_words": min,
+    "body_min_words": max,
+}
 _RULES = {  # a rule the model may find -> the FormatRules field it sets, and the value it sets
     "subject_no_all_caps": ("subject_allows_all_caps", False),
     "preview_must_not_repeat_subject": ("preview_may_repeat_subject", False),
@@ -41,7 +48,9 @@ def compile_rules(answer: RulesAnswer, rules: Document, check: Verifier) -> Form
         elif limit.name not in values:
             values[limit.name] = limit.value
         elif values[limit.name] != limit.value:
-            reason = f'The rules give two values for "{label}"; the first, {values[limit.name]}, is kept.'
+            if limit.name in _STRICTER:
+                values[limit.name] = _STRICTER[limit.name](values[limit.name], limit.value)
+            reason = f'The rules give two values for "{label}"; {values[limit.name]} is kept.'
             check.report(rules.asset.file_name, reason, phrase)
     for rule in answer.rules:
         if check.one(rule.phrase, rules, f'The phrase for the rule "{rule.name.replace("_", " ")}"'):
@@ -66,10 +75,14 @@ def compile_rules(answer: RulesAnswer, rules: Document, check: Verifier) -> Form
 
 def states(value: int, phrase: str) -> bool:
     """Whether the phrase writes the number: in digits ("45 characters"), in words ("one emoji"), or as a limit of
-    0 in words ("No emoji")."""
+    0 with a word such as "no" ("No emoji"), but only when the phrase writes no other number: "No more than 2 emoji"
+    and "Never exceed 45 characters" do not state 0."""
     words = re.findall(r"\w+", re.sub(r"(?<=\d),(?=\d{3})", "", comparable(phrase)))
     in_words = _NUMBER_WORDS[value] if 0 <= value < len(_NUMBER_WORDS) else ""
-    return str(value) in words or in_words in words or (value == 0 and not _NONE_WORDS.isdisjoint(words))
+    if str(value) in words or in_words in words:
+        return True
+    other_numbers = [word for word in words if word.isdigit() or word in _NUMBER_WORDS]
+    return value == 0 and not _NONE_WORDS.isdisjoint(words) and not other_numbers
 
 
 def _once(items: list[ChecklistItem]) -> list[ChecklistItem]:

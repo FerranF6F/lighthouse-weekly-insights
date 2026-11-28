@@ -10,12 +10,20 @@ import datetime as dt
 
 import pytest
 
-from app.contracts import AssetRole, Freshness, SignalKind
+from app.contracts import AssetRole, Freshness, IgnoredKind, SignalKind
 from app.knowledge.answer import KnowledgeAnswer
 from app.knowledge.dates import next_review, read_date, read_rhythm
 from app.knowledge.sources import freshness
 
-from .test_knowledge import compile_answer, compile_kit, edited, ignored_details, recorded_answer
+from .test_knowledge import (
+    compile_answer,
+    compile_kit,
+    edited,
+    ignored_details,
+    kit_assets,
+    recorded_answer,
+    with_line,
+)
 from .test_knowledge_rules import variant_answer, variant_assets
 
 BRIEF_FILE = "01 Positioning brief, Independents.docx"
@@ -38,7 +46,8 @@ def test_fr04_kit_brief_is_overdue_and_its_owner_gets_a_signal(tmp_path):
     assert (brief.owner, brief.owner_from) == ("PMM Independents", "asset")
     [signal] = overdue_signals(knowledge)
     assert (signal.source_file, signal.source_owner, signal.owner_team) == (BRIEF_FILE, "PMM Independents", "")
-    assert "14 November 2026" in signal.title and signal.evidence[0].quote == "14 August 2026"
+    assert "14 November 2026" in signal.title
+    assert (signal.evidence[0].ref, signal.evidence[0].quote) == ("brief", "14 August 2026")
 
 
 def test_fr04_kit_rules_have_no_owner_and_no_rhythm(tmp_path):
@@ -109,11 +118,60 @@ def test_fr04_an_owner_not_in_the_document_is_dropped_and_never_guessed(tmp_path
     assert "Email team" in ignored_details(knowledge)
 
 
+def test_fr04_an_owner_without_an_owner_label_is_not_the_owner(tmp_path):
+    def unlabelled(answer: KnowledgeAnswer) -> None:
+        answer.blog_post.about.owner = "Lighthouse Content team"  # a byline
+        answer.rules.about.owner = "Demand Generation"  # named in a roles table, for another task
+
+    knowledge = compile_answer(tmp_path, edited(recorded_answer(), unlabelled))
+
+    for source in knowledge.sources[1:]:
+        assert (source.owner, source.owner_from) == ("", "none")
+    undecided = ignored_details(knowledge, IgnoredKind.UNDECIDED)
+    assert "Lighthouse Content team" in undecided and "Demand Generation" in undecided
+
+
+def test_fr04_a_rhythm_code_cannot_map_exactly_is_reported_and_the_config_applies(tmp_path):
+    brief, rules, blog = kit_assets()
+    assets = (with_line(brief, "Review rhythm: quarterly", "Review rhythm: twice a year"), rules, blog)
+
+    def six_monthly(answer: KnowledgeAnswer) -> None:
+        answer.brief.about.review_rhythm = "twice a year"
+
+    config = tmp_path / "sources.toml"
+    config.write_text('[brief]\nreview = "monthly"\n', encoding="utf-8")
+    unknown = compile_answer(tmp_path / "a", edited(recorded_answer(), six_monthly), assets)
+    configured = compile_answer(tmp_path / "b", edited(recorded_answer(), six_monthly), assets, sources_config=config)
+
+    assert (unknown.sources[0].review_rhythm, unknown.sources[0].status) == ("", Freshness.UNKNOWN)
+    assert ignored_details(unknown, IgnoredKind.UNDECIDED) == ["twice a year"]
+    assert (configured.sources[0].review_rhythm, configured.sources[0].status) == ("monthly", Freshness.OVERDUE)
+
+
+def test_fr04_a_last_update_after_the_as_of_date_leaves_freshness_unknown(tmp_path):
+    knowledge = compile_kit(tmp_path, as_of=dt.date(2026, 8, 1))
+
+    assert knowledge.sources[0].status is Freshness.UNKNOWN
+    assert "14 August 2026" in ignored_details(knowledge, IgnoredKind.UNDECIDED)
+
+
 def test_fr04_the_overdue_signal_is_the_same_signal_a_week_later(tmp_path):
     first = overdue_signals(compile_kit(tmp_path))
     later = overdue_signals(compile_kit(tmp_path, as_of=dt.date(2026, 12, 4)))
 
     assert [signal.key for signal in first] == [signal.key for signal in later]
+
+
+def test_fr04_the_overdue_signal_is_the_same_when_the_brief_is_saved_again(tmp_path):
+    brief, rules, blog = kit_assets()
+    saved_again = brief.model_copy(deep=True, update={"file_name": "brief-copy.docx", "key": "0badc0de"})
+    for section in saved_again.sections:
+        section.id = section.id.replace(brief.key, "0badc0de")
+
+    first = overdue_signals(compile_kit(tmp_path))
+    again = overdue_signals(compile_answer(tmp_path / "again", recorded_answer(), (saved_again, rules, blog)))
+
+    assert [signal.key for signal in first] == [signal.key for signal in again]
 
 
 @pytest.mark.parametrize(
@@ -169,9 +227,15 @@ def test_fr04_dates_are_read_as_english_writes_them(text, expected):
         ("quarterly", "quarterly"),
         ("Reviewed every quarter", "quarterly"),
         ("Monthly", "monthly"),
-        ("every two weeks", "weekly"),
+        ("Review rhythm: quarterly", "quarterly"),
         ("Annual review", "yearly"),
         ("when needed", ""),
+        # Nothing code cannot map exactly: never a guess, so a six-monthly review never reads as yearly.
+        ("twice a year", ""),
+        ("half-yearly", ""),
+        ("semi-annually", ""),
+        ("biannual", ""),
+        ("every two weeks", ""),
     ],
 )
 def test_fr04_rhythms_are_read_from_the_documents_words(text, expected):

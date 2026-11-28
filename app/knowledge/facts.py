@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from ..contracts import Evidence, ProductFact, Signal, SignalKind, SourceInfo
+from ..contracts import Evidence, IgnoredKind, ProductFact, Signal, SignalKind, SourceInfo
 from ..text import comparable, is_verbatim
 from .answer import BlogAnswer
 from .dates import start_date
@@ -20,29 +20,40 @@ def compile_facts(
     answer: BlogAnswer, blog: Document, brief: Document, published: date | None, check: Verifier
 ) -> list[ProductFact]:
     """Facts whose quote is in a section of the post and whose feature name is in that section, in the post's order,
-    numbered PF1, PF2... A description or a date that is not word for word in the post is cleared and reported, and
-    the fact stays: dropping it would also drop the amber check on sentences that mention it (FR-18).
+    numbered PF1, PF2... A description or a date that is not word for word in that section is cleared and reported,
+    and the fact stays: dropping it would also drop the amber check on sentences that mention it (FR-18). A second
+    fact about the same feature is reported and the first kept.
     `published` is the post's own date, copied from the post and read by code (None when it states none): a month
-    without a year infers its year from it, and a start after it stays empty (dates.start_date)."""
+    without a year infers its year from it, and a start after it stays empty (dates.start_date). A date code cannot
+    resolve is reported."""
     facts: list[ProductFact] = []
     for item in answer.product_facts:
         feature, quote = unquote(item.feature), unquote(item.quote)
-        section = blog.section_holding(quote) if quote else None
-        if not feature or comparable(feature) in {comparable(fact.feature) for fact in facts}:
+        if not feature:
             continue
+        section = blog.section_holding(quote) if quote else None
         if section is None or not is_verbatim(feature, section_text(section)):
             reason = "A product fact is not word for word in the blog post, so it was left out."
             check.report(blog.asset.file_name, reason, f"{feature}: {quote}")
             continue
-        description = check.one(item.description, blog, f'What "{feature}" does')
-        introduced = check.one(item.introduced, blog, f'When "{feature}" was introduced')
+        if comparable(feature) in {comparable(fact.feature) for fact in facts}:
+            reason = f'The model gave a second fact about "{feature}"; the first one is kept.'
+            check.report(blog.asset.file_name, reason, quote, IgnoredKind.DUPLICATE)
+            continue
+        own_section = blog.only(section)
+        description = check.one(item.description, own_section, f'What "{feature}" does')
+        introduced = check.one(item.introduced, own_section, f'When "{feature}" was introduced')
+        introduced_on = start_date(introduced, published) if introduced else None
+        if introduced and introduced_on is None:
+            reason = f'Code could not resolve when "{feature}" was introduced from the post and its date: left empty.'
+            check.report(blog.asset.file_name, reason, introduced, IgnoredKind.UNDECIDED)
         facts.append(
             ProductFact(
                 id="",
                 feature=feature,
                 description=description,
                 introduced=introduced,
-                introduced_on=start_date(introduced, published) if introduced else None,
+                introduced_on=introduced_on,
                 source_id=section.id,
                 quote=quote,
                 in_brief=brief.holds(feature),
@@ -66,7 +77,8 @@ def fact_signals(facts: list[ProductFact], brief: SourceInfo) -> list[Signal]:
             SignalKind.PRODUCT_FACT_NOT_IN_BRIEF,
             f'"{fact.feature}" is a product fact that is not in {brief_label(brief.version)}.',
             "high",
-            [Evidence(ref=fact.source_id, quote=fact.quote)],
+            # The feature is evidence too: two facts quoted from one sentence are two signals, not one.
+            [Evidence(ref=fact.source_id, quote=fact.quote), Evidence(ref=fact.source_id, quote=fact.feature)],
             source_file=brief.file_name,
             source_owner=brief.owner,
         )

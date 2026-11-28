@@ -13,16 +13,26 @@ MONTHS = [
     "january", "february", "march", "april", "may", "june",
     "july", "august", "september", "october", "november", "december",
 ]  # fmt: skip
-_MONTH = rf"({'|'.join(MONTHS)}|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\.?"  # a name or its short form
+_SHORT = "jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec"  # short forms
+_MONTH = rf"({'|'.join(MONTHS)}|{_SHORT})\.?"
 _DAY_MONTH_YEAR = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)? {_MONTH},? (\d{{4}})\b")
 _MONTH_DAY_YEAR = re.compile(rf"\b{_MONTH} (\d{{1,2}})(?:st|nd|rd|th)?,? (\d{{4}})\b")
 _ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
 _MONTH_YEAR = re.compile(rf"\b{_MONTH},? (\d{{4}})\b")
-_MONTH_ALONE = re.compile(rf"\b{_MONTH}(?!\w)")
+# A month named alone. "may" alone could be the verb or the month, so it is no month, and a text that holds it
+# cannot say which month it means; next to a day or a year it counts.
+_MONTH_ALONE = re.compile(rf"\b({'|'.join(month for month in MONTHS if month != 'may')}|{_SHORT})\.?(?!\w)")
+_MAY = re.compile(r"\bmay\b")
 _YEAR = re.compile(r"\b\d{4}\b")
 
 RHYTHM_MONTHS = {"weekly": 0, "monthly": 1, "quarterly": 3, "yearly": 12}  # "weekly" adds seven days instead
-_RHYTHM_WORDS = (("weekly", "week"), ("monthly", "month"), ("quarterly", "quarter"), ("yearly", "year"))
+_RHYTHMS = {  # the one word of a rhythm text that names its period, and the rhythm it means
+    "weekly": "weekly", "week": "weekly",
+    "monthly": "monthly", "month": "monthly",
+    "quarterly": "quarterly", "quarter": "quarterly",
+    "yearly": "yearly", "year": "yearly", "annual": "yearly", "annually": "yearly",
+}  # fmt: skip
+_RHYTHM_FILLERS = {"review", "reviewed", "reviews", "rhythm", "every", "each", "once", "a", "per", "on", "basis", "is"}
 DUE_DAYS = 14  # a source is due in the 14 days before its next review (FR-04)
 
 
@@ -64,19 +74,18 @@ def start_date(text: str, reference: date | None) -> date | None:
     if start is not None:
         return start if reference is None or start <= reference else None
     months = _MONTH_ALONE.findall(text)
-    if len(months) != 1 or _YEAR.search(text) or reference is None:
+    if len(months) != 1 or _YEAR.search(text) or _MAY.search(text) or reference is None:
         return None
     start = date(reference.year, _month(months[0]), 1)
     return start if start <= reference else date(reference.year - 1, start.month, 1)
 
 
 def read_rhythm(text: str) -> str:
-    """weekly, monthly, quarterly or yearly, from how a document says it ("reviewed every quarter", "Monthly");
-    "" when the text names none. The most frequent rhythm the text names wins, so a doubt makes the review earlier."""
-    words = comparable(text)
-    if "annual" in words:
-        words += " year"
-    return next((rhythm for rhythm, word in _RHYTHM_WORDS if word in words), "")
+    """weekly, monthly, quarterly or yearly, when the text names exactly one period and nothing else: "Monthly",
+    "Reviewed every quarter", "Annual review". Anything else is "": "twice a year", "half-yearly", "biannual" or
+    "every two weeks" name no rhythm code can map exactly, and code never guesses one."""
+    words = [word for word in re.findall(r"[a-z]+", comparable(text)) if word not in _RHYTHM_FILLERS]
+    return _RHYTHMS.get(words[0], "") if len(words) == 1 else ""
 
 
 def next_review(last_updated: date, rhythm: str) -> date:

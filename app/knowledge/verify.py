@@ -32,11 +32,21 @@ class Document:
         return "\n\n".join(section_text(section) for section in self.asset.sections)
 
     def holds(self, text: str) -> bool:
-        return is_verbatim(text, self.text)
+        """Whether one section holds the text word for word: a text stitched across two sections is not copied."""
+        return self.section_holding(text) is not None
 
     def section_holding(self, text: str) -> Section | None:
         """The first section that holds the text word for word."""
         return next((s for s in self.asset.sections if is_verbatim(text, section_text(s))), None)
+
+    def only(self, section: Section) -> Document:
+        """The same document reduced to one of its sections, to check a text against that section alone."""
+        return Document(f"{self.name} section", self.asset.model_copy(update={"sections": [section]}))
+
+    @cached_property
+    def lines(self) -> list[str]:
+        """Every heading and line, one by one."""
+        return [line for section in self.asset.sections for line in [section.heading, *section.lines] if line]
 
     def position(self, text: str) -> int:
         """Where the text first appears, to put items in the document's order."""
@@ -70,8 +80,10 @@ class Verifier:
 
     ignored: list[IgnoredItem] = field(default_factory=list)
 
-    def report(self, ref: str, reason: str, detail: str) -> None:
-        self.ignored.append(IgnoredItem(kind=IgnoredKind.UNVERIFIED_EXTRACTION, ref=ref, reason=reason, detail=detail))
+    def report(self, ref: str, reason: str, detail: str, kind: IgnoredKind = IgnoredKind.UNVERIFIED_EXTRACTION) -> None:
+        """Unverified by default; a duplicate, or a verified text code cannot decide (a date it cannot read), says
+        so with its own kind."""
+        self.ignored.append(IgnoredItem(kind=kind, ref=ref, reason=reason, detail=detail))
 
     def one(self, text: str, document: Document, what: str) -> str:
         """The text, unquoted, when the document holds it word for word; otherwise "" and the drop is reported. An

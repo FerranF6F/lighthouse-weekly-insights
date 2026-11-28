@@ -7,9 +7,19 @@ and applies the safety net on limiting elements (D-33).
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 
-from ..contracts import AssetRole, BannedWord, ClaimsRegister, ForbiddenKind, ForbiddenRule, KeyMessage, ProofPoint
-from ..text import comparable, is_verbatim
+from ..contracts import (
+    AssetRole,
+    BannedWord,
+    ClaimsRegister,
+    ForbiddenKind,
+    ForbiddenRule,
+    IgnoredKind,
+    KeyMessage,
+    ProofPoint,
+)
+from ..text import comparable, is_verbatim, normalise
 from .answer import BriefAnswer, ProofPointAnswer
 from .verify import Document, Verifier, unique, unquote
 
@@ -37,7 +47,9 @@ def compile_claims(
         audience_segment=check.one(answer.audience_segment, brief, "The audience segment"),
         proof_points=_proof_points(answer.proof_points, brief, check),
         forbidden=[ForbiddenRule(id=f"F{n}", kind=ForbiddenKind(k), text=t) for n, (k, t) in enumerate(forbidden, 1)],
-        competitors=check.copied(answer.competitors, brief, "A competitor name"),
+        competitors=[
+            n for n in check.copied(answer.competitors, brief, "A competitor name") if _is_name(n, brief, check)
+        ],
         key_messages=[KeyMessage(id=f"KM{n}", text=text) for n, text in enumerate(messages, 1)],
         use_words=check.copied(answer.use_words, brief, "A word to use"),
         banned_words=[BannedWord(word=word, source=AssetRole.BRIEF) for word in brief_words]
@@ -51,12 +63,43 @@ def _with_quoted(words: list[str]) -> list[str]:
     return unique([*words, *(quoted.strip() for word in words for quoted in _QUOTED.findall(word))])
 
 
+def _is_name(name: str, brief: Document, check: Verifier) -> bool:
+    """A competitor name is at least two characters and the brief writes it with a capital letter, so a common word
+    the brief happens to hold ("a", "the", "competitors") cannot become a name every draft is red for."""
+    written = any(normalise(name) in normalise(line) for line in brief.lines)
+    if len(name) >= 2 and written and any(character.isupper() for character in name):
+        return True
+    reason = "A competitor name must be written in the brief with a capital letter, so it was left out."
+    check.report(brief.asset.file_name, reason, name, IgnoredKind.UNDECIDED)
+    return False
+
+
+@dataclass
+class _Entry:
+    """A verified proof point before it gets its id."""
+
+    wording: str
+    qualifier: str
+    elements: list[str]
+    other_qualifiers: list[str] = field(default_factory=list)
+
+    def merge(self, qualifier: str, elements: list[str]) -> None:
+        """A second entry for the same wording: keep everything either entry limits the claim with. The qualifier
+        the first lacked is taken; a different second qualifier becomes a limiting element of its own."""
+        if not self.qualifier:
+            self.qualifier = qualifier
+        elif qualifier and comparable(qualifier) != comparable(self.qualifier):
+            self.other_qualifiers.append(qualifier)
+        self.elements += elements
+
+
 def _proof_points(items: list[ProofPointAnswer], brief: Document, check: Verifier) -> list[ProofPoint]:
-    """Proof points whose wording and qualifier the brief holds, in the brief's order, numbered PP1, PP2..."""
-    kept: list[tuple[str, str, list[str]]] = []
+    """Proof points whose wording and qualifier the brief holds, in the brief's order, numbered PP1, PP2... Two
+    entries for the same wording are merged, never one dropped, and the duplicate is reported."""
+    entries: dict[str, _Entry] = {}
     for item in items:
         wording, qualifier = unquote(item.wording), unquote(item.qualifier)
-        if not wording or comparable(wording) in {comparable(point[0]) for point in kept}:
+        if not wording:
             continue
         if not brief.holds(wording):
             reason = "A proof point is not word for word in the brief, so it was left out."
@@ -64,33 +107,43 @@ def _proof_points(items: list[ProofPointAnswer], brief: Document, check: Verifie
         elif qualifier and not brief.holds(qualifier):
             reason = "A proof point's qualifier is not word for word in the brief, so the proof point was left out."
             check.report(brief.asset.file_name, reason, f"{wording} {qualifier}")
+        elif comparable(wording) in entries:
+            entries[comparable(wording)].merge(qualifier, item.limiting_elements)
+            reason = (
+                "The model gave this proof point twice; both entries are merged, so nothing that limits it is lost."
+            )
+            check.report(brief.asset.file_name, reason, wording, IgnoredKind.DUPLICATE)
         else:
-            kept.append((wording, qualifier, item.limiting_elements))
-    kept.sort(key=lambda point: brief.position(point[0]))
-    return [
-        _limited(f"PP{n}", wording, qualifier, elements, check)
-        for n, (wording, qualifier, elements) in enumerate(kept, 1)
-    ]
+            entries[comparable(wording)] = _Entry(wording, qualifier, list(item.limiting_elements))
+    ordered = sorted(entries.values(), key=lambda entry: brief.position(entry.wording))
+    return [_limited(f"PP{n}", entry, check) for n, entry in enumerate(ordered, 1)]
 
 
-def _limited(pp_id: str, wording: str, qualifier: str, elements: list[str], check: Verifier) -> ProofPoint:
-    """The proof point with the limiting elements its wording or qualifier holds word for word, plus the whole
-    qualifier when a number of the qualifier is in none of them (D-33): a missed element makes the check stricter,
-    never looser."""
+def _limited(pp_id: str, entry: _Entry, check: Verifier) -> ProofPoint:
+    """The proof point with the limiting elements its wording or qualifiers hold word for word, plus each other
+    qualifier whole, plus the whole qualifier when one of its numbers is in none of them (D-33): a missed element
+    makes the check stricter, never looser. A qualifier added whole loses its final period, as a sentence may quote
+    it in brackets."""
+    texts = [entry.wording, entry.qualifier, *entry.other_qualifiers]
     limiting = []
-    for element in unique([unquote(element) for element in elements if element.strip()]):
-        if is_verbatim(element, wording) or is_verbatim(element, qualifier):
+    for element in unique([unquote(element) for element in entry.elements if element.strip()]):
+        if any(is_verbatim(element, text) for text in texts if text):
             limiting.append(element)
         else:
             reason = f"A limiting element of {pp_id} is not word for word in its wording or qualifier: left out."
             check.report(pp_id, reason, element)
-    uncovered = _uncovered_numbers(qualifier, limiting)
+    limiting += [_bare(qualifier) for qualifier in entry.other_qualifiers]
+    uncovered = _uncovered_numbers(entry.qualifier, limiting)
     if uncovered:
-        limiting.append(qualifier)
+        limiting.append(_bare(entry.qualifier))
         listed = ", ".join(f'"{number}"' for number in uncovered)
         reason = f"Numbers in the qualifier of {pp_id} are in no limiting element, so the whole qualifier is one."
         check.report(pp_id, reason, listed)
-    return ProofPoint(id=pp_id, wording=wording, qualifier=qualifier, limiting_elements=limiting)
+    return ProofPoint(id=pp_id, wording=entry.wording, qualifier=entry.qualifier, limiting_elements=unique(limiting))
+
+
+def _bare(qualifier: str) -> str:
+    return qualifier.strip().removesuffix(".")
 
 
 def _uncovered_numbers(qualifier: str, elements: list[str]) -> list[str]:

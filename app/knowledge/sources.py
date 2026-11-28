@@ -1,9 +1,10 @@
 """Step 2 · Compile the knowledge: each source's owner and freshness, computed by code (FR-04).
 
 Owner and review rhythm come from the document when it states them, otherwise from the sources configuration,
-otherwise there is no owner: the app never guesses one. The next review is the last update plus one rhythm period;
-a source is due in the 14 days before that date and overdue after it, on the configured "as of" date. An overdue
-source becomes a signal to its owner.
+otherwise there is no owner: the app never guesses one. A document states its owner only with an English owner label
+right before the name ("Owner: …", "Maintained by …"); a byline is not one. The next review is the last update plus
+one rhythm period; a source is due in the 14 days before that date and overdue after it, on the configured "as of"
+date. An overdue source becomes a signal to its owner.
 """
 
 from __future__ import annotations
@@ -14,13 +15,17 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-from ..contracts import AssetRole, Evidence, Freshness, Signal, SignalKind, SourceInfo
+from ..contracts import AssetRole, Evidence, Freshness, IgnoredKind, Signal, SignalKind, SourceInfo
+from ..text import comparable
 from .answer import DocumentFacts
 from .dates import DUE_DAYS, next_review, read_date, read_rhythm, spoken
 from .verify import Document, Verifier
 
-# The word a version number may come with, as English writes it ("Version 4.1", "v4.1"); reasons add their own "v".
-_VERSION_WORD = re.compile(r"^(?:version\b\.?|v(?=\d))\s*", re.IGNORECASE)
+# The word a version number may come with, as English writes it ("Version 4.1", "Version: 4.1", "v4.1"); reasons add
+# their own "v".
+_VERSION_WORD = re.compile(r"^(?:version\b[.:]?|v(?=\d))\s*", re.IGNORECASE)
+# An owner label, as English writes it, followed by the name: "Owner: Jane Roe", "Owner | Jane Roe", "Maintained by".
+_OWNER_LABEL = r"\b(?:owner|owned by|maintained by|maintainer)\s*[:|-]?\s*"
 
 
 def read_sources_config(path: Path) -> dict[str, Any]:
@@ -37,23 +42,34 @@ def compile_source(
 ) -> tuple[SourceInfo, list[Signal]]:
     """The source with what its document says about itself, verified, its freshness on the "as of" date, and the
     overdue signal if it is overdue."""
+    file_name = document.asset.file_name
     version = _VERSION_WORD.sub("", check.one(about.version, document, "The version"))
     date_text = check.one(about.date, document, "The date")
     last_updated = read_date(date_text) if date_text else None
     if date_text and last_updated is None:
-        check.report(document.asset.file_name, "Code could not read the date, so the freshness is unknown.", date_text)
+        reason = "Code could not read the date, so the freshness is unknown."
+        check.report(file_name, reason, date_text, IgnoredKind.UNDECIDED)
+    elif last_updated and last_updated > as_of:
+        reason = f'The last update is after the "as of" date ({spoken(as_of)}), so the freshness is unknown.'
+        check.report(file_name, reason, date_text, IgnoredKind.UNDECIDED)
     stated_owner = check.one(about.owner, document, "The owner")
+    if stated_owner and not _labelled(stated_owner, document):
+        reason = (
+            'The document names this person or team without an owner label ("Owner:", "Maintained by"): not its owner.'
+        )
+        check.report(file_name, reason, stated_owner, IgnoredKind.UNDECIDED)
+        stated_owner = ""
     rhythm_text = check.one(about.review_rhythm, document, "The review rhythm")
     stated_rhythm = read_rhythm(rhythm_text)
     if rhythm_text and not stated_rhythm:
-        reason = "Code could not read the review rhythm as weekly, monthly, quarterly or yearly."
-        check.report(document.asset.file_name, reason, rhythm_text)
+        reason = "Code could not read the review rhythm exactly as weekly, monthly, quarterly or yearly."
+        check.report(file_name, reason, rhythm_text, IgnoredKind.UNDECIDED)
     configured = config.get(role.value, {})
     owner = stated_owner or str(configured.get("owner", "")).strip()
     rhythm = stated_rhythm or read_rhythm(str(configured.get("review", "")))
     info = SourceInfo(
         role=role,
-        file_name=document.asset.file_name,
+        file_name=file_name,
         title=document.asset.title,
         version=version,
         last_updated=last_updated,
@@ -63,12 +79,19 @@ def compile_source(
         status=freshness(last_updated, rhythm, as_of),
         notes=check.copied(about.notes, document, "A note"),
     )
-    return info, _overdue_signal(info, document, date_text)
+    return info, _overdue_signal(info, date_text)
+
+
+def _labelled(owner: str, document: Document) -> bool:
+    """Whether a line of the document puts an owner label right before the name."""
+    stated = re.compile(_OWNER_LABEL + re.escape(comparable(owner)))
+    return any(stated.search(comparable(line)) for line in document.lines)
 
 
 def freshness(last_updated: date | None, rhythm: str, as_of: date) -> Freshness:
-    """Current, due in the 14 days before the next review, overdue after it; unknown without a date or a rhythm."""
-    if last_updated is None or not rhythm:
+    """Current, due in the 14 days before the next review, overdue after it; unknown without a date or a rhythm, or
+    with a last update after the "as of" date."""
+    if last_updated is None or not rhythm or last_updated > as_of:
         return Freshness.UNKNOWN
     review = next_review(last_updated, rhythm)
     if as_of > review:
@@ -78,19 +101,19 @@ def freshness(last_updated: date | None, rhythm: str, as_of: date) -> Freshness:
     return Freshness.CURRENT
 
 
-def _overdue_signal(info: SourceInfo, document: Document, date_text: str) -> list[Signal]:
-    """The signal to the source's owner, with the date as the document writes it as evidence. Its section's id
-    carries the file's hash, so the same file gives the same signal next week, and an updated file a new one."""
+def _overdue_signal(info: SourceInfo, date_text: str) -> list[Signal]:
+    """The signal to the source's owner. Its evidence is the source's role and its last update as the document
+    writes it, so the same overdue source gives the same signal next week, even renamed or saved again, and an
+    updated one a new signal."""
     if info.status is not Freshness.OVERDUE or info.last_updated is None:
         return []
-    section = document.section_holding(date_text)
     name = f'"{info.title}"' if info.title else info.file_name
     review = next_review(info.last_updated, info.review_rhythm)
     title = (
         f"{name} is overdue for its {info.review_rhythm} review: last updated {spoken(info.last_updated)}, "
         f"next review {spoken(review)}."
     )
-    evidence = Evidence(ref=section.id if section else info.file_name, quote=date_text)
+    evidence = Evidence(ref=info.role.value, quote=date_text)
     return [
         Signal.create(
             SignalKind.SOURCE_OVERDUE,

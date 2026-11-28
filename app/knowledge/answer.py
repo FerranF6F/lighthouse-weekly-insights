@@ -35,7 +35,7 @@ What a document says about itself:
 - its owner, only when the document states one for itself, for example after "Owner:" or "Maintained by". An
   author's byline, or a person or team named for some other task, is not its owner;
 - its review rhythm;
-- notes it makes about its own status, for example "Draft for comments" or "Archived copy, last changed in May".
+- notes it makes about its own status, for example "Draft for comments".
 
 From the brief:
 - what it says about itself;
@@ -46,8 +46,7 @@ From the brief:
   the claim, such as an average, a time period, a study and its year, the population covered, a sample size. Write
   each limiting element as the shortest phrase that carries the limit, copied from the wording or the qualifier,
   without the claim's own result: from "an average 12% gain in the first year", return "average" and "in the first
-  year". Other examples: "2019 member survey", "clinics with 3+ doctors", "n=95". Proof points that a change log
-  says were removed or replaced are not approved;
+  year". Other examples: "2019 member survey", "clinics with 3+ doctors", "n=95";
 - the kinds of claim the brief does not allow, each with its kind: guarantee (a promised result), roadmap (features
   not yet available), competitor (naming or comparing with another company), or other;
 - competitor names the brief itself gives, if any;
@@ -66,8 +65,7 @@ From the rules:
 - the words or phrases the rules ask to avoid, each one on its own as for the brief;
 - every item of the pre-send checklist, each labelled with the app check that covers it: "links" (tracking
   parameters on every link), "claims" (claims and numbers match the brief), "words" (banned words), "format"
-  (lengths, greeting, sign-off, button), or "none" when no app check covers it, for example anything done in the
-  sending tool, a footer or a test send;
+  (lengths, greeting, sign-off, button), or "none" when no app check covers it. When unsure, use "none";
 - every other format or writing rule, one rule per item, each labelled in the same way: a length limit is "format",
   a list of words to avoid is "words", and a rule no app check covers, such as a capitalisation style for the
   subject or a spelling convention, is "none";

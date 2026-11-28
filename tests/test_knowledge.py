@@ -21,9 +21,10 @@ from app.ingest import read_assets
 from app.knowledge import answer as answer_module
 from app.knowledge import compile_knowledge
 from app.knowledge.answer import KnowledgeAnswer, build_request
-from app.knowledge.compiler import cache_path
+from app.knowledge.compiler import CachedAnswer, cache_path
 from app.knowledge.dates import start_date
 from app.llm import FakeProvider, LLMClient, LLMProvider, LLMRequest, LLMResult, build_client
+from app.llm.errors import LLMTransientError
 from app.text import is_verbatim
 
 from .conftest import KIT_AS_OF, KIT_DIR, RECORDINGS_DIR, fast_settings
@@ -85,8 +86,17 @@ def edited(answer: KnowledgeAnswer, change) -> KnowledgeAnswer:
     return copy
 
 
-def ignored_details(knowledge: Knowledge) -> list[str]:
-    return [item.detail for item in knowledge.ignored if item.kind is IgnoredKind.UNVERIFIED_EXTRACTION]
+def ignored_details(knowledge: Knowledge, kind: IgnoredKind | None = None) -> list[str]:
+    """What the report says was left out or changed, of one kind or of every kind."""
+    return [item.detail for item in knowledge.ignored if kind is None or item.kind is kind]
+
+
+def with_line(asset: Asset, old: str, new: str) -> Asset:
+    """A copy of the asset with a text replaced in its lines, as an edited file would read."""
+    copy = asset.model_copy(deep=True)
+    for section in copy.sections:
+        section.lines = [line.replace(old, new) for line in section.lines]
+    return copy
 
 
 # ---------------------------------------------------------------- FR-02 · the claims register
@@ -174,9 +184,54 @@ def test_fr02_missing_limiting_element_adds_the_whole_qualifier(tmp_path):
     pp1 = knowledge.claims.proof_points[0]
 
     assert "hotels with 40+ rooms" not in pp1.limiting_elements
-    assert pp1.qualifier in pp1.limiting_elements
+    assert pp1.qualifier.removesuffix(".") in pp1.limiting_elements  # without its final period, as checks quote it
     assert [item.ref for item in knowledge.ignored] == ["PP1"]
     assert '"40"' in knowledge.ignored[0].detail
+
+
+def test_fr02_two_entries_for_one_proof_point_are_merged_never_the_weaker_kept(tmp_path):
+    def weaker_first(answer: KnowledgeAnswer) -> None:
+        full = answer.brief.proof_points[0]
+        weak = full.model_copy(update={"qualifier": "", "limiting_elements": ["average"]})
+        answer.brief.proof_points.insert(0, weak)
+
+    knowledge = compile_answer(tmp_path, edited(recorded_answer(), weaker_first))
+    pp1 = knowledge.claims.proof_points[0]
+
+    assert len(knowledge.claims.proof_points) == 3
+    assert pp1.qualifier == PP1_QUALIFIER and pp1.limiting_elements == PP1_ELEMENTS
+    assert ignored_details(knowledge, IgnoredKind.DUPLICATE) == [PP1_WORDING]
+
+
+def test_fr02_a_different_second_qualifier_becomes_a_limiting_element(tmp_path):
+    def second(answer: KnowledgeAnswer) -> None:
+        other = answer.brief.proof_points[0].model_copy(update={"qualifier": f"Source: {PP1_QUALIFIER}"})
+        answer.brief.proof_points.append(other)
+
+    pp1 = compile_answer(tmp_path, edited(recorded_answer(), second)).claims.proof_points[0]
+
+    assert pp1.qualifier == PP1_QUALIFIER
+    assert pp1.limiting_elements == [*PP1_ELEMENTS, f"Source: {PP1_QUALIFIER}".removesuffix(".")]
+
+
+def test_fr02_a_text_stitched_across_two_sections_is_not_verbatim(tmp_path):
+    def stitched(answer: KnowledgeAnswer) -> None:
+        answer.brief.key_messages.append("when your town is busy. Approved proof points")
+
+    knowledge = compile_answer(tmp_path, edited(recorded_answer(), stitched))
+
+    assert len(knowledge.claims.key_messages) == 3
+    assert "when your town is busy. Approved proof points" in ignored_details(knowledge)
+
+
+def test_fr02_a_competitor_name_needs_a_capital_letter_in_the_brief(tmp_path):
+    def names(answer: KnowledgeAnswer) -> None:
+        answer.brief.competitors = ["a", "competitors", "the", "Pricing Manager"]
+
+    knowledge = compile_answer(tmp_path, edited(recorded_answer(), names))
+
+    assert knowledge.claims.competitors == ["Pricing Manager"]
+    assert ignored_details(knowledge, IgnoredKind.UNDECIDED) == ["a", "competitors", "the"]
 
 
 def test_fr02_qualifier_is_not_added_when_every_number_is_covered(tmp_path):
@@ -223,6 +278,19 @@ def test_fr02_a_version_word_before_the_number_is_not_kept(tmp_path):
     assert "not in brief v2.3" in knowledge.signals[-1].title
 
 
+def test_fr02_a_version_word_with_a_colon_is_not_kept(tmp_path):
+    brief, rules, blog = kit_assets()
+
+    def labelled(answer: KnowledgeAnswer) -> None:
+        answer.brief.about.version = "Version: 2.3"
+
+    knowledge = compile_answer(
+        tmp_path, edited(recorded_answer(), labelled), (with_line(brief, "Version 2.3", "Version: 2.3"), rules, blog)
+    )
+
+    assert knowledge.claims.brief_version == "2.3"
+
+
 @pytest.mark.live
 def test_fr02_live_kit_register_from_the_real_model(tmp_path):
     """Only the main model may answer: no fallback. With LLM_RECORD_DIR=fixtures/recordings it records the answer."""
@@ -261,6 +329,7 @@ def test_fr31_kit_fact_not_in_the_brief_raises_a_signal_naming_the_briefs_versio
     assert signal.source_owner == "PMM Independents"
     assert signal.source_file == "01 Positioning brief, Independents.docx"
     assert signal.evidence[0].ref == fact.source_id and signal.owner_team == ""
+    assert signal.evidence[1].quote == fact.feature
 
 
 def test_fr31_a_fact_whose_quote_is_not_in_the_post_is_dropped(tmp_path):
@@ -315,6 +384,42 @@ def test_fr31_a_month_without_a_year_takes_its_year_from_the_posts_own_date(tmp_
     assert (later.sources[2].last_updated, later.product_facts[0].introduced) == (dt.date(2027, 1, 12), "October")
     assert later.product_facts[0].introduced_on == dt.date(2026, 10, 1)
     assert no_date.product_facts[0].introduced == "October" and no_date.product_facts[0].introduced_on is None
+    assert ignored_details(no_date, IgnoredKind.UNDECIDED) == ["October"]  # a date code cannot resolve is reported
+
+
+def test_fr31_a_description_from_another_section_of_the_post_is_cleared(tmp_path):
+    def elsewhere(answer: KnowledgeAnswer) -> None:
+        answer.blog_post.product_facts[0].description = "Scan them first."  # from check 1, not the fact's section
+
+    knowledge = compile_answer(tmp_path, edited(recorded_answer(), elsewhere))
+
+    assert knowledge.product_facts[0].feature == "approval mode" and knowledge.product_facts[0].description == ""
+    assert "Scan them first." in ignored_details(knowledge, IgnoredKind.UNVERIFIED_EXTRACTION)
+
+
+def test_fr31_a_second_fact_about_the_same_feature_is_reported(tmp_path):
+    def twice(answer: KnowledgeAnswer) -> None:
+        fact = answer.blog_post.product_facts[0]
+        quote = "Pricing Manager suggests a change and shows the reason"
+        answer.blog_post.product_facts.append(fact.model_copy(update={"quote": quote, "introduced": ""}))
+
+    knowledge = compile_answer(tmp_path, edited(recorded_answer(), twice))
+
+    assert [fact.feature for fact in knowledge.product_facts] == ["approval mode"]
+    assert ignored_details(knowledge, IgnoredKind.DUPLICATE) == [
+        "Pricing Manager suggests a change and shows the reason"
+    ]
+
+
+def test_fr31_two_facts_quoted_from_one_sentence_give_two_signals(tmp_path):
+    def two(answer: KnowledgeAnswer) -> None:
+        fact = answer.blog_post.product_facts[0]
+        answer.blog_post.product_facts.append(fact.model_copy(update={"feature": "one click", "introduced": ""}))
+
+    knowledge = compile_answer(tmp_path, edited(recorded_answer(), two))
+    keys = [s.key for s in knowledge.signals if s.kind is SignalKind.PRODUCT_FACT_NOT_IN_BRIEF]
+
+    assert len(knowledge.product_facts) == 2 and len(set(keys)) == 2
 
 
 @pytest.mark.parametrize(
@@ -332,6 +437,9 @@ def test_fr31_a_month_without_a_year_takes_its_year_from_the_posts_own_date(tmp_
         ("15 November 2026", dt.date(2026, 11, 10), None),
         ("last spring", dt.date(2026, 11, 10), None),
         ("between May and June", dt.date(2026, 11, 10), None),
+        ("in May", dt.date(2026, 11, 10), None),  # alone, "may" could be the verb
+        ("May 2026", None, dt.date(2026, 5, 1)),  # next to a year it is the month
+        ("12 May 2026", None, dt.date(2026, 5, 12)),
     ],
 )
 def test_fr31_introduction_dates_are_read_by_code(text, reference, expected):
@@ -389,7 +497,48 @@ def test_nfr02_another_model_or_changed_files_ask_the_model_again(tmp_path):
     run_counted(settings_for(tmp_path))
 
     assert run_counted(settings_for(tmp_path, llm_model="another-model"))[1] == 1
+    assert run_counted(settings_for(tmp_path, llm_provider="gemini"))[1] == 1
     assert run_counted(settings_for(tmp_path), (brief, rules, changed_blog))[1] == 1
+
+
+def test_nfr02_the_cache_keeps_which_model_answered(tmp_path):
+    settings = settings_for(tmp_path)
+    run_counted(settings)
+
+    cached = CachedAnswer.model_validate_json(cache_path(build_request(*kit_assets()), settings).read_text("utf-8"))
+
+    assert cached.answered_by == "counting" and cached.answer == recorded_answer()
+
+
+class DownProvider(LLMProvider):
+    """The main model, unavailable."""
+
+    name = "down"
+    model = "main-model"
+
+    def complete(self, request: LLMRequest) -> LLMResult:
+        raise LLMTransientError("503 high demand")
+
+
+def test_nfr02_an_answer_from_the_fallback_model_is_not_cached(tmp_path):
+    settings = settings_for(tmp_path)
+    fallback = CountingProvider(recorded_answer())
+
+    for _ in range(2):
+        knowledge = compile_knowledge(*kit_assets(), LLMClient(DownProvider(), fallback, settings), settings)
+
+    assert len(fallback.requests) == 2  # the second run tried the main model again
+    assert not cache_path(build_request(*kit_assets()), settings).exists()
+    assert len(knowledge.claims.proof_points) == 3
+
+
+def test_nfr02_a_cache_that_cannot_be_written_does_not_stop_the_run(tmp_path):
+    blocked = tmp_path / "a-file-where-the-cache-folder-should-be"
+    blocked.write_text("", encoding="utf-8")
+
+    knowledge, requests = run_counted(settings_for(tmp_path, cache_dir=blocked))
+
+    assert requests == 1 and len(knowledge.claims.proof_points) == 3
 
 
 def test_nfr02_an_unreadable_cache_file_asks_the_model_again(tmp_path):

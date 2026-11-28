@@ -84,12 +84,14 @@ def test_fr03_kit_checklist_lists_as_manual_what_no_app_check_covers(tmp_path):
     checklist = compile_kit(tmp_path).rules.checklist
     manual = [item.text for item in checklist if not item.checked_by_app]
 
-    assert manual == [
+    checked = [item.text for item in checklist if item.checked_by_app]
+
+    assert {  # the main model may list more manual rules; these three must be there
         "Unengaged-contacts toggle is on",
         "Footer with unsubscribe link and address is present",
         "Test send checked on mobile",
-    ]
-    assert len(checklist) == 5
+    } <= set(manual)
+    assert "Tracking parameters (UTM) are on every link" in checked
 
 
 def test_fr03_a_rules_variant_changes_the_rules_without_code_changes(tmp_path):
@@ -141,14 +143,37 @@ def test_fr03_a_number_its_phrase_does_not_write_is_dropped(tmp_path):
     assert "45 characters or fewer." in ignored_details(knowledge)
 
 
-def test_fr03_a_limit_stated_twice_keeps_the_first_value_and_reports_the_second(tmp_path):
+def test_fr03_a_limit_stated_twice_keeps_the_stricter_value_and_is_reported(tmp_path):
     def twice(answer: KnowledgeAnswer) -> None:
         answer.rules.limits.append(LimitAnswer(name="preview_max_chars", value=45, phrase="45 characters or fewer."))
+        answer.rules.limits.append(LimitAnswer(name="body_min_words", value=150, phrase="Body: 120–150 words."))
 
     knowledge = compile_answer(tmp_path, edited(recorded_answer(), twice))
 
-    assert knowledge.rules.preview_max_chars == 90
+    assert knowledge.rules.preview_max_chars == 45  # the lower of two maximums
+    assert knowledge.rules.body_min_words == 150  # the higher of two minimums
+    assert len([item for item in knowledge.ignored if "two values" in item.reason]) == 2
+
+
+def test_fr03_an_exact_count_stated_twice_keeps_the_first_value(tmp_path):
+    answer = variant_answer()
+    answer.rules.limits.insert(0, LimitAnswer(name="proof_points_required", value=1, phrase="Exactly one."))
+
+    knowledge = compile_answer(tmp_path, answer, variant_assets())
+
+    assert knowledge.rules.proof_points_required == 1
     assert any("two values" in item.reason for item in knowledge.ignored)
+
+
+def test_fr03_a_limit_of_0_needs_a_phrase_that_writes_no_other_number(tmp_path):
+    def zero(answer: KnowledgeAnswer) -> None:
+        phrase = "no more than one emoji (we prefer none)."
+        answer.rules.limits[1] = LimitAnswer(name="subject_max_emoji", value=0, phrase=phrase)
+
+    knowledge = compile_answer(tmp_path, edited(recorded_answer(), zero))
+
+    assert knowledge.rules.subject_max_emoji is None
+    assert "no more than one emoji (we prefer none)." in ignored_details(knowledge)
 
 
 def test_fr03_a_rule_whose_phrase_is_not_in_the_rules_is_not_applied(tmp_path):
@@ -172,6 +197,10 @@ def test_fr03_a_rule_whose_phrase_is_not_in_the_rules_is_not_applied(tmp_path):
         (1000, "1,000 characters at most", True),
         (4, "45 characters or fewer.", False),
         (0, "45 characters or fewer.", False),
+        (0, "Never exceed 45 characters", False),
+        (0, "No more than 2 emoji", False),
+        (0, "No fewer than 120 words", False),
+        (0, "0 emoji", True),
         (12, "Body: 120 words.", False),
     ],
 )
