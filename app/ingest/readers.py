@@ -27,11 +27,12 @@ NOT_CLASSIFIED = "Not classified yet."
 
 def read_asset(path: Path) -> Asset:
     """Read one file. Its role stays unknown until role detection runs, unless the file cannot be read. A file that
-    cannot even be opened gets the hash of no bytes."""
+    cannot even be opened is hashed by its name, as there are no bytes to hash, so its key is still unique."""
     try:
         data = path.read_bytes()
     except OSError as error:  # for example no permission to read it
-        return _not_read(_new_asset(path.name, b""), f"the file could not be opened ({type(error).__name__})")
+        unopened = _new_asset(path.name, path.name.encode("utf-8"))
+        return _not_read(unopened, f"the file could not be opened ({type(error).__name__})")
     asset = _new_asset(path.name, data)
     suffix = path.suffix.lower()
     if suffix not in (".docx", ".xlsx"):

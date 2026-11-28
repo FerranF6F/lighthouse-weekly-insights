@@ -5,6 +5,6 @@ not email assets are reported by `ignored_assets`; `require_assets` stops the ru
 the rules or the blog post is missing. Nothing here uses the model.
 """
 
-from .assets import MissingAssetsError, ignored_assets, override_role, read_assets, require_assets
+from .assets import AssetsNotReadyError, ignored_assets, override_role, read_assets, require_assets
 
-__all__ = ["MissingAssetsError", "ignored_assets", "override_role", "read_assets", "require_assets"]
+__all__ = ["AssetsNotReadyError", "ignored_assets", "override_role", "read_assets", "require_assets"]

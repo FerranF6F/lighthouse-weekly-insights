@@ -17,7 +17,7 @@ REQUIRED_ROLES = (AssetRole.BRIEF, AssetRole.RULES, AssetRole.BLOG_POST)  # the 
 ONE_PER_RUN = (AssetRole.BRIEF, AssetRole.RULES, AssetRole.BLOG_POST, AssetRole.PREVIOUS_EMAIL)
 
 
-class MissingAssetsError(Exception):
+class AssetsNotReadyError(Exception):
     """The brief, the rules or the blog post is missing or not confirmed, or a role the run uses once is confirmed
     for two files, so the run stops before drafting. The message says what to do, in plain words; `roles` lists
     the roles that stop it."""
@@ -35,11 +35,17 @@ def read_assets(folder: Path) -> list[Asset]:
 
 def override_role(asset: Asset, role: AssetRole) -> Asset:
     """The asset with the role its owner picked, which code then treats as sure (the CLI flag and the UI call it).
-    A file nothing could be read from can only be set aside: as a brief it would give the run an empty brief."""
+    A file nothing could be read from can only be set aside: as a brief it would give the run an empty brief. One
+    already set aside keeps its reason, which says why it could not be read and what to do."""
     if role is AssetRole.UNKNOWN:
         raise ValueError("The owner picks a role for the file; unknown is not one.")
-    if role is not AssetRole.NOT_EMAIL_ASSET and not _has_content(asset):
-        raise ValueError(f"Nothing could be read from {asset.file_name}, so it cannot be used as {ROLE_NAMES[role]}.")
+    if not _has_content(asset):
+        if role is not AssetRole.NOT_EMAIL_ASSET:
+            raise ValueError(
+                f"Nothing could be read from {asset.file_name}, so it cannot be used as {ROLE_NAMES[role]}."
+            )
+        if asset.role is AssetRole.NOT_EMAIL_ASSET:
+            return asset
     reason = f"The owner picked this role: {ROLE_NAMES[role]}."
     return asset.model_copy(update={"role": role, "role_confident": True, "role_reason": reason})
 
@@ -62,19 +68,18 @@ def ignored_assets(assets: list[Asset]) -> list[IgnoredItem]:
 def require_assets(assets: list[Asset]) -> None:
     """Stop before drafting, with a clear message, unless a brief, rules and a blog post are each confirmed (found
     by code for sure, or picked by the owner) and no role the run uses once is confirmed for two files. Raises
-    MissingAssetsError."""
+    AssetsNotReadyError."""
     missing = [role for role in REQUIRED_ROLES if not _confirmed(assets, role)]
     doubled = [role for role in ONE_PER_RUN if len(_confirmed(assets, role)) > 1]
     if missing or doubled:
-        raise MissingAssetsError(missing + doubled, _stop_message(missing, doubled, assets))
+        raise AssetsNotReadyError(missing + doubled, _stop_message(missing, doubled, assets))
 
 
 def _unsure_if_another_has_its_role(asset: Asset, assets: list[Asset]) -> Asset:
-    """A run uses one brief, one rules document, one blog post and one previous email. When code is sure of the
-    same one of these roles for two files, it cannot tell which one the run should use, so the owner picks."""
-    others = [
-        other.file_name for other in assets if other is not asset and other.role is asset.role and other.role_confident
-    ]
+    """A run uses one brief, one rules document, one blog post and one previous email. When code is sure of one of
+    these roles for a file and another file looks like it too, even unsure (for example a newer brief whose headings
+    changed), code cannot tell which one the run should use, so the owner picks."""
+    others = [other.file_name for other in assets if other is not asset and other.role is asset.role]
     if asset.role not in ONE_PER_RUN or not asset.role_confident or not others:
         return asset
     reason = (

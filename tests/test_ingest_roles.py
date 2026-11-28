@@ -14,7 +14,7 @@ import pytest
 from openpyxl import Workbook
 
 from app.contracts import AssetRole, IgnoredKind
-from app.ingest import MissingAssetsError, ignored_assets, override_role, read_assets, require_assets
+from app.ingest import AssetsNotReadyError, ignored_assets, override_role, read_assets, require_assets
 
 from .conftest import KIT_DIR
 
@@ -213,7 +213,7 @@ def test_fr01_the_kit_has_every_asset_the_run_needs(tmp_path):
 def test_fr01_a_folder_without_the_brief_stops_with_a_clear_message(tmp_path):
     assets = read_assets(copy_kit(tmp_path / "week", leave_out="01 Positioning brief, Independents.docx"))
 
-    with pytest.raises(MissingAssetsError) as stopped:
+    with pytest.raises(AssetsNotReadyError) as stopped:
         require_assets(assets)
 
     assert stopped.value.roles == [AssetRole.BRIEF]
@@ -227,7 +227,7 @@ def test_fr01_a_folder_without_rules_and_blog_post_names_both(tmp_path):
     folder = copy_kit(tmp_path / "week", leave_out="05 Email rules and checklist.docx")
     (folder / "02 Blog post.docx").unlink()
 
-    with pytest.raises(MissingAssetsError) as stopped:
+    with pytest.raises(AssetsNotReadyError) as stopped:
         require_assets(read_assets(folder))
 
     assert stopped.value.roles == [AssetRole.RULES, AssetRole.BLOG_POST]
@@ -238,7 +238,7 @@ def test_fr01_the_stop_message_lists_every_file_code_is_unsure_about(tmp_path):
     folder = copy_kit(tmp_path / "week", leave_out="01 Positioning brief, Independents.docx")
     write_minutes(folder / "minutes.docx")  # proposed as call transcripts, unsure
 
-    with pytest.raises(MissingAssetsError) as stopped:
+    with pytest.raises(AssetsNotReadyError) as stopped:
         require_assets(read_assets(folder))
 
     assert "minutes.docx" in str(stopped.value)
@@ -367,7 +367,7 @@ def test_fr01_an_unconfirmed_brief_asks_the_owner_to_confirm_it(tmp_path):
     folder = copy_kit(tmp_path / "week")
     shutil.copyfile(folder / "01 Positioning brief, Independents.docx", folder / "copy of the brief.docx")
 
-    with pytest.raises(MissingAssetsError) as stopped:
+    with pytest.raises(AssetsNotReadyError) as stopped:
         require_assets(read_assets(folder))
 
     assert stopped.value.roles == [AssetRole.BRIEF]
@@ -433,7 +433,23 @@ def test_fr01_a_file_nothing_was_read_from_can_only_be_set_aside(tmp_path):
 
     with pytest.raises(ValueError):
         override_role(asset, AssetRole.BRIEF)  # it would give the run an empty brief
-    assert override_role(asset, AssetRole.NOT_EMAIL_ASSET).role is AssetRole.NOT_EMAIL_ASSET
+    set_aside = override_role(asset, AssetRole.NOT_EMAIL_ASSET)
+    assert (set_aside.role, set_aside.role_reason) == (AssetRole.NOT_EMAIL_ASSET, asset.role_reason)  # what to do
+
+
+def test_fr01_an_unsure_lookalike_makes_the_sure_brief_unsure_too(tmp_path):
+    """A newer brief whose headings changed may look only a little like a brief: the run must not quietly use the
+    older one that code is sure of."""
+    folder = copy_kit(tmp_path / "week")
+    write_docx(folder / "brief, new draft.docx", "Positioning, new draft", {"What changed": ["Two new proof points."]})
+
+    assets = by_name(read_assets(folder))
+
+    assert assets["brief, new draft.docx"].role is AssetRole.BRIEF
+    sure = assets["01 Positioning brief, Independents.docx"]
+    assert not sure.role_confident and "brief, new draft.docx" in sure.role_reason
+    with pytest.raises(AssetsNotReadyError):
+        require_assets(list(assets.values()))
 
 
 def test_fr01_two_confirmed_briefs_stop_the_run(tmp_path):
@@ -444,7 +460,7 @@ def test_fr01_two_confirmed_briefs_stop_the_run(tmp_path):
         for asset in read_assets(folder)
     ]
 
-    with pytest.raises(MissingAssetsError) as stopped:
+    with pytest.raises(AssetsNotReadyError) as stopped:
         require_assets(assets)
 
     assert stopped.value.roles == [AssetRole.BRIEF]
@@ -490,7 +506,7 @@ def test_fr01_a_damaged_brief_is_named_apart_when_the_brief_is_missing(tmp_path)
     folder = copy_kit(tmp_path / "week", leave_out="01 Positioning brief, Independents.docx")
     (folder / "brief.docx").write_bytes(b"truncated")
 
-    with pytest.raises(MissingAssetsError) as stopped:
+    with pytest.raises(AssetsNotReadyError) as stopped:
         require_assets(read_assets(folder))
 
     message = str(stopped.value)
@@ -499,20 +515,22 @@ def test_fr01_a_damaged_brief_is_named_apart_when_the_brief_is_missing(tmp_path)
 
 
 def test_fr01_a_file_that_cannot_be_opened_is_reported(tmp_path, monkeypatch):
-    (tmp_path / "locked.docx").write_bytes(b"")
+    for name in ("locked.docx", "also locked.xlsx"):
+        (tmp_path / name).write_bytes(b"")
     real_read_bytes = Path.read_bytes
 
     def read_bytes(path: Path) -> bytes:
-        if path.name == "locked.docx":
+        if "locked" in path.name:
             raise PermissionError("another program has it open")
         return real_read_bytes(path)
 
     monkeypatch.setattr(Path, "read_bytes", read_bytes)
 
-    [asset] = read_assets(tmp_path)
+    first, second = read_assets(tmp_path)
 
-    assert (asset.role, asset.role_confident) == (AssetRole.NOT_EMAIL_ASSET, True)
-    assert "could not be opened (PermissionError)" in asset.role_reason
+    assert (first.role, first.role_confident) == (AssetRole.NOT_EMAIL_ASSET, True)
+    assert "could not be opened (PermissionError)" in first.role_reason
+    assert first.key != second.key  # keys stay unique although no bytes were read
 
 
 def test_fr01_subfolders_are_not_read(tmp_path):
