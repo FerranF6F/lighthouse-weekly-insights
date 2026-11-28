@@ -8,6 +8,7 @@ Only the lead changes this file (CLAUDE.md).
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 from enum import StrEnum
 from typing import Literal
 
@@ -466,6 +467,15 @@ class Signal(Contract):
     owner_team: str = ""  # a team id, set by routing
     last_seen: dt.date | None = None
     count: int = 1
+
+    @classmethod
+    def create(cls, kind: SignalKind, title: str, severity: str, evidence: list[Evidence], **fields: object) -> Signal:
+        """A new signal whose key comes from its kind and its evidence, so the same evidence gives the same key in a
+        later run and the signal is counted again instead of added twice (FR-29). Every step that raises a signal
+        builds it here."""
+        material = sorted(f"{item.ref}\x00{item.quote}" for item in evidence)
+        digest = hashlib.sha256("\x01".join(material).encode("utf-8")).hexdigest()[:12]
+        return cls(key=f"{kind}:{digest}", kind=kind, title=title, severity=severity, evidence=evidence, **fields)
 
 
 class ApprovalRequest(Contract):

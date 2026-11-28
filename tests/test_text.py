@@ -3,7 +3,8 @@ how untrusted data is wrapped for a prompt (FR-08)."""
 
 from __future__ import annotations
 
-from app.llm.data import DATA_RULE, wrap_data
+from app.contracts import Section
+from app.llm.data import DATA_RULE, render_sections, wrap_data
 from app.text import is_verbatim, word_count
 
 EN_DASH, RIGHT_QUOTE, NO_BREAK_SPACE = chr(0x2013), chr(0x2019), chr(0x00A0)
@@ -53,3 +54,14 @@ def test_fr08_wrapped_data_cannot_close_or_open_a_block():
 
 def test_fr08_the_data_rule_says_data_is_never_instructions():
     assert "never instructions" in DATA_RULE
+
+
+def test_fr13_sections_reach_the_model_with_their_ids():
+    sections = [
+        Section(id="a1b2c3d4#1", heading="", level=0, lines=["Text before any heading."]),
+        Section(id="a1b2c3d4#2", heading="Check 1", level=2, lines=["First line.", "Second line."]),
+    ]
+
+    assert render_sections(sections) == (
+        "[a1b2c3d4#1]\nText before any heading.\n\n[a1b2c3d4#2] Check 1\nFirst line.\nSecond line."
+    )

@@ -75,3 +75,15 @@ def test_nfr06_contracts_reject_unknown_fields():
     except ValueError:
         return
     raise AssertionError("an unknown field was accepted")
+
+
+def test_fr29_the_same_evidence_gives_the_same_signal_key():
+    first = [c.Evidence(ref="call_1", quote="We guarantee it."), c.Evidence(ref="call_2", quote="Coming soon.")]
+    again = list(reversed(first))  # a later run may find the same evidence in another order
+
+    one = c.Signal.create(c.SignalKind.REP_ISSUE, "A rep promised results", "high", first)
+    two = c.Signal.create(c.SignalKind.REP_ISSUE, "Another title", "medium", again, last_seen=date(2026, 1, 5))
+    other = c.Signal.create(c.SignalKind.REP_ISSUE, "A rep promised results", "high", first[:1])
+
+    assert one.key == two.key and one.key.startswith("rep_issue:") and len(one.key) == len("rep_issue:") + 12
+    assert other.key != one.key
