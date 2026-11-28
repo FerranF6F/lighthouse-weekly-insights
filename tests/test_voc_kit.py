@@ -185,6 +185,8 @@ def contradiction_signal(voc: VoiceOfCustomer, target_id: str) -> Signal:
 
 
 def test_fr32_the_pms_proof_point_and_the_only_local_events_message_are_contradicted():
+    """Transcript 3 is the required evidence against the PMS proof point; call_017 (a question) and call_047 (an
+    unanswered remark) may join it but are not required (D-34), and this recording does not list them."""
     voc = kit_voc()
     against = {(item.ref, item.target_id) for item in voc.contradictions}
     assert {(transcript(3), "PP2"), (transcript(2), "KM3")} <= against
@@ -192,16 +194,6 @@ def test_fr32_the_pms_proof_point_and_the_only_local_events_message_are_contradi
     assert transcript(3) in {item.ref for item in pms.evidence}
     assert (pms.source_file, pms.source_owner, pms.owner_team) == (BRIEF, "PMM Independents", "")
     assert [item.ref for item in contradiction_signal(voc, "KM3").evidence] == [transcript(2)]
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="Open with the lead: in nine live runs the model never listed call_017 (an unanswered 'does it connect?') "
-    "or call_047 ('isn't on your list') as evidence against PP2, so the recorded answer does not either.",
-)
-def test_fr32_the_pms_proof_point_is_also_contradicted_in_call_017_and_call_047():
-    against = {(item.ref, item.target_id) for item in kit_voc().contradictions}
-    assert {("call_017", "PP2"), ("call_047", "PP2")} <= against
 
 
 def test_fr32_the_removal_request_in_the_previous_email_replies_is_found():
