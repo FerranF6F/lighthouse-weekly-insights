@@ -45,9 +45,15 @@ def override_role(asset: Asset, role: AssetRole) -> Asset:
 
 
 def ignored_assets(assets: list[Asset]) -> list[IgnoredItem]:
-    """The files the run leaves out because they are not email assets, each with its reason."""
+    """The files the run leaves out as not email assets, each with its reason. A file nothing could be read from is
+    reported as unreadable, because a person must check what it holds; a file that was read and shows no sign of an
+    email asset is reported as not an email asset."""
     return [
-        IgnoredItem(kind=IgnoredKind.NOT_EMAIL_ASSET, ref=asset.file_name, reason=asset.role_reason)
+        IgnoredItem(
+            kind=IgnoredKind.NOT_EMAIL_ASSET if _has_content(asset) else IgnoredKind.UNREADABLE,
+            ref=asset.file_name,
+            reason=asset.role_reason,
+        )
         for asset in assets
         if asset.role is AssetRole.NOT_EMAIL_ASSET
     ]

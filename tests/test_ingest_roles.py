@@ -468,8 +468,22 @@ def test_fr01_a_corrupt_file_is_reported_and_the_run_goes_on(tmp_path):
     for name in ("damaged.docx", "damaged.xlsx"):
         assert assets[name].role is AssetRole.NOT_EMAIL_ASSET
         assert "could not be read" in assets[name].role_reason
-    assert {"damaged.docx", "damaged.xlsx"} <= {item.ref for item in ignored_assets(list(assets.values()))}
     require_assets(list(assets.values()))  # the other files are still enough to draft
+
+
+def test_fr01_files_that_could_not_be_read_are_reported_apart_from_files_set_aside(tmp_path):
+    folder = copy_kit(tmp_path / "week")
+    (folder / "damaged.docx").write_bytes(b"this is not a word document")
+    (folder / "brief.pdf").write_bytes(b"%PDF-1.7")
+
+    kinds = {item.ref: item.kind for item in ignored_assets(read_assets(folder))}
+
+    assert kinds == {
+        "damaged.docx": IgnoredKind.UNREADABLE,  # a person checks it: it may hold one of the week's assets
+        "brief.pdf": IgnoredKind.UNREADABLE,
+        "00 Case for candidate.docx": IgnoredKind.NOT_EMAIL_ASSET,  # read, and no sign of an email asset
+        "06 Questions for the interview.docx": IgnoredKind.NOT_EMAIL_ASSET,
+    }
 
 
 def test_fr01_a_damaged_brief_is_named_apart_when_the_brief_is_missing(tmp_path):
