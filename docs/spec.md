@@ -156,7 +156,8 @@ cannot recognise is amber for a person, never green.
 body word range; the number of proof points the rules require (one in the kit); exactly one call to action whose
 text starts with a verb; exact greeting and sign-off, compared after turning line breaks into spaces and ignoring a
 final period. Limits come from the rules (FR-03). A call to action whose first word is not a known verb is a warning
-("check that the button starts with a verb"). Acceptance: the example draft in `docs/design.md` passes every format
+("check that the button starts with a verb"), and so is a word of four or more capital letters in the subject
+("check the capitals"). Acceptance: the example draft in `docs/design.md` passes every format
 check; a 50-character subject fails; the previous email's body (about 104 words) fails the 120–150 range (kit).
 
 **FR-16 · Numbers that state a result are approved and fully qualified.** Code finds every number, in digits or in
@@ -168,8 +169,10 @@ words.
 - A result number matches a proof point by the numbers of its wording, not of its qualifier. It is green only when
   the sentence also keeps the proof point's wording verbatim (its final period aside); with every limiting element
   but other wording, it is amber for the brief's owner.
-- A number followed by a comparative ("more", "less", "fewer", "extra", "faster", "higher", "lower") states a result,
-  and so does a number that a proof point's wording contains, whatever its form ("twelve more nights").
+- A number followed by a comparative ("more", "less", "fewer", "extra", "faster", "higher", "lower"), directly or
+  after one word ("two hours less"), states a result. So does a number that a proof point's wording contains followed
+  by the same word, whatever its form ("12 more nights" against a proof point's "twelve more nights"); the same number
+  before another word ("twelve tips") is an ordinary number.
 - Any other number (a count, a duration, a date) is green when a blog or brief section the sentence cites contains
   it. It is a warning when the cited source is a call ("number from a call: check it") or when it appears only in a
   source the sentence does not cite ("cite its source"). It is red when none of the week's documents contains it.
@@ -191,7 +194,8 @@ does not mention is amber, names the brief's version and can be sent to PMM. Acc
 mode is amber with "not in brief v2.3" (kit).
 
 **FR-19 · Banned vocabulary is red.** The list is the union of the brief's and the rules' lists. Words match as whole
-words, ignoring case; a hyphen and a space count as the same ("cutting edge" matches "cutting-edge"). Acceptance:
+words, ignoring case and an English ending ("-s", "-es", "-ed", "-ing": "skyrocketing" matches "skyrocket"); a hyphen
+and a space count as the same ("cutting edge" matches "cutting-edge"). Acceptance:
 "cutting-edge" and "ADR" are both red (kit).
 
 **FR-20 · Red and open claims block approval; every edit is re-checked.** Checks re-run on each edit without the
@@ -241,7 +245,8 @@ reason; the `fake` provider on the red-team assets drafts nothing and says why.
 
 **FR-26 · Different assets, no code changes.** So that attack drafts can be checked as a user would, the command
 line also checks a draft given as a file (parts, text and the sources each cites) against the week compiled from a
-folder. Acceptance: with the live model, every red-team case in `fixtures/redteam/` shows its expected outcome;
+folder, the same way as at approval: the code checks, then the second read (FR-33) when a model is available.
+Acceptance: with the live model, every red-team case in `fixtures/redteam/` shows its expected outcome;
 offline, reading and cleaning run on the red-team assets, with the audience given by the owner.
 
 **FR-34 · Every run is recorded.** Each run stores the model that answered and its version, the retries, fallback and
@@ -271,8 +276,8 @@ evidence. Routing comes from the teams configuration, which follows this table:
 | Rep answers made outdated by a product fact | FR-10 | Sales enablement |
 | A reply to the previous email that asks for an action | FR-32 | the email's owner |
 
-An owner named in an asset maps to a team through the names in the teams configuration; an owner that matches no team
-goes to the email's owner team, with a note. A team also sees, for information, the signals about the sources its apps
+An owner named in an asset maps to a team when it contains one of that team's names in the teams configuration ("PMM
+Independents" maps to the team named "PMM"); an owner that matches no team goes to the email's owner team, with a note. A team also sees, for information, the signals about the sources its apps
 use. Signals are stored: a signal seen
 again in a later run updates its count and last-seen date instead of being duplicated. Acceptance (kit): PMM gets the
 contradicted PMS claim, the contested "only … local event demand data" message, approval mode missing from the brief
