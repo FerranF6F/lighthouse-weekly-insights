@@ -2,8 +2,8 @@
 
 Each function returns one block wrapped and labelled as data (FR-08): the claims register, the format rules, the
 customer themes with their code-made counts and verified quotes (never the raw calls), the product facts, the customer
-evidence, an angle, a draft and the checks it failed. The blocks state facts; the instructions that say what to do
-with them live in the step that sends the request.
+evidence, an angle, a draft, the checks it failed and, when the body's length failed, its word count. The blocks
+state facts; the instructions that say what to do with them live in the step that sends the request.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from ..contracts import (
     Theme,
 )
 from ..llm.data import wrap_data
-from ..text import is_verbatim
+from ..text import is_verbatim, word_count
 
 NONE = "(none)"
 PART_LABELS = {"cta": "call to action", "sign_off": "sign-off", "draft": "whole draft"}
@@ -141,6 +141,31 @@ def email(draft: Draft) -> str:
     """A draft as the second read sees it: every part with text, in reading order, without sources."""
     lines = [f"{label(part.name, part.index)}: {_one_line(part.text)}" for part in reading_order(draft)]
     return wrap_data("email", "\n".join(lines))
+
+
+def body_length(draft: Draft, rules: FormatRules) -> str:
+    """When the body has fewer or more words than the rules allow, how many it has, how many they ask for, and about
+    how many sentences to add or remove to reach the middle of the range (FR-14, FR-15); "" otherwise. The words are
+    counted as the checker counts them."""
+    low, high = rules.body_min_words, rules.body_max_words
+    count = sum(word_count(sentence.text) for sentence in draft.body)
+    if (low is None or count >= low) and (high is None or count <= high):
+        return ""
+    if low is not None and high is not None:
+        wanted, target = f"{low} to {high}", (low + high) // 2
+    else:
+        wanted, target = (f"at least {low}", low) if low is not None else (f"at most {high}", high or 0)
+    each = count / len(draft.body) if draft.body else 0.0
+    words = abs(target - count)
+    sentences = max(1, round(words / each)) if each else 1
+    lines = [
+        f"The body of your previous draft has {count} words in {len(draft.body)} sentences, about {round(each)} "
+        "words each.",
+        f"The format rules ask for {wanted} words.",
+        f"{'Add' if count < target else 'Remove'} about {words} words, about {sentences} sentence(s) as long as "
+        f"yours, so that the body has about {target} words.",
+    ]
+    return wrap_data("body_length", "\n".join(lines))
 
 
 def failures(checks: list[Check]) -> str:

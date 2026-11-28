@@ -61,8 +61,9 @@ _WRITING = (
     "- Respect every format rule. The body word count covers the body sentences only. When the rules give a range of "
     "words, aim for the middle of the range, and count the words of the body before you answer.\n"
     "- Use exactly as many proof points as the format rules ask for, and only proof points from the register. Copy a "
-    "proof point's approved wording exactly, add its qualifier in the same sentence so that every limiting element is "
-    "there, and cite its id.\n"
+    "proof point's approved wording exactly, add in the same sentence every one of its limiting elements, as its "
+    "qualifier writes them, and cite its id. A qualifier may also hold a note to the people who write emails, about "
+    "how to use the claim: such a note is for you, never part of the email.\n"
     "- No other result may appear: no other percentage, multiple, amount of money or promised improvement.\n"
     "- Never promise or guarantee an outcome, never mention future features, never name a competitor, and never make "
     "a claim the register does not allow. Use none of the words never to use.\n"
@@ -98,9 +99,11 @@ ANGLE_INSTRUCTIONS = "\n\n".join(
 REPAIR_INSTRUCTIONS = "\n\n".join(
     [
         _DATA + "\n- angle: the angle chosen for this email.\n- previous_draft: your previous draft, with its sources."
-        "\n- failures: the checks your previous draft failed.",
+        "\n- failures: the checks your previous draft failed.\n- body_length: when the body had too few or too many "
+        "words, how many it had and how many the rules ask for.",
         "Write the email again for the same angle. Fix every failure and keep what passed. When the body has too few "
-        "or too many words, add or remove whole sentences.",
+        "or too many words, add or remove whole sentences as body_length says, and count the words of the body again "
+        "before you answer.",
         _WRITING,
         DATA_RULE,
     ]
@@ -295,7 +298,9 @@ def _check_repair_and_read(
     checks = check_draft(draft, week.knowledge, week.source_texts, week.competitor_names)
     failures = [check for check in checks.checks if check.status is CheckStatus.RED]
     if failures:
-        data = "\n\n".join([week.data, render.angle(angle), render.previous_draft(draft), render.failures(failures)])
+        blocks = [week.data, render.angle(angle), render.previous_draft(draft), render.failures(failures)]
+        length = render.body_length(draft, week.knowledge.rules)  # "" when the body's length passed
+        data = "\n\n".join([*blocks, length] if length else blocks)
         written = client.ask(LLMRequest(REPAIR_STEP, REPAIR_INSTRUCTIONS, data, WrittenDraft)).value
         draft = _draft(written, angle.id, week.knowledge)
         checks = check_draft(draft, week.knowledge, week.source_texts, week.competitor_names)

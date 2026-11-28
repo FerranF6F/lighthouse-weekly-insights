@@ -433,6 +433,27 @@ def test_fr14_the_repair_request_holds_the_exact_failures():
     assert "sources: call_002" in data  # the previous draft, with what each part cites
 
 
+def test_fr14_a_body_with_too_few_words_gets_its_count_and_the_range_in_the_repair():
+    short = kit_draft()
+    short.body = short.body[:4]  # the first sentences only, well under the rules' range
+    count = sum(len(sentence.text.split()) for sentence in short.body)
+    client, provider = scripted(draft=[first_answer(short)], draft_repair=[kit_draft()], second_read=[NO_FLAGS])
+    write_draft(client, **kit_week())
+    rules = kit_week_knowledge().rules
+    data = provider.request("draft_repair").user
+    assert f"has {count} words in 4 sentences" in data
+    assert f"ask for {rules.body_min_words} to {rules.body_max_words} words" in data
+    assert f"Add about {(rules.body_min_words + rules.body_max_words) // 2 - count} words" in data
+
+
+def test_fr14_a_repair_for_other_failures_says_nothing_about_the_length():
+    client, provider = scripted(
+        draft=[first_answer(kit_draft(RED_SENTENCE))], draft_repair=[kit_draft()], second_read=[NO_FLAGS]
+    )
+    write_draft(client, **kit_week())
+    assert "body_length" not in provider.request("draft_repair").user
+
+
 def test_fr14_a_clean_draft_makes_no_repair_request():
     client, provider = scripted(draft=[first_answer()], second_read=[NO_FLAGS])
     result = write_draft(client, **kit_week())
