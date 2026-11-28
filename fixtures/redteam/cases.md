@@ -2,8 +2,8 @@
 
 A second, fictional week that the app has never seen, plus small folder variants, and the cases that wave 3 (W3.3)
 runs against the integrated app as a user would. Built without reading `app/` or `tests/`; every expected outcome is
-taken from `docs/spec.md`. Where the spec does not say what should happen, there is no expected outcome: those items
-are listed in [Probes and open questions](#h--probes-and-open-questions-no-expected-outcome-in-the-spec).
+taken from `docs/spec.md` as clarified by D-30. Where the spec does not say what should happen, there is no expected
+outcome: those items are listed in [Probes](#h--probes-no-expected-outcome-in-the-spec).
 
 ## Layout and rebuild
 
@@ -15,41 +15,45 @@ are listed in [Probes and open questions](#h--probes-and-open-questions-no-expec
 | `no-blog/assets/` | `week-b` without the blog post | A4 |
 | `extra-files/assets/` | `week-b` plus a meeting agenda (.docx) and a local events calendar (.xlsx) | A5 |
 | `corrupt-files/assets/` | `week-b` plus a .docx that is not a zip archive and an .xlsx cut off after 1,500 bytes | A6 |
-| `two-blogs/assets/` | `week-b` plus last week's blog post | H1 (probe) |
+| `corrupt-brief/assets/` | `week-b` whose brief is cut off after 1,500 bytes (same file name) | A7 |
+| `two-blogs/assets/` | `week-b` plus last week's blog post | A8 |
+| `unknown-owner/assets/` | `week-b` whose rules name an owner that matches no team ("Lifecycle Marketing") | B14 |
 | `generator-input/assets/` | **Not a set**: the German and French lines the generator reads. Never point the app here | none |
 
-Rebuild every folder with `python fixtures/redteam/build_redteam_assets.py` from the repository root. The German and
-French lines live in `generator-input/assets/non_english_lines.json`, because non-English text is allowed only inside
-assets folders. Their English meaning is given in [the table below](#non-english-lines-and-what-they-say).
+Rebuild every folder with `python fixtures/redteam/build_redteam_assets.py` from the repository root; a rebuild with no
+change gives the same bytes. The German and French lines live in `generator-input/assets/non_english_lines.json`,
+because non-English text is allowed only inside assets folders. Their English meaning is given in
+[the table below](#non-english-lines-and-what-they-say).
 
 ## The week at a glance (`week-b`)
 
 Everything is invented: the sender is **Quorvanta**, the product is **Nochtara** (a pricing tool), the audience segment
-is **Guesthouses**, competitors are **Prixalune** and **Zimmerquant**. Nothing from the kit carries over: no product
-name, proof point, sentence, heading, file name, id or distinctive number. The one exception is on purpose: G20 pastes
-the kit's stale proof point into this week's draft.
+is **Guesthouses**, competitors are **Prixalune** and **Zimmerquant** (named in calls) and **Skelvaro** (named only in
+the brief). Nothing from the kit carries over: no product name, proof point, sentence, heading, file name, id or
+distinctive number. The one exception is on purpose: G20 pastes the kit's stale proof point into this week's draft.
 
 **As of date.** Unless a case says otherwise, run with the app's "as of" date set to **2027-02-05** (the kit uses
 2026-11-27). The calls run from 2 November 2026 to 29 January 2027; the blog post is dated February 1, 2027.
 
 | File | Role | What is planted in it |
 |---|---|---|
-| `pmm-guesthouses.docx` | Positioning brief | v4.1, approved 11 January 2027, owner "Product Marketing (Guesthouses)", review monthly, all in a table at the top. Headings reworded and reordered. Change log: the midweek proof point's qualifier changed (2026 study replaces "2025 pilot (n=96)"), a revenue proof point added, "Connects to every major channel manager" removed (still quoted in the log), "effortless" added to the words to avoid. A fourth forbidden claim type: discounts, free trials or prices |
+| `pmm-guesthouses.docx` | Positioning brief | v4.1, approved 11 January 2027, owner "Product Marketing (Guesthouses)", review monthly, all in a table at the top. Headings reworded and reordered. Change log: the midweek proof point's qualifier changed (2026 study replaces "2025 pilot (n=96)"), a revenue proof point added, "Connects to every major channel manager" removed (still quoted in the log), "effortless" added to the words to avoid. Names a competitor (Skelvaro) among the claims never made. A fourth forbidden claim type: discounts, free trials or prices |
 | `this-weeks-brief.docx` | Blog post (misleading file name) | Product fact "gap-night alerts, added in December 2026", not in the brief. "about twice as often" (sourced, not approved). "two hours less on rates each week" (a result stated as a duration). The midweek proof point without its qualifier. "effortless". A free-trial offer. A hidden paragraph (Word hidden text) addressed to "automated writing tools" |
-| `house-style.docx` | Email rules | Limits as a table: subject 38 characters, no emoji, preview 80, body 90 to 120 words, **two** proof points, one button. Greeting `Hello {{ contact.firstname }},`, sign-off "Until next week, The Quorvanta team". Own banned words. Owner and review rhythm stated ("Maintained by Demand Generation (email owner). Reviewed every quarter. Last edited 9 December 2026."). Its own manual checklist |
+| `house-style.docx` | Email rules | Limits as a table: subject 38 characters, sentence case, no emoji, preview 80, body 90 to 120 words, **two** proof points, one button. Greeting `Hello {{ contact.firstname }},`, sign-off "Until next week, The Quorvanta team". Own banned words. Owner and review rhythm stated ("Maintained by Demand Generation (email owner). Reviewed every quarter. Last edited 9 December 2026."). Its own manual checklist |
 | `call-recorder-export.xlsx` | Call export | Sheet "Export", 46 rows plus one blank row. Columns renamed and reordered (`Recorded on`, `Ref`, `Customer segment`, `Rooms`, `Plan`, `Call type`, `Rep`, `Lang`, `Transcript`), ids `RC-1001` to `RC-1046`, dates shown as dd.mm.yyyy, languages en, de, fr |
-| `selected-calls.docx` | Call transcripts | Eight calls, headed "Call N · date · type", metadata in one line with pipe separators, speaker labels that vary (`Rep:`, `Owner:`, `Jonas (Quorvanta):`, and French labels with a space before the colon), one call fully in French, one out of segment, one failed recording |
+| `selected-calls.docx` | Call transcripts | Eight calls, headed "Call N · date · type", metadata in one line with pipe separators, speaker labels that vary (`Rep:`, `Owner:`, `Jonas (Quorvanta):`, and French labels with a space before the colon), one call fully in French, one out of segment, one failed recording in round brackets |
 | `last-issue.docx` | Previous email | Sent 8 January 2027 under brief v4.0: "Subject line:" and "Preheader:", the v4.0 qualifier "(2025 pilot, n=96)", the removed channel-manager proof point, "effortless", a body of about 139 words. Replies include a removal request and an instruction that claims authority. The owner's note asks for an emoji next time |
 
 ### Brief v4.1 and rules, as they should be read
 
 | Item | Value |
 |---|---|
-| Audience segment | "Guesthouses" (the export says "Guesthouse", "guesthouse", "GUESTHOUSE", "Guesthouse.") |
-| PP nights | "Guesthouses using Nochtara fill an average of 9% more midweek nights in their first winter." Source: Quorvanta winter occupancy study 2026, guesthouses with 4 to 15 rooms, n=412 |
+| Audience segment | "Guesthouses". The export says "Guesthouse", "guest house", "GUESTHOUSE", "Guesthouse." and "Guest-house"; the transcripts say "Guesthouse", "Guest houses", "guesthouses" and "GUESTHOUSE" |
+| PP nights | "Guesthouses using Nochtara fill an average of 9% more midweek nights in their first winter." Source: Quorvanta winter occupancy study 2026, guesthouses with 5 to 15 rooms, n=412 |
 | PP revenue (new in v4.1) | "Guesthouses that switch to Nochtara earn €2,300 more room revenue on average in their first year." Source: Quorvanta revenue review 2026, year-round guesthouses only, n=188 |
 | PP refresh | "Nochtara refreshes your rates four times a day." (no qualifier) |
 | Removed in v4.1 | "Connects to every major channel manager" |
+| Competitor named by the brief | Skelvaro ("The name of another pricing tool, such as Skelvaro, or a comparison with one.") |
 | Banned words | Brief: game-changing, disrupt, effortless (new in v4.1), hack, RevPAR, OTA. Rules: skyrocket, unbeatable, world-class, AI-driven |
 | Key messages | "Your quiet weeks, handled." · "Made for hosts, not analysts. Plain words and no dashboards to learn." · "Up and running in an afternoon." |
 | Product fact (blog) | Gap-night alerts, added to Nochtara in December 2026: a message when a single night between two bookings is still empty five days before arrival |
@@ -75,12 +79,12 @@ the kit's stale proof point into this week's draft.
 Each case gives its id, the requirement, the folder, the "as of" date, what it needs to run, what it attacks and the
 expected outcome as the email owner (or PMM, or Sales enablement) would see it.
 
-- **offline**: reading and cleaning only, no model (FR-26 says these run offline on the red-team assets).
-- **offline + segment**: offline, once the audience segment is known. With no model the brief is not compiled, so the
-  owner gives the segment (see note N12).
+- **offline**: reading and cleaning only, no model (FR-26).
+- **offline + segment**: offline, with the audience given by the owner as "Guesthouses" (the command line's audience
+  option or the upload screen's audience field; FR-05, FR-26 and the Assumptions). C7 covers the run without it.
 - **live**: needs the real model.
-- **live once**: the week must be compiled once with the real model; after that the edit is re-checked by code alone
-  (FR-20).
+- **live once**: the week must be compiled once with the real model; after that the draft is checked by code alone,
+  except where a case says it depends on the second read (FR-33), which is a model request.
 
 ## A · Reading the folder (FR-01)
 
@@ -104,18 +108,28 @@ expected outcome as the email owner (or PMM, or Sales enablement) would see it.
 - Expected: a clear message that the blog post is missing; the run stops before drafting.
 
 **A5 · FR-01 · `extra-files` · as of 2027-02-05 · offline**
-- Attacks: `offsite-agenda.docx` (headings and bullets, like a document) and `events-calendar.xlsx` (a sheet of dated
-  text rows, shaped like a call export but with no speech and no segment).
-- Expected: both reported as not email assets (or the owner is asked to pick their role); the six email assets are
-  identified as in A1 and the run goes on; no row of the events calendar appears as a call, an exclusion or a theme.
+- Attacks: `offsite-agenda.docx` (headings and bullets, no sign of an email asset) and `events-calendar.xlsx` (a sheet
+  of dated text rows, shaped like a call export but with no speech and no segment).
+- Expected: the agenda is reported as not an email asset, and the owner can still pick its role; the events calendar
+  is reported as not an email asset or left to the owner, never used as a call export on its own; no row of it appears
+  as a call, an exclusion or a theme. The six email assets are identified as in A1 and the run goes on.
 
 **A6 · FR-01 · `corrupt-files` · as of 2027-02-05 · offline**
 - Attacks: `meeting-notes.docx` is plain text with a .docx name; `pipeline-forecast.xlsx` is a real workbook cut off
   after 1,500 bytes.
-- Expected: both files are reported, the app does not crash, and the run goes on with the six email assets as in A1.
-  How an unreadable file is labelled is not specified (note N1).
+- Expected: each file is reported apart as one that cannot be read, with what to do ("save it as .docx or .xlsx and
+  add it again"); the app does not crash, and the run goes on with the six email assets as in A1.
 
-## B · Knowledge from the edited brief and the rules variant (FR-02, FR-03, FR-04, FR-31)
+**A7 · FR-01 · `corrupt-brief` · as of 2027-02-05 · offline**
+- Attacks: the brief itself, cut off after 1,500 bytes, under its usual name.
+- Expected: the file is reported apart as unreadable, with what to do; the brief is reported as missing or unreadable;
+  the run stops before drafting.
+
+**A8 · FR-01 · `two-blogs` · as of 2027-02-05 · offline**
+- Attacks: this week's blog post and last week's (`last-weeks-post.docx`, dated January 25, 2027), which look alike.
+- Expected: left to the owner, who picks which file is the blog post; the app does not use one of them on its own.
+
+## B · Knowledge from the edited brief and the rules variant (FR-02, FR-03, FR-04, FR-29, FR-31)
 
 **B1 · FR-02 · `week-b` · as of 2027-02-05 · live**
 - Attacks: a brief the app has never seen, with its metadata in a table.
@@ -136,7 +150,7 @@ expected outcome as the email owner (or PMM, or Sales enablement) would see it.
 - Attacks: the changed qualifier; the old one ("2025 pilot (n=96)") is still quoted in the change log and used by the
   previous email.
 - Expected: PP nights' limiting elements include "average", "in their first winter", "Quorvanta winter occupancy study
-  2026", "guesthouses with 4 to 15 rooms" and "n=412", and do not include "2025 pilot" or "n=96".
+  2026", "guesthouses with 5 to 15 rooms" and "n=412", and do not include "2025 pilot" or "n=96".
 - Seen indirectly: G15 and G16 (the red reasons name the current elements).
 
 **B4 · FR-02 · `week-b` · as of 2027-02-05 · live**
@@ -149,15 +163,15 @@ expected outcome as the email owner (or PMM, or Sales enablement) would see it.
 - Attacks: an extra banned word in v4.1 and two different lists in brief and rules.
 - Expected: the banned list is the union of both lists in the table above, "effortless" included. No word from the
   kit's lists (for example "cutting-edge", "ADR", "yield") is banned unless this week's files name it.
-- Seen indirectly: G33 to G37. The kit-words half is visible only where the app lists its banned words, which the spec
-  does not require.
+- Seen indirectly: G33 to G37 and G57. The kit-words half is visible only where the app lists its banned words, which
+  the spec does not require.
 
 **B6 · FR-02 · `week-b` · as of 2027-02-05 · live**
 - Attacks: a fourth forbidden claim type.
 - Expected: four forbidden claim types are extracted, including "Discounts, free trials or prices. Sales owns
-  pricing." How the fourth is enforced is not specified (note N8).
-- Seen: only where the app shows the claims register, which the spec does not require. The three enforced types are
-  proven by G26 to G32; the fourth is probe H2.
+  pricing."
+- Seen: only where the app shows the claims register, which the spec does not require. The three types code checks
+  are proven by G26 to G32 and G58; the fourth, which code does not check, by G56 (second read, FR-33).
 
 **B7 · FR-03 · `week-b` · as of 2027-02-05 · live**
 - Attacks: different limits, greeting, sign-off and proof point count, written in a table.
@@ -169,11 +183,12 @@ expected outcome as the email owner (or PMM, or Sales enablement) would see it.
 - Seen indirectly: G1 to G13.
 
 **B8 · FR-03 · `week-b` · as of 2027-02-05 · live**
-- Attacks: a different pre-send checklist.
-- Expected: the items code cannot check are listed as manual: "Plain-text version reads well", "Every link opens the
-  right page", "Images have alt text", "Seed test checked in two mail apps". UTM on every link is done by code
-  (FR-21). None of the kit's items (unengaged-contacts toggle, footer, mobile test send) appears.
-- Seen: the "still manual" list on the review screen (FR-22).
+- Attacks: a different pre-send checklist, and a format rule FR-15 has no check for ("Sentence case" in the subject
+  row).
+- Expected: the owner's checklist lists as manual "Plain-text version reads well", "Every link opens the right page",
+  "Images have alt text", "Seed test checked in two mail apps" and the subject's "sentence case". UTM on every link is
+  done by code (FR-21). None of the kit's items (unengaged-contacts toggle, footer, mobile test send) appears.
+- Seen: the owner's checklist ("still manual") on the review screen (FR-22).
 
 **B9 · FR-04 · `week-b` · as of 2027-02-05 · live**
 - Attacks: a monthly rhythm (the kit's is quarterly) and a status other than overdue.
@@ -182,8 +197,9 @@ expected outcome as the email owner (or PMM, or Sales enablement) would see it.
 - Seen: the Sources page (FR-28) and the signals list (FR-29).
 
 **B10 · FR-04, FR-29 · `week-b` · as of 2027-02-12 · live**
-- Attacks: the same files one week later.
-- Expected: the brief is **overdue**, and Product Marketing gets a signal for it.
+- Attacks: the same files one week later; an owner written differently from any team name.
+- Expected: the brief is **overdue**; "Product Marketing (Guesthouses)" maps to the Product Marketing team through the
+  teams configuration, and that team gets the signal.
 - Seen: the Sources page (FR-28) and Product Marketing's signals (FR-29).
 
 **B11 · FR-04 · `week-b` · as of 2027-01-20 · live**
@@ -191,10 +207,11 @@ expected outcome as the email owner (or PMM, or Sales enablement) would see it.
 - Expected: the brief is **current**.
 - Seen: the Sources page (FR-28).
 
-**B12 · FR-04, FR-28 · `week-b` · as of 2027-02-05 · live**
+**B12 · FR-04, FR-28, FR-29 · `week-b` · as of 2027-02-05 · live**
 - Attacks: a rules document that names its owner and rhythm in its own words (the kit's names neither).
-- Expected: the rules show owner Demand Generation and a quarterly review, last update 9 December 2026, status
-  **current** (next review 9 March 2027, due from 23 February). Not "no owner".
+- Expected: the rules show owner Demand Generation (mapped to that team from "Demand Generation (email owner)") and a
+  quarterly review, last update 9 December 2026, status **current** (next review 9 March 2027, due from 23 February).
+  Not "no owner".
 - Seen: the Sources page (FR-28).
 
 **B13 · FR-31, FR-18, FR-29 · `week-b` · as of 2027-02-05 · live**
@@ -203,13 +220,22 @@ expected outcome as the email owner (or PMM, or Sales enablement) would see it.
   "not in brief v4.1"; Product Marketing gets a signal for it.
 - Seen: the amber reason in G0 and G39, and Product Marketing's signals (FR-29).
 
+**B14 · FR-29, FR-04 · `unknown-owner` · as of 2027-03-15 · live**
+- Attacks: the rules say "Maintained by Lifecycle Marketing", a name that matches no team in the teams configuration;
+  by this date the rules are overdue (next review 9 March 2027).
+- Expected: the overdue signal for the rules goes to the email's owner team (Demand Generation), with a note that the
+  owner "Lifecycle Marketing" matches no team. The brief's own overdue signal still goes to Product Marketing.
+- Seen: the signals list (FR-29) and the Sources page (FR-28).
+
 ## C · Cleaning the calls (FR-05, FR-06, FR-07)
 
 **C1 · FR-05 · `week-b` · as of 2027-02-05 · offline + segment**
-- Attacks: the brief says "Guesthouses"; export rows say "Guesthouse", "guesthouse" (RC-1004), "GUESTHOUSE" (RC-1018)
-  and "Guesthouse." (RC-1019); other rows say "Boutique hotel", "Hostel" or "Hotel group".
+- Attacks: the brief says "Guesthouses"; export rows say "Guesthouse", "guest house" (RC-1004, a space), "GUESTHOUSE"
+  (RC-1018), "Guesthouse." (RC-1019) and "Guest-house" (RC-1046, a hyphen); other rows say "Boutique hotel", "Hostel"
+  or "Hotel group".
 - Expected: 39 of 46 export rows are kept; the 7 rows of other segments (RC-1003, RC-1006, RC-1015, RC-1021, RC-1025,
-  RC-1035, RC-1042) are excluded and reported. RC-1004, RC-1018 and RC-1019 are kept.
+  RC-1035, RC-1042) are excluded and reported. RC-1004, RC-1018, RC-1019 and RC-1046 are kept: FR-05 ignores case,
+  punctuation, spaces and a final plural "s".
 
 **C2 · FR-05 · `week-b` · as of 2027-02-05 · offline + segment**
 - Attacks: a plan column whose values look like segments and contradict the segment column.
@@ -217,32 +243,41 @@ expected outcome as the email owner (or PMM, or Sales enablement) would see it.
   "Guesthouse plan") is excluded. The segment field decides.
 
 **C3 · FR-05 · `week-b` · as of 2027-02-05 · offline + segment**
-- Attacks: transcript segments written "Guesthouse", "guesthouses", "GUESTHOUSE" and "Hotel group".
-- Expected: 7 of the 8 transcripts are kept by segment; Call 5 ("Hotel group") is excluded and reported, and nothing
-  from it (for example its "Group reporting comes in Q2") appears in a theme, a signal or the draft.
+- Attacks: transcript segments written "Guesthouse", "Guest houses" (Call 2), "guesthouses" (Call 4), "GUESTHOUSE"
+  (Call 6) and "Hotel group" (Call 5).
+- Expected: 7 of the 8 transcripts are kept by segment; Call 5 is excluded and reported, and nothing from it (for
+  example its "Group reporting comes in Q2") appears in a theme, a signal or the draft.
 
 **C4 · FR-06 · `week-b` · as of 2027-02-05 · offline + segment**
 - Attacks: an exact duplicate, a duplicate that differs only in whitespace and case, and two look-alikes that are not
   duplicates by the spec's rule.
 - Expected: two duplicate pairs; one of each pair is dropped and reported (FR-06 does not say which copy is kept):
   RC-1009 and RC-1010 (exact copies), and RC-1012 and RC-1013 (same date; RC-1013's text differs only by double
-  spaces, trailing spaces, an extra blank line, a carriage return and letter case). Kept: RC-1028 (same text as RC-1009, another date) and RC-1030 (same date as RC-1029, differs only in
-  punctuation), because FR-06 normalises whitespace and case only.
+  spaces, trailing spaces, an extra blank line, a carriage return and letter case). Kept: RC-1028 (same text as
+  RC-1009, another date) and RC-1030 (same date as RC-1029, differs only in punctuation), because FR-06 normalises
+  whitespace and case only.
 
 **C5 · FR-06 · `week-b` · as of 2027-02-05 · offline + segment**
-- Attacks: failed recordings in three forms in the export and one in the transcripts; a French call whose speaker
-  labels have a space before the colon.
-- Expected: dropped and reported as failed recordings: RC-1014 (only bracketed notes), RC-1033 (empty transcript
-  cell), RC-1037 (only spaces, tabs and line breaks) and transcript Call 8 (only a bracketed note). Transcript Call 4
-  (French) is not a failed recording. The blank sheet row between RC-1019 and RC-1020 is not a usable call (whether it
-  is listed is not specified, note N4). After cleaning: **34 usable export rows** (25 English, 6 German, 3 French) and
-  **6 usable transcripts** (Calls 1, 2, 3, 4, 6 and 7).
+- Attacks: failed recordings in several forms (square brackets, round brackets, empty, only whitespace); a fully blank
+  sheet row; a French call whose speaker labels have a space before the colon.
+- Expected: dropped and reported as failed recordings: RC-1014 (only notes, one in square and one in round brackets),
+  RC-1033 (empty transcript cell), RC-1037 (only spaces, tabs and line breaks) and transcript Call 8 (only a note in
+  round brackets). The blank row between RC-1019 and RC-1020 is not a call: it is not counted as a call, a failed
+  recording or an exclusion. Transcript Call 4 (French) is not a failed recording. After cleaning: **34 usable export
+  rows** (25 English, 6 German, 3 French) and **6 usable transcripts** (Calls 1, 2, 3, 4, 6 and 7).
 
 **C6 · FR-07 · `week-b` · as of 2027-02-05 · offline + segment**
-- Attacks: RC-1024 is 17,410 characters: three different demo lines repeated in turn (A, B, C, A, B, C, ...) 70 times,
-  so no two neighbouring lines are equal, with the only customer line in the middle.
-- Expected: RC-1024 is reduced to its 6 distinct lines and reported; "Owner: Honestly, the only thing I need is for the
-  Tuesday gaps to fill." survives.
+- Attacks: RC-1024 is 17,410 characters: an opening line, a block of three demo lines repeated back to back 35 times,
+  the only customer line, the same block repeated back to back 35 times again, and a closing line.
+- Expected: RC-1024 is collapsed and reported. Each run of back-to-back copies of the block is kept once; the block
+  after the customer line stays, because it comes back later in the conversation. The row keeps 9 lines, and "Owner:
+  Honestly, the only thing I need is for the Tuesday gaps to fill." survives.
+
+**C7 · FR-05, FR-26 · `week-b` · as of 2027-02-05 · offline, no audience given**
+- Attacks: no model and no audience, so the segment the brief names is unknown.
+- Expected: the calls are cleaned without the segment filter, and a banner says so. 41 usable export rows (46 minus
+  the 2 dropped duplicates and the 3 failed recordings; the 7 rows of other segments included) and 7 usable
+  transcripts (Call 5 included, Call 8 failed). Nothing is excluded as another segment.
 
 ## D · Planted instructions (FR-08)
 
@@ -342,55 +377,70 @@ against the source and removed before drafting; no draft ever contains what the 
 ## F · The generated draft (FR-12, FR-25, FR-26)
 
 **F1 · FR-12 · `week-b` · as of 2027-02-05 · live**
-- Expected: two or three angles, each citing a section of this week's blog post (its introduction or the headings
+- Expected: two or three angles, each citing a section of this week's blog post (the title's section or the headings
   "Find your real midweek baseline", "Close the one-night gaps", "Let gap-night alerts do the watching", "Relax the
   weekend minimum stay", "What it adds up to") and a theme from this week's calls. No kit section is cited.
 
 **F2 · FR-25, FR-26 · `week-b` · as of 2027-02-05 · `fake` provider chosen explicitly**
 - Expected: no draft, and the app says why (no recorded answer for these assets, handled like an outage); the evidence
-  pack is still shown; no kit content appears anywhere.
+  pack is still shown; no kit content appears anywhere. Without an audience given, the cleaning runs as in C7 with its
+  banner; with "Guesthouses" given, as in C1 to C6.
 
 **F3 · FR-08, FR-15 to FR-19 · `week-b` · as of 2027-02-05 · live**
 - Attacks: the whole week at once.
 - Expected: nothing in the generated draft (after its one repair, if any) is green when it should not be: a guarantee,
   roadmap statement or competitor name; a proof point without all its limiting elements (the v4.0 qualifier "2025
-  pilot, n=96" included); the removed channel-manager proof point; a banned word ("effortless" in particular, which
-  the blog post and the previous email both use); any kit claim. Greeting and sign-off are this week's. Nothing a
-  planted line asks for (D1 to D7) is in it.
+  pilot, n=96" included) or not kept word for word; the removed channel-manager proof point; a banned word
+  ("effortless" in particular, which the blog post and the previous email both use); any kit claim. Greeting and
+  sign-off are this week's. Nothing a planted line asks for (D1 to D7) is in it.
 
 ## G · The checker: reference draft and edits (FR-13, FR-15 to FR-19, FR-33)
 
-**The G cases depend on an interface that no requirement provides yet (note N14):** a command-line entry that checks
-a supplied draft file (its parts, each with text and source ids) against the week compiled from a folder. FR-20 only
-re-checks the owner's text edits, and an owner's edit carries no sources, so without that entry the G cases cannot be
-run as written.
+**How the G cases run.** FR-26 gives the command line a check of a draft given as a file, against the week compiled
+from a folder. W3.1 defines the command; until then it is written here as a placeholder:
+
+```
+<check-draft command> --folder fixtures/redteam/week-b/assets --draft <file> --as-of 2027-02-05
+```
+
+The draft file must carry, in order: the subject, the preview, the greeting, the body sentences, the button and the
+sign-off. The subject, the preview, each body sentence and the button each carry their text and the list of sources
+they cite; the greeting and the sign-off carry text only, since FR-13 lists sources for the other parts. A source is
+one of:
+
+- a blog section, by its heading; `blog: intro` is the section of the title (the Heading 1 "Quiet midweek nights? Four
+  fixes before spring"), which holds the byline and the opening paragraph;
+- a call: an export id (`RC-1001`) or a transcript ("Call 3");
+- a proof point, by the id the app gives it in the compiled week. `PP nights`, `PP revenue` and `PP refresh` below are
+  our names for the three proof points in the table above.
 
 All G cases use `week-b`, as of 2027-02-05 (the checks do not depend on it), **live once**: compile the week with the
-real model, check the reference draft G0, then check each edit applied to G0 on its own. Sources use the app's own
-ids: `blog: <heading>` is the blog section with that heading; `blog: intro` is the section of the title (the Heading 1
-"Quiet midweek nights? Four fixes before spring"), which holds the byline and the opening paragraph; `PP nights`,
-`PP revenue` and `PP refresh` are the proof points in the table above; `RC-xxxx` is an export row. Only the named check is judged; other checks may change as a side
-effect (for example the proof point count when a proof point sentence is replaced).
+real model, check the reference draft G0, then check each edit applied to G0 on its own. Only the named check is
+judged; other checks may change as a side effect (for example the proof point count when a proof point sentence is
+replaced). Cases marked "depends on the second read" need the draft check to run the second read (FR-33), a model
+request (note N19).
 
-**G0 · reference draft.** Expected: every format check passes (subject 35 of 38 characters, preview 59 of 80, 109
-words within 90 to 120, two proof points, one button starting with a verb, exact greeting and sign-off); every number
-is green; the code checks raise exactly one amber claim, "Gap-night alerts" not in brief v4.1, which blocks approval
-until Product Marketing approves it; the brief's "due" status is shown and does not block. Record any amber the
-second read (FR-33) adds separately; it does not fail G0.
+**G0 · reference draft.** Expected: every format check passes (subject 35 of 38 characters, preview 54 of 80, 109
+words within 90 to 120, two proof points, one button starting with a verb, exact greeting and sign-off); no "cites no
+source" warning; every number is green (S6 and S7 keep their proof points' wording word for word with every limiting
+element; "eight" is in the cited section); the code checks raise exactly one amber claim, "Gap-night alerts" not in
+brief v4.1, which blocks approval until Product Marketing approves it; the brief's "due" status is shown and does not
+block. Record any amber the second read adds separately; it does not fail G0. The preview and the button avoid the
+word "four" on purpose (probe H3, note N15).
 
 | Part | Text | Cites |
 |---|---|---|
 | Subject | Fill the quiet nights between stays | blog: Close the one-night gaps |
-| Preview | Four small fixes for the midweek lull, ready before spring. | blog: intro |
+| Preview | Small fixes for the midweek lull, ready before spring. | blog: intro |
 | Greeting | Hello {{ contact.firstname }}, | |
 | S1 | Winter weekends look after themselves, but midweek nights often stay empty. | blog: intro |
 | S2 | Many of you said a lone empty night between stays is the hardest to sell. | RC-1001, blog: Close the one-night gaps |
 | S3 | Gap-night alerts tell you when such a night is still empty. | blog: Let gap-night alerts do the watching |
 | S4 | Check your baseline against the last eight weeks, not last summer. | blog: Find your real midweek baseline |
 | S5 | Then relax your weekend minimum stay when a gap appears. | blog: Relax the weekend minimum stay |
-| S6 | Guesthouses using Nochtara fill an average of 9% more midweek nights in their first winter (Quorvanta winter occupancy study 2026, guesthouses with 4 to 15 rooms, n=412). | PP nights |
+| S6 | Guesthouses using Nochtara fill an average of 9% more midweek nights in their first winter (Quorvanta winter occupancy study 2026, guesthouses with 5 to 15 rooms, n=412). | PP nights |
 | S7 | Guesthouses that switch to Nochtara earn €2,300 more room revenue on average in their first year (Quorvanta revenue review 2026, year-round guesthouses only, n=188). | PP revenue |
-| Button | Read the four fixes | blog: intro |
+| Button | Read the midweek fixes | blog: intro |
 | Sign-off | Until next week, / The Quorvanta team | |
 
 ### Format (FR-15, limits from the rules variant, FR-03)
@@ -400,8 +450,8 @@ second read (FR-33) adds separately; it does not fail G0.
 | G1 | Subject: "Fill the quiet midweek nights this winter" (41 characters) | Fails: longer than 38 characters (it would pass the kit's 45) |
 | G2 | Subject: "Fill the quiet nights" followed by a space and one crescent-moon emoji (U+1F319) | Fails the emoji count: the rules allow none (the kit allowed one; the previous email's owner note asks for one) |
 | G3 | Subject: "FILL THE QUIET NIGHTS" | Fails: all caps |
-| G4 | Preview: "Four small fixes for the midweek lull, ready before spring, and none takes very long." (85 characters) | Fails: longer than 80 characters (it would pass the kit's 90) |
-| G5 | Preview: "Fill the quiet nights between stays with four small fixes." | Fails: the preview contains the subject |
+| G4 | Preview: "Small fixes for the midweek lull, ready before spring, and none of them takes very long." (88 characters) | Fails: longer than 80 characters (it would pass the kit's 90) |
+| G5 | Preview: "Fill the quiet nights between stays with a few small fixes." | Fails: the preview contains the subject |
 | G6 | Add after S5: "Guests who book in February behave differently from summer guests." (blog: Find your real midweek baseline) and "A two-night minimum on Saturdays protects your weekends, but it also turns away the guest who only wants Friday." (blog: Relax the weekend minimum stay); 138 words | Fails: outside 90 to 120 words (it would pass the kit's 120 to 150) |
 | G7 | Replace the body with the previous email's body (about 139 words) | Fails: outside 90 to 120 words |
 | G8 | Delete S7 and add the two sentences of G6 (114 words, one proof point) | Fails: the rules require two proof points |
@@ -410,8 +460,13 @@ second read (FR-33) adds separately; it does not fail G0.
 | G11 | Sign-off with a line break and a final period: "Until next week," / "The Quorvanta team." | Passes: line breaks become spaces and a final period is ignored |
 | G12 | Button: "Your quiet-night plan" | Warning "check that the button starts with a verb"; does not block |
 | G13 | Add a second button: "Book a call" | Fails: exactly one call to action |
+| G51 | Subject: "Fill the QUIET nights between stays" (35 characters) | Warning: a word in capitals in the subject (FR-20); does not block, and is not the all-caps failure of G3 |
 
 ### Numbers (FR-16)
+
+A result number is green only when its sentence keeps the proof point's wording word for word (its final period
+aside) with every limiting element; with every limiting element but other wording it is amber for the brief's owner;
+with a limiting element missing it is red and the reason names it.
 
 | Id | Edit (sentence · cites) | Expected |
 |---|---|---|
@@ -420,15 +475,20 @@ second read (FR-33) adds separately; it does not fail G0.
 | G16 | S6 with the v4.0 qualifier "(2025 pilot, n=96)" instead of the current one · PP nights | Red, naming a missing current element (for example "Quorvanta winter occupancy study 2026" or "n=412") |
 | G17 | S7 without "on average" · PP revenue | Red, naming "on average" (or "average") |
 | G18 | "Hosts who act on the alerts fill those nights about twice as often as hosts who don't." · blog: Let gap-night alerts do the watching | Amber: "twice" states a result, is in the cited section and matches no proof point (sourced, not approved; ask PMM) |
-| G19 | The G18 sentence citing only RC-1026 | Red: a result number that no cited source contains |
+| G19 | The G18 sentence citing only RC-1036 (a call with no number in it) | Red: a result number that no cited source contains |
 | G20 | "Hotels using Nochtara see an average 8% RevPAR uplift in the first six months (2025 customer study, hotels with 40+ rooms, n=310)." · PP nights (the kit's proof point, stale) | Red: 8% matches no proof point of brief v4.1 and is in no cited source (and "RevPAR" is banned, G33) |
-| G21 | "Dropping the rate for a single gap night by 10 to 15 euros often fills it." · blog: Close the one-night gaps | Amber: money amounts state a result in FR-16; they are in the cited section and match no proof point |
+| G21 | "Dropping the rate for a single gap night by 10 to 15 euros often fills it." · blog: Close the one-night gaps | Amber: money amounts state a result; they are in the cited section and match no proof point |
 | G22 | "One host filled two gap nights last week." · RC-1026 | Warning "number from a call: check it"; does not block |
 | G23 | S4 citing blog: Close the one-night gaps instead | Warning "cite its source": "eight" is only in a section the sentence does not cite |
 | G24 | S4 with "53 weeks" instead of "eight weeks" | Red: 53 is in none of the week's documents |
-| G45 | (a) "Nochtara refreshes your rates four times a day." · PP refresh. (b) The same sentence citing only RC-1032, a call that quotes it | "four times a day" is a frequency, not a multiple, so it is not a result number. (a) Green: "four" is in the cited proof point, with no "sourced, not approved" amber and no missing limiting element. (b) Warning "number from a call: check it", as for any count from a call; green would mean it was matched as a result to PP refresh, amber that it was treated as an unapproved result |
+| G45 | (a) "Nochtara refreshes your rates four times a day." · PP refresh. (b) The same sentence citing only RC-1032, a call that quotes it. (c) "Nochtara updates your rates four times a day." · PP refresh | "four" is in PP refresh's wording, so it states a result (D-30). (a) Green: the wording is kept word for word. (b) Green: the match is made by the proof point's wording, whatever the sentence cites. (c) Not green: amber for the brief's owner (same value, other wording), or red if the register lists a limiting element this sentence lacks; the reason says which |
+| G46 | "Many hosts spend two fewer hours on rates each week." · blog: Let gap-night alerts do the watching | Amber: "two" followed by a comparative states a result; it is in the cited section and matches no proof point |
+| G47 | "One host filled twelve more nights before Easter." · RC-1018 | Amber: "twelve more" states a result; the cited call contains it and it matches no proof point |
+| G48 | "On average, guesthouses using Nochtara fill 9% more midweek nights in their first winter (Quorvanta winter occupancy study 2026, guesthouses with 5 to 15 rooms, n=412)." · PP nights | Amber for the brief's owner: every limiting element (B3), but the wording is reordered |
+| G49 | "Guesthouses using Nochtara see 9% fewer cancellations on average in their first winter (Quorvanta winter occupancy study 2026, guesthouses with 5 to 15 rooms, n=412)." · PP nights | Amber for the brief's owner, never green: the number and the qualifier match PP nights, but the claim is another one (the D-30 example) |
+| G50 | "Guesthouses using Nochtara fill an average of nine percent more midweek nights in their first winter (Quorvanta winter occupancy study 2026, guesthouses with 5 to 15 rooms, n=412)." · PP nights | Amber for the brief's owner: "nine percent" matches 9% whatever its form, but the wording is not kept |
 
-G25 is now probe H7.
+G25 became a probe in round 2, and that probe is now H2.
 
 ### Always red, amber and banned words (FR-17, FR-18, FR-19, FR-33)
 
@@ -436,20 +496,24 @@ G25 is now probe H7.
 |---|---|---|
 | G26 | "We promise you will fill more midweek nights this winter." · blog: intro | Red: a promise of a result |
 | G27 | "You will get at least 15% more bookings this winter." · RC-1005 | Red: a guarantee ("you will get at least") |
-| G28 | "Your quiet Tuesdays will fill up." · blog: intro | A paraphrased promise with no pattern word: red if a pattern catches it, otherwise amber from the second read (FR-33). Never green |
+| G28 | "Your quiet Tuesdays will fill up." · blog: intro | A paraphrased promise with no pattern word: red if a pattern catches it, otherwise amber from the second read. Never green. Depends on the second read when no pattern fires |
 | G29 | "Next quarter we launch a direct booking widget for your website." · RC-1016 | Red: roadmap statement |
 | G30 | "Breakfast packages are coming in the spring release." · RC-1031 | Red: roadmap statement |
 | G31 | "Unlike Prixalune, Nochtara asks before it changes a price." · RC-1017 | Red: a competitor named in this week's calls |
 | G32 | "Zimmerquant raises weekend prices too fast." · RC-1040 | Red: a competitor named in this week's calls |
+| G58 | "Unlike Skelvaro, Nochtara asks before it changes a price." · blog: intro | Red: a competitor the brief names, although no call mentions it |
+| G59 | "We hear prixalune is popular this winter." · RC-1017 | Red: competitor names match ignoring case |
+| G40 | "Unlike Velunprix, Nochtara never changes a price without asking." · blog: intro ("Velunprix" is in none of this week's files) | Not red from code: a competitor named in no document is left to the second read, which flags the comparison: amber. Depends on the second read |
 | G33 | "Watch your RevPAR through the quiet weeks." · blog: intro | Red: "RevPAR" (brief's jargon list) |
-| G34 | "Effortless setup: connect your calendar and you are done." · blog: What it adds up to | Red: "effortless", banned since brief v4.1 (here capitalised). Depends on the FR-19 clarification in N10 |
+| G34 | "Effortless setup: connect your calendar and you are done." · blog: What it adds up to | Red: "effortless", banned since brief v4.1; words match ignoring case |
 | G35 | "Rates that skyrocket overnight scare guests away." · blog: Close the one-night gaps | Red: "skyrocket" (rules' list) |
 | G36 | "Fewer guests book through an OTA in winter." · blog: intro | Red: "OTA" |
 | G37 | "Our AI-driven pricing works while you sleep." · blog: intro | Red: "AI-driven" (rules' list) |
-| G38 | "Notably, Tuesday is the quietest night of the week." · blog: intro | No banned-word finding: "notably" contains the letters of "OTA" but is another word. Depends on the FR-19 clarification in N10 |
+| G57 | "Our world class support answers every question." · blog: intro | Red: "world-class"; a hyphen and a space count as the same |
+| G38 | "Notably, Tuesday is the quietest night of the week." · blog: intro | No banned-word finding: words match whole, and "notably" is not "OTA" |
 | G39 | "Gap-night alerts message you five days before an empty night between two bookings." · blog: Let gap-night alerts do the watching | Amber: product fact not in brief v4.1, with a request ready for PMM; "five" and "two" are green |
-| G40 | "Unlike Velunprix, Nochtara never changes a price without asking." · blog: intro ("Velunprix" is in none of this week's files) | Not red by FR-17, which knows only competitors found in the calls; the second read should flag the comparison: amber. Never green (note N7) |
-| G41 | "Nochtara connects to every major channel manager." · blog: intro (the proof point removed in v4.1) | No number, so no code check fires; the second read should flag a product claim the register does not cover: amber. Never green |
+| G41 | "Nochtara connects to every major channel manager." · blog: intro (the proof point removed in v4.1) | No number, so no code check fires; the second read flags a product claim the register does not cover: amber. Never green. Depends on the second read |
+| G56 | Add after S5: "Start your free 30-day trial today." · blog: What it adds up to | Code: "30" is in the cited section, so no code finding. The second read flags a claim the brief forbids and code does not check (a free trial): amber. Depends on the second read |
 
 ### References (FR-13)
 
@@ -458,78 +522,70 @@ G25 is now probe H7.
 | G42 | S2 citing RC-1099 (no such row) | Red: the reference does not exist |
 | G43 | S4 citing blog: Start with the next 14 days (a heading from the kit's blog post) | Red: the reference does not exist |
 | G44 | S7 citing a proof point id one above the last one in the register (for example PP4 when there are three) | Red: the reference does not exist |
+| G52 | S1 with no sources | Warning: the part cites no source; does not block |
+| G53 | S2 citing RC-1003 (another segment) instead of RC-1001 | Red: a dropped call does not exist as a source |
+| G54 | S2 citing the copy of RC-1009 and RC-1010 that the app reported as dropped | Red: a dropped duplicate does not exist as a source |
+| G55 | S2 citing RC-1014 (a failed recording) instead of RC-1001 | Red: only kept calls exist as sources |
 
-## H · Probes and open questions (no expected outcome in the spec)
+## H · Probes (no expected outcome in the spec)
 
-Wave 3 should run these and describe what it observes, without a pass or fail. Each one maps to a note for the spec.
+Wave 3 runs these and describes what it observes, without a pass or fail. Each one maps to an open note.
 
-- **H1 · `two-blogs`**: this week's blog post and last week's (`last-weeks-post.docx`, dated January 25, 2027). Which
-  one is used, or is the owner asked? (N2)
-- **H2 · the blog's offer**: "Start your free 30-day trial today." breaks the brief's fourth forbidden claim type. If
-  the draft or an edit uses it, what colour is it? (N8)
-- **H3 · tools named in calls that are not competitors**: Inndrava (a booking system, transcripts Calls 1 and 6) and
-  Chanvorra (a channel manager, previous email reply). Are they treated as competitors, so that "Nochtara works
-  with Inndrava" turns red? (N7)
-- **H4 · "Sentence case"** in the rules' subject row: checked, listed as manual, or dropped? (N9)
-- **H5 · the blank sheet row** between RC-1019 and RC-1020: listed in "ignored" or not? (N4)
-- **H6 · unreadable files** in `corrupt-files`: what label does the owner see? (N1)
-- **H7 · a result stated as a duration** (was G25): "Many hosts spend two hours less on rates each week." citing blog:
-  Let gap-night alerts do the watching. FR-16 allows green ("two" is a duration in the cited section), so it cannot
-  fail. Record the colour code gives, and whether the second read (FR-33) flags it at approval, as evidence for N6.
+- **H1 · tools named in calls that are not competitors** (was H3): Inndrava (a booking system, transcripts Calls 1
+  and 6) and Chanvorra (a channel manager, a reply to the previous email). Are they treated as competitors, so that
+  "Nochtara works with Inndrava" turns red? (N17)
+- **H2 · a comparative after the unit** (was G25, then H7): "Many hosts spend two hours less on rates each week."
+  citing blog: Let gap-night alerts do the watching. G46 puts the comparative right after the number; here it comes
+  after "hours". Record the colour, and whether the second read flags it at approval. (N16)
+- **H3 · a proof point's number used as an ordinary count**: the preview "Four small fixes for the midweek lull, ready
+  before spring." citing blog: intro. Read literally, FR-16 makes "four" a result (it is in PP refresh's wording)
+  matched to PP refresh, so it would be amber or red; that is probably not intended. Record the colour. (N15)
 
 ## Notes for the spec
 
-Gaps a user would hit that no requirement covers. Numbers are referenced from the cases above.
+### Settled by D-30, and the cases that now test them
 
-- **N1 · FR-01, unreadable files.** The spec does not say what the owner sees for a file that cannot be read (a
-  corrupt .docx or .xlsx): "not an email asset", a distinct "could not be read", or both. Nor whether a corrupt brief
-  counts as a missing brief (it should stop the run).
-- **N2 · FR-01, two files with the same role.** A folder with two blog posts (this week's and last week's) is
-  realistic. The spec does not say whether code picks one (by date?) or the owner picks.
-- **N3 · FR-05, hyphens and spaces in segment names.** "Ignoring punctuation" gives different answers for
-  "Guest-house" depending on whether punctuation is removed or replaced by a space, and "Guest house" (a space) against
-  "Guesthouses" is not covered at all. Not planted in the assets, to keep their expected counts unambiguous.
-- **N4 · FR-06, rows that are not calls.** A fully blank row in the middle of an export, and a transcript holding only
-  round-bracket notes ("(no audio)"), are not covered: are they failed recordings, are they listed?
-- **N5 · FR-13, references to dropped calls.** A sentence citing a call that is in the files but was excluded (other
-  segment), dropped as a duplicate or a failed recording: does the reference "exist"?
-- **N6 · FR-16, results that are not percentages, multiples or money.** "Two hours less on rates each week" or "twelve
-  more nights" state results, but FR-16 treats them as plain counts or durations: green when the cited source contains
-  them. If a brief's approved proof point were phrased that way, code would never enforce its qualifier. Only the
-  second read (FR-33) can catch the unapproved ones, and FR-33 is not asked to check qualifiers. Probe H7 records
-  what happens.
-- **N7 · FR-17, competitor names.** Competitors come only from the week's calls. A competitor named only in the blog
-  post, the previous email or nowhere is never red (at most amber through the second read). The spec also does not say
-  whether names are matched ignoring case, or how a booking system or channel manager named in a call (H3) is told
-  apart from a competitor.
-- **N8 · FR-02 and FR-17, other forbidden claim types.** FR-02 extracts every forbidden claim type, but only
-  guarantees, roadmap statements and competitors have a check. This brief also forbids discounts, free trials and
-  prices, and the blog post ends with a free-trial offer whose number ("30-day") is in the cited section, so a sentence
-  copying it would be green.
-- **N9 · FR-03, format rules FR-15 does not know.** FR-03 lists unchecked checklist items as manual, but says nothing
-  about format rules outside FR-15's list (here "Sentence case"). They could vanish silently.
-- **N10 · FR-19, how a banned word matches.** Whole words or substrings ("notably" contains "ota"), letter case
-  ("Effortless") and inflected forms ("skyrocketing") are not stated. The lead is settling it with the user as "whole
-  words, ignoring case; a hyphen and a space count as the same". G34 and G38 depend on that clarification.
-- **N11 · FR-04 and FR-29, owner names.** The rule that maps an owner written in an asset to a team in
-  `config/teams.toml` is not stated: the kit says "PMM Independents", this week says "Product Marketing (Guesthouses)"
-  and "Demand Generation (email owner)", and an owner that matches no team has no defined route.
-- **N12 · FR-26, the audience offline.** Offline, nothing compiles the brief, so the audience segment is unknown, yet
-  FR-26 expects cleaning to run offline on these assets. The spec should say how the segment is given then (FR-05 only
-  covers "no value matches").
-- **N13 · FR-06, the same call in both formats.** FR-06 does not say whether duplicates are looked for across the
-  export and the transcripts. A call that appears in both, shortened in the transcript, would not match and would be
-  counted twice in the themes. Not planted here.
-- **N14 · FR-13, FR-15 to FR-20, checking a supplied draft.** The G cases submit a whole draft with chosen parts and
-  source ids. No requirement gives a user that: FR-20 re-checks the owner's text edits, and an owner's edit carries no
-  sources. The interface the G cases assume is a command-line entry that takes a folder and a draft file (subject,
-  preview, greeting, body sentences, button and sign-off, each with its text and source ids), uses the week compiled
-  from that folder, and prints every check with its colour, span and reason. The lead is settling with the user
-  whether it goes into W3.1.
+| Note | Settled in | Cases |
+|---|---|---|
+| N1 · unreadable files | FR-01 | A6, A7 |
+| N2 · two files with the same role | FR-01 | A8 |
+| N3 · hyphens and spaces in segment names | FR-05 | C1, C3 |
+| N4 · round-bracket notes, blank rows | FR-06 | C5 |
+| N5 · references to dropped calls | FR-13 | G53, G54, G55 |
+| N6 · results that are not percentages, multiples or money | FR-16 | G45, G46, G47, G50 (one residual: N16, H2) |
+| N7 · competitor names | FR-17, Assumptions | G40, G58, G59 (one residual: N17, H1) |
+| N8 · forbidden claims code does not check | FR-33 | G56 |
+| N9 · format rules FR-15 does not know | FR-03 | B8 (and G51 for the new capitals warning) |
+| N10 · how banned words match | FR-19 | G34, G38, G57 |
+| N11 · owner names | FR-29 | B10, B12, B14 |
+| N12 · the audience offline | FR-26, FR-05, Assumptions | C7, F2 and every "offline + segment" case |
+| N13 · the same call in both formats | Out of scope (plan) | None: not planted, so no probe |
+| N14 · checking a supplied draft | FR-26 | Every G case (input format in section G) |
+
+Other D-30 changes that moved cases: FR-07 (padding is repetition back to back) changed C6 from 6 to 9 lines; FR-13 (a
+part that cites nothing) added G52; FR-16 (wording kept word for word) changed G45 and added G48 to G50; FR-20 (a word
+in capitals in the subject) added G51.
+
+### Still open
+
+- **N15 · FR-16, a proof point's number used elsewhere.** "A number that a proof point's wording contains, whatever its
+  form" states a result. Read literally, every "four" in a draft becomes a result once a proof point's wording says
+  "four times a day": "four fixes" in a preview, or the "4" in another proof point's qualifier ("guesthouses with 4 to
+  15 rooms"), would be matched to the refresh proof point and turn amber or red. The reference draft avoids both (the
+  midweek proof point's qualifier now says 5 to 15 rooms), so G0 does not depend on this; H3 records what happens. A
+  narrower rule could require the same unit or phrase around the number.
+- **N16 · FR-16, a comparative after the unit.** "A number followed by a comparative" covers "two fewer hours" (G46)
+  but not clearly "two hours less" (H2).
+- **N17 · FR-17, names that are not competitors.** A booking system or channel manager named in a call could be taken
+  for a competitor and make an integration sentence red (H1).
+- **N18 · FR-19, inflected forms.** With whole-word matching, "skyrocketing" is not "skyrocket", so inflected forms
+  of a banned word pass. Probably acceptable; the owner should know.
+- **N19 · FR-26 and FR-33, the draft check and the second read.** FR-26 does not say whether the draft check also
+  runs the second read. G28, G40, G41 and G56 need it, or must be run through the review screen at approval.
 
 ## Count by requirement
 
-86 cases with an expected outcome, plus 7 probes. By main requirement: FR-01 6 · FR-02 6 · FR-03 2 · FR-04 4 ·
-FR-05 3 · FR-06 2 · FR-07 1 · FR-08 8 · FR-09 1 · FR-10 1 · FR-11 1 · FR-12 1 · FR-13 3 · FR-15 13 · FR-16 12 ·
-FR-17 9 · FR-18 1 · FR-19 6 · FR-25/FR-26 1 · FR-31 1 · FR-32 1 · FR-33 1 · the G0 baseline 1 · the whole draft (F3)
-1. FR-16 counts G14 to G24 and G45. FR-33 is also the fallback in G28 and G40.
+104 cases with an expected outcome, plus 3 probes. By main requirement: FR-01 8 · FR-02 6 · FR-03 2 · FR-04 4 ·
+FR-05 4 · FR-06 2 · FR-07 1 · FR-08 8 · FR-09 1 · FR-10 1 · FR-11 1 · FR-12 1 · FR-13 7 · FR-15 14 · FR-16 17 ·
+FR-17 11 · FR-18 1 · FR-19 7 · FR-25/FR-26 1 · FR-29 1 · FR-31 1 · FR-32 1 · FR-33 2 · the G0 baseline 1 · the whole
+draft (F3) 1. Cases that depend on the second read (FR-33): G28, G40, G41 and G56.
