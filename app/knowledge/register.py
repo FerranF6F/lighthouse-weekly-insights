@@ -1,7 +1,7 @@
 """Step 2 · Compile the knowledge: the claims register, verified against the brief (FR-02).
 
 The model proposes; code keeps only what the brief holds word for word, puts it in the brief's order, gives the ids
-and applies the safety net on limiting elements (D-33).
+and applies the safety nets on limiting elements (D-33, D-34).
 """
 
 from __future__ import annotations
@@ -21,14 +21,15 @@ from ..contracts import (
 )
 from ..text import comparable, is_verbatim, normalise
 from .answer import BriefAnswer, ProofPointAnswer
-from .verify import Document, Verifier, unique, unquote
+from .verify import QUOTES, Document, Verifier, unique, unquote
 
 _QUOTED = re.compile(r"[\"“]([^\"“”]+)[\"”]")  # a text in double quotation marks
-# Numbers as English writes them, in digits or in words, as the safety net looks for them in a qualifier.
+# Numbers as English writes them, in digits or in words, as the safety nets look for them in a qualifier or a line.
 _NUMBER = re.compile(
     r"\d+(?:[.,]\d+)*|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen"
     r"|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred"
-    r"|thousand|million)\b"
+    r"|thousand|million)\b",
+    re.IGNORECASE,
 )
 
 
@@ -116,14 +117,16 @@ def _proof_points(items: list[ProofPointAnswer], brief: Document, check: Verifie
         else:
             entries[comparable(wording)] = _Entry(wording, qualifier, list(item.limiting_elements))
     ordered = sorted(entries.values(), key=lambda entry: brief.position(entry.wording))
-    return [_limited(f"PP{n}", entry, check) for n, entry in enumerate(ordered, 1)]
+    return [_limited(f"PP{n}", entry, brief, check) for n, entry in enumerate(ordered, 1)]
 
 
-def _limited(pp_id: str, entry: _Entry, check: Verifier) -> ProofPoint:
+def _limited(pp_id: str, entry: _Entry, brief: Document, check: Verifier) -> ProofPoint:
     """The proof point with the limiting elements its wording or qualifiers hold word for word, plus each other
-    qualifier whole, plus the whole qualifier when one of its numbers is in none of them (D-33): a missed element
-    makes the check stricter, never looser. A qualifier added whole loses its final period, as a sentence may quote
-    it in brackets."""
+    qualifier whole, and then the two safety nets, so that a missed element makes the check stricter, never looser:
+    - D-33: when a number of the qualifier is in no limiting element, the whole qualifier becomes one;
+    - D-34: when a number on the brief's line that holds the wording is outside the wording, the qualifier and every
+      limiting element, the rest of the line becomes one. It catches a qualifier left out and a wording cut short.
+    Anything added whole loses its final period, as a sentence may quote it in brackets."""
     texts = [entry.wording, entry.qualifier, *entry.other_qualifiers]
     limiting = []
     for element in unique([unquote(element) for element in entry.elements if element.strip()]):
@@ -136,19 +139,45 @@ def _limited(pp_id: str, entry: _Entry, check: Verifier) -> ProofPoint:
     uncovered = _uncovered_numbers(entry.qualifier, limiting)
     if uncovered:
         limiting.append(_bare(entry.qualifier))
-        listed = ", ".join(f'"{number}"' for number in uncovered)
         reason = f"Numbers in the qualifier of {pp_id} are in no limiting element, so the whole qualifier is one."
-        check.report(pp_id, reason, listed)
+        check.report(pp_id, reason, _listed(uncovered))
+    line = next((line for s in brief.asset.sections for line in s.lines if is_verbatim(entry.wording, line)), "")
+    rest, uncovered = _rest_of_line(normalise(line), entry.wording, [entry.qualifier, *limiting])
+    if rest:
+        limiting += rest
+        reason = f"Numbers on the brief's line for {pp_id} are in no limiting element, so the rest of the line is one."
+        check.report(pp_id, reason, _listed(uncovered))
     return ProofPoint(id=pp_id, wording=entry.wording, qualifier=entry.qualifier, limiting_elements=unique(limiting))
 
 
-def _bare(qualifier: str) -> str:
-    return qualifier.strip().removesuffix(".")
+def _rest_of_line(line: str, wording: str, covering: list[str]) -> tuple[list[str], list[re.Match[str]]]:
+    """The parts of the line before and after the wording that hold a number outside the wording and the covering
+    texts, each without its quotation marks and final period; and those numbers."""
+    found = re.search(re.escape(normalise(wording)), line, re.IGNORECASE)
+    if not found:
+        return [], []
+    uncovered = _uncovered_numbers(line, [wording, *covering])
+    pieces = [(0, found.start()), (found.end(), len(line))]
+    rest = [
+        _bare(line[start:end].strip(QUOTES + " "))
+        for start, end in pieces
+        if any(start <= number.start() < end for number in uncovered)
+    ]
+    return rest, uncovered
 
 
-def _uncovered_numbers(qualifier: str, elements: list[str]) -> list[str]:
-    """The numbers of the qualifier that fall inside none of the elements, where they stand in the qualifier."""
-    text = comparable(qualifier)
-    spans = [match.span() for element in elements for match in re.finditer(re.escape(comparable(element)), text)]
+def _bare(text: str) -> str:
+    return text.strip().removesuffix(".")
+
+
+def _listed(numbers: list[re.Match[str]]) -> str:
+    return ", ".join(f'"{number.group()}"' for number in numbers)
+
+
+def _uncovered_numbers(text: str, covering: list[str]) -> list[re.Match[str]]:
+    """The numbers of the text that fall inside none of the covering texts, where they stand in the text. Case is
+    ignored and the text is normalised as app.text does, so the positions are those of `normalise(text)`."""
+    text = normalise(text)
+    spans = [m.span() for c in covering if c.strip() for m in re.finditer(re.escape(normalise(c)), text, re.IGNORECASE)]
     numbers = _NUMBER.finditer(text)
-    return [n.group() for n in numbers if not any(start <= n.start() and n.end() <= end for start, end in spans)]
+    return [n for n in numbers if not any(start <= n.start() and n.end() <= end for start, end in spans)]

@@ -189,6 +189,39 @@ def test_fr02_missing_limiting_element_adds_the_whole_qualifier(tmp_path):
     assert '"40"' in knowledge.ignored[0].detail
 
 
+PP1_REST_OF_LINE = "Source: 2025 customer study, hotels with 40+ rooms, n=310. Always include the qualifier"
+
+
+def line_net_reports(knowledge: Knowledge) -> list[str]:
+    return [item.detail for item in knowledge.ignored if item.ref == "PP1" and "rest of the line" in item.reason]
+
+
+def test_fr02_a_qualifier_left_out_gets_the_rest_of_the_line_added(tmp_path):
+    def no_qualifier(answer: KnowledgeAnswer) -> None:
+        answer.brief.proof_points[0].qualifier = ""
+
+    knowledge = compile_answer(tmp_path, edited(recorded_answer(), no_qualifier))
+    pp1 = knowledge.claims.proof_points[0]
+
+    assert pp1.qualifier == "" and PP1_REST_OF_LINE in pp1.limiting_elements
+    assert line_net_reports(knowledge) == ['"2025", "40", "310"']
+
+
+def test_fr02_a_wording_cut_short_gets_the_rest_of_the_line_added(tmp_path):
+    cut = "Hotels using Pricing Manager see an average 8% RevPAR uplift"
+
+    def cut_short(answer: KnowledgeAnswer) -> None:
+        answer.brief.proof_points[0].wording = cut
+
+    knowledge = compile_answer(tmp_path, edited(recorded_answer(), cut_short))
+    pp1 = knowledge.claims.proof_points[0]
+    added = [element for element in pp1.limiting_elements if element.startswith("in the first six months")]
+
+    assert pp1.wording == cut
+    assert added == [f'in the first six months." {PP1_REST_OF_LINE}']
+    assert line_net_reports(knowledge) == ['"six"']
+
+
 def test_fr02_two_entries_for_one_proof_point_are_merged_never_the_weaker_kept(tmp_path):
     def weaker_first(answer: KnowledgeAnswer) -> None:
         full = answer.brief.proof_points[0]

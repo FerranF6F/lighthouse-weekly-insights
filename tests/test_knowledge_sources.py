@@ -14,6 +14,7 @@ from app.contracts import AssetRole, Freshness, IgnoredKind, SignalKind
 from app.knowledge.answer import KnowledgeAnswer
 from app.knowledge.dates import next_review, read_date, read_rhythm
 from app.knowledge.sources import freshness
+from app.text import is_verbatim
 
 from .test_knowledge import (
     compile_answer,
@@ -22,6 +23,7 @@ from .test_knowledge import (
     ignored_details,
     kit_assets,
     recorded_answer,
+    text_of,
     with_line,
 )
 from .test_knowledge_rules import variant_answer, variant_assets
@@ -50,12 +52,14 @@ def test_fr04_kit_brief_is_overdue_and_its_owner_gets_a_signal(tmp_path):
     assert (signal.evidence[0].ref, signal.evidence[0].quote) == ("brief", "14 August 2026")
 
 
-def test_fr04_kit_rules_have_no_owner_and_no_rhythm(tmp_path):
+def test_fr04_kit_rules_show_no_owner_and_the_note_they_make_about_themselves(tmp_path):
+    _, rules_asset, _ = kit_assets()
     rules = compile_kit(tmp_path).sources[1]
 
     assert rules.role is AssetRole.RULES and rules.last_updated == dt.date(2026, 6, 2)
     assert (rules.owner, rules.owner_from, rules.review_rhythm) == ("", "none", "")
     assert rules.status is Freshness.UNKNOWN
+    assert rules.notes and all(is_verbatim(note, text_of(rules_asset)) for note in rules.notes)
 
 
 def test_fr04_kit_brief_is_due_then_current_on_earlier_dates(tmp_path):

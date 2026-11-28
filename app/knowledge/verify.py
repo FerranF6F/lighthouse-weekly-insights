@@ -12,7 +12,7 @@ from functools import cached_property
 from ..contracts import Asset, IgnoredItem, IgnoredKind, Section
 from ..text import comparable, is_verbatim
 
-_QUOTES = "\"'" + "".join(map(chr, (0x2018, 0x2019, 0x201C, 0x201D, 0x00AB, 0x00BB)))  # straight, curly, angle
+QUOTES = "\"'" + "".join(map(chr, (0x2018, 0x2019, 0x201C, 0x201D, 0x00AB, 0x00BB)))  # straight, curly, angle
 
 
 def section_text(section: Section) -> str:
@@ -58,7 +58,7 @@ def unquote(text: str) -> str:
     marks are not part of it. Inner quotation marks stay ('"You" not "guests"' keeps its marks)."""
     text = text.strip()
     inner = text[1:-1]
-    if len(text) >= 2 and text[0] in _QUOTES and text[-1] in _QUOTES and not any(q in inner for q in _QUOTES):
+    if len(text) >= 2 and text[0] in QUOTES and text[-1] in QUOTES and not any(q in inner for q in QUOTES):
         return inner.strip()
     return text
 
