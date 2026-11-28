@@ -8,20 +8,36 @@ with them live in the step that sends the request.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 
-from ..checks.parts import Part, cited_parts, reading_order
-from ..contracts import Angle, Check, ClaimsRegister, Draft, DraftPartName, FormatRules, ProductFact, Theme
+from ..checks import cited_parts, reading_order
+from ..contracts import (
+    Angle,
+    AssetRole,
+    Check,
+    ClaimsRegister,
+    Draft,
+    DraftPartName,
+    FormatRules,
+    ProductFact,
+    SourceText,
+    Theme,
+)
 from ..llm.data import wrap_data
+from ..text import is_verbatim
 
 NONE = "(none)"
 PART_LABELS = {"cta": "call to action", "sign_off": "sign-off", "draft": "whole draft"}
+# The labels `label` writes, as a model may copy one at the start of a line it quotes back.
+LABEL = re.compile(r"^(?:subject|preview|greeting|body sentence \d+|call to action|sign-off|whole draft)\s*:\s*", re.I)
 
 
-def register(claims: ClaimsRegister) -> str:
+def register(claims: ClaimsRegister, source_texts: Iterable[SourceText] = ()) -> str:
     """What the email may claim: the proof points by id with their limiting elements, the approved messages, the
-    claims that are not allowed, and the words to use and never to use. Key messages carry no id: they are not
-    sources a part can cite."""
+    claims that are not allowed, and the words to use and never to use. Given the source texts, each key message
+    names the brief section that holds it, so that a sentence built on it can cite that section."""
+    brief = [text for text in source_texts if text.kind == "section" and text.role is AssetRole.BRIEF]
     lines = [f"Audience: {claims.audience_segment or NONE}", "Proof points:"]
     for proof_point in claims.proof_points:
         lines.append(f"[{proof_point.id}] {proof_point.wording}")
@@ -31,7 +47,7 @@ def register(claims: ClaimsRegister) -> str:
             lines.append(f"  limiting elements: {'; '.join(proof_point.limiting_elements)}")
     if not claims.proof_points:
         lines.append(f"- {NONE}")
-    lines += ["Key messages:", *_listed(message.text for message in claims.key_messages)]
+    lines += ["Key messages:", *_listed(_with_source(message.text, brief) for message in claims.key_messages)]
     lines += ["Claims not allowed:", *_listed(f"({rule.kind}) {rule.text}" for rule in claims.forbidden)]
     lines.append(f"Words to use: {', '.join(claims.use_words) or NONE}")
     lines.append(f"Words never to use: {', '.join(word.word for word in claims.banned_words) or NONE}")
@@ -114,7 +130,7 @@ def angle(chosen: Angle) -> str:
 def previous_draft(draft: Draft) -> str:
     """A draft as the repair request shows it: every part that cites sources, with the ids it cites."""
     lines = [
-        f"{label(part.name, part.index)}: {_one_line(part)}\n  sources: {', '.join(part.cited) or NONE}"
+        f"{label(part.name, part.index)}: {_one_line(part.text)}\n  sources: {', '.join(part.cited) or NONE}"
         for part in cited_parts(draft)
     ]
     return wrap_data("previous_draft", "\n".join(lines))
@@ -122,7 +138,7 @@ def previous_draft(draft: Draft) -> str:
 
 def email(draft: Draft) -> str:
     """A draft as the second read sees it: every part with text, in reading order, without sources."""
-    lines = [f"{label(part.name, part.index)}: {_one_line(part)}" for part in reading_order(draft)]
+    lines = [f"{label(part.name, part.index)}: {_one_line(part.text)}" for part in reading_order(draft)]
     return wrap_data("email", "\n".join(lines))
 
 
@@ -146,5 +162,10 @@ def _listed(items: Iterable[str]) -> list[str]:
     return [f"- {item}" for item in items] or [f"- {NONE}"]
 
 
-def _one_line(part: Part) -> str:
-    return " ".join(part.text.split())
+def _with_source(message: str, sections: list[SourceText]) -> str:
+    holder = next((section.id for section in sections if is_verbatim(message, section.text)), "")
+    return f"{message} (source: {holder})" if holder else message
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())

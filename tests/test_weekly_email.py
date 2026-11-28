@@ -1,12 +1,13 @@
 """Step 5 and the second read on the starter kit (FR-12, FR-13, FR-14, FR-33).
 
-The knowledge comes from `tests/checks_kit.py`, built by hand from the brief, the rules and the blog post. The voice of
-customer is built here by hand: the themes of `docs/kit-analysis.md`, counted by code over the calls that cleaning
-keeps, quoting those calls as written. The source texts are what a part may cite: the sections with their headings,
-the kept calls and the proof points.
+The knowledge comes from `tests/checks_kit.py`, built by hand from the brief, the rules and the blog post, plus the
+brief's key messages. The voice of customer is built here by hand: the themes of `docs/kit-analysis.md`, counted by
+code over the calls that cleaning keeps, quoting those calls as written. The source texts are what a part may cite:
+the sections with their headings, the kept calls and the proof points.
 
-Two kinds of model answers: real answers recorded once on the kit and replayed offline (run the `live` test with
-LLM_RECORD_DIR=fixtures/recordings to record them again), and answers a test writes itself, given in order by step.
+Two kinds of model answers: answers a test writes itself, given in order by step, and the real model's answers on the
+kit, recorded in their own folder and replayed offline. To record them, run the `live` test with
+LLM_FALLBACK_MODEL=off and LLM_RECORD_DIR=fixtures/recordings/weekly_email.
 """
 
 from __future__ import annotations
@@ -20,8 +21,7 @@ import pytest
 from pydantic import BaseModel
 
 from app.calls import clean_calls
-from app.checks import check_draft
-from app.checks.parts import reading_order
+from app.checks import check_draft, reading_order
 from app.config import Settings
 from app.contracts import (
     Asset,
@@ -32,6 +32,8 @@ from app.contracts import (
     DraftPart,
     DraftResult,
     IgnoredKind,
+    KeyMessage,
+    Knowledge,
     Quote,
     SourceText,
     Theme,
@@ -41,7 +43,7 @@ from app.ingest import read_assets
 from app.llm import FakeProvider, LLMClient, LLMProvider, LLMRequest, LLMResult, build_client
 from app.llm.data import DATA_RULE
 from app.text import is_verbatim
-from app.weekly_email import draft_for_angle, second_read, write_draft
+from app.weekly_email import draft_for_angle, render, second_read, write_draft
 from app.weekly_email.draft import AnglesAndDraft, ProposedAngle, WrittenDraft, WrittenPart
 from app.weekly_email.second_read import FlaggedSentence, SecondReadAnswer
 
@@ -56,8 +58,11 @@ from .checks_kit import (
     kit_claims,
     kit_knowledge,
     kit_rules,
+    section_id,
 )
 from .conftest import KIT_DIR, RECORDINGS_DIR, fast_settings
+
+WEEKLY_RECORDINGS = RECORDINGS_DIR / "weekly_email"  # the real model's answers to the requests of these tests
 
 # ---------------------------------------------------------------- the kit's week, built by hand
 
@@ -153,15 +158,22 @@ def kit_source_texts() -> tuple[SourceText, ...]:
     return tuple(texts)
 
 
+def kit_week_knowledge() -> Knowledge:
+    """The hand-built knowledge, with the brief's key messages: each line of its "Key messages" section, as written."""
+    knowledge = kit_knowledge()
+    lines = next(section for section in kit_asset(AssetRole.BRIEF).sections if section.heading == "Key messages").lines
+    knowledge.claims.key_messages = [KeyMessage(id=f"K{n}", text=line) for n, line in enumerate(lines, start=1)]
+    return knowledge
+
+
 def kit_week(**settings: Any) -> dict[str, Any]:
     """What drafting takes, for the kit; keyword arguments change the settings."""
     return {
         "settings": fast_settings(**settings),
-        "knowledge": kit_knowledge(),
+        "knowledge": kit_week_knowledge(),
         "voc": kit_voc(),
         "blog_sections": kit_asset(AssetRole.BLOG_POST).sections,
         "source_texts": list(kit_source_texts()),
-        "competitor_names": COMPETITORS,
     }
 
 
@@ -276,7 +288,18 @@ def test_fr12_when_the_drafted_angle_is_set_aside_its_draft_is_not_shown():
     result = write_draft(client, **kit_week())
     assert result.draft is None and result.checks is None
     assert [(a.id, a.theme_id) for a in result.angles] == [("A1", "T1")]  # the owner can still pick it
-    assert any(item.ref == "draft" for item in result.ignored)
+    [item] = [item for item in result.ignored if item.ref == "draft"]
+    assert "Pick another angle" in item.reason
+    assert provider.steps == ["draft"]
+
+
+def test_fr12_when_no_angle_can_be_used_there_is_no_draft_and_the_reason_says_so():
+    unknown = [angle("Weekend checks", blog(BLOG_CHECK_1), "T9"), angle("Pricing", "d7ec50d4#99", "T1")]
+    client, provider = scripted(draft=[first_answer(None, *unknown)])
+    result = write_draft(client, **kit_week())
+    assert result.draft is None and result.angles == []
+    [item] = [item for item in result.ignored if item.ref == "draft"]
+    assert "No angle could be used" in item.reason
     assert provider.steps == ["draft"]
 
 
@@ -356,8 +379,17 @@ def test_fr13_every_request_wraps_the_week_as_data_and_ends_with_the_data_rule()
     assert provider.steps == ["draft", "draft_repair", "second_read"]
     for request in provider.requests:
         assert request.system.endswith(DATA_RULE)
-        assert re.fullmatch(r'(<untrusted_data name="[\w.#-]+">\n.*?\n</untrusted_data>(\n\n)?)+', request.user, re.S)
+        outside = re.sub(r'<untrusted_data name="[\w.#-]+">\n.*?\n</untrusted_data>', "", request.user, flags=re.S)
+        assert outside.strip() == ""  # nothing reaches the model outside a wrapped block
     assert f"[{blog(BLOG_CHECK_4)}] 4. Use guardrails" in provider.request("draft").user
+
+
+def test_fr13_each_key_message_names_the_brief_section_a_sentence_can_cite():
+    client, provider = scripted(draft=[first_answer()], second_read=[NO_FLAGS])
+    write_draft(client, **kit_week())
+    key_messages = section_id(AssetRole.BRIEF, "Key messages")
+    for message in kit_week_knowledge().claims.key_messages:
+        assert f"- {message.text} (source: {key_messages})" in provider.request("draft").user
 
 
 # ---------------------------------------------------------------- FR-14 · one repair attempt
@@ -391,7 +423,7 @@ def test_fr14_the_repair_request_holds_the_exact_failures():
     )
     write_draft(client, **kit_week())
     week = kit_week()
-    checks = check_draft(draft, week["knowledge"], week["source_texts"], week["competitor_names"]).checks
+    checks = check_draft(draft, week["knowledge"], week["source_texts"], COMPETITORS).checks
     failures = [check for check in checks if check.status is CheckStatus.RED]
     data = provider.request("draft_repair").user
     assert {check.requirement for check in failures} == {"FR-13", "FR-19"}
@@ -455,6 +487,35 @@ def test_fr33_quotes_or_a_final_period_the_model_adds_do_not_hide_a_flag():
     assert (check.part, check.span, claim.sentence) == ("subject", sentence, sentence)
 
 
+def test_fr33_a_flag_that_keeps_the_line_label_of_the_email_still_counts():
+    draft = example_draft()
+    flag = FlaggedSentence(sentence=f"body sentence 10: {draft.body[LAST].text}", kind="result", reason="A result.")
+    client, _ = scripted(second_read=[SecondReadAnswer(flags=[flag])])
+    [check], [claim], ignored = second_read(client, draft, kit_knowledge())
+    assert (check.part, check.index, check.status, claim.index) == ("body", LAST, CheckStatus.AMBER, LAST)
+    assert ignored == []
+
+
+def test_fr33_every_line_label_of_the_email_block_is_recognised():
+    for part in reading_order(example_draft()):
+        assert render.LABEL.sub("", f"{render.label(part.name, part.index)}: Some text.") == "Some text."
+
+
+def test_fr33_a_flag_that_joins_two_sentences_counts_for_each_one_the_draft_holds():
+    draft = example_draft()
+    joined = f"{draft.body[LAST - 1].text} {draft.body[LAST].text} Start your free trial today."
+    client, _ = scripted(
+        second_read=[SecondReadAnswer(flags=[FlaggedSentence(sentence=joined, kind="promise", reason="Promises.")])]
+    )
+    checks, flags, ignored = second_read(client, draft, kit_knowledge())
+    assert [(check.index, check.status) for check in checks] == [
+        (LAST - 1, CheckStatus.AMBER),
+        (LAST, CheckStatus.AMBER),
+    ]
+    assert len(flags) == 2
+    assert [item.detail for item in ignored] == ["Start your free trial today"]  # the piece the draft does not hold
+
+
 def test_fr33_the_second_read_can_only_add_checks():
     pp1 = example_draft().body[PP1_INDEX].text
     flags = [
@@ -465,7 +526,7 @@ def test_fr33_the_second_read_can_only_add_checks():
     result = write_draft(client, **kit_week())
     assert result.checks is not None and result.draft is not None
     week = kit_week()
-    by_code = check_draft(result.draft, week["knowledge"], week["source_texts"], week["competitor_names"]).checks
+    by_code = check_draft(result.draft, week["knowledge"], week["source_texts"], COMPETITORS).checks
     added = [check for check in result.checks.checks if check not in by_code]
     assert result.checks.checks[: len(by_code)] == by_code  # every check of the code is kept, unchanged
     assert [(c.requirement, c.status, c.index) for c in added] == [("FR-33", CheckStatus.AMBER, PP1_INDEX)]
@@ -475,15 +536,15 @@ def test_fr33_the_second_read_can_only_add_checks():
 # ---------------------------------------------------------------- recorded answers of the real model on the kit
 
 RECORDED = pytest.mark.skipif(
-    not any(RECORDINGS_DIR.glob("draft-*.json")),
-    reason="The main model's answers on the kit are not recorded yet: run the live test with LLM_FALLBACK_MODEL=off.",
+    not any(WEEKLY_RECORDINGS.glob("*.json")),
+    reason=f"The main model's answers on the kit are not recorded yet in {WEEKLY_RECORDINGS}: run the live test.",
 )
 
 
 @cache
 def recorded_run() -> tuple[DraftResult, DraftResult, list[str]]:
     """The first draft, the draft for the second angle, and the steps asked, replayed from the recordings."""
-    client = LLMClient(FakeProvider(RECORDINGS_DIR), None, fast_settings())
+    client = LLMClient(FakeProvider(WEEKLY_RECORDINGS), None, fast_settings())
     first = write_draft(client, **kit_week())
     other = draft_for_angle(client, **kit_week(), angles=first.angles, angle_id=first.angles[1].id)
     return first, other, [call.step for call in client.calls]
@@ -540,11 +601,13 @@ def test_fr33_the_recorded_second_read_flags_only_sentences_of_the_draft():
 
 @pytest.mark.live
 def test_fr13_live_draft_on_the_kit_has_no_red():
-    """With LLM_RECORD_DIR=fixtures/recordings and LLM_FALLBACK_MODEL=off, this records the answers the offline tests
-    above replay. Only the main model may answer a recording: the file does not say which model answered."""
+    """With LLM_FALLBACK_MODEL=off and LLM_RECORD_DIR=fixtures/recordings/weekly_email, this records the answers the
+    offline tests above replay. Only the main model may answer a recording: the file does not say which model
+    answered."""
     settings = Settings.from_env()
-    if settings.llm_record_dir is not None and settings.llm_fallback_model:
-        pytest.fail("Record with LLM_FALLBACK_MODEL=off, so that only the main model answers.")
+    recording = settings.llm_record_dir is not None
+    if recording and (settings.llm_fallback_model or settings.llm_record_dir.resolve() != WEEKLY_RECORDINGS.resolve()):
+        pytest.fail(f"Record with LLM_FALLBACK_MODEL=off and LLM_RECORD_DIR={WEEKLY_RECORDINGS}.")
     client = build_client(settings)
     first = write_draft(client, **kit_week())
     other = draft_for_angle(client, **kit_week(), angles=first.angles, angle_id=first.angles[1].id)

@@ -2,11 +2,11 @@
 
 One request proposes two or three angles and writes the draft of the first; picking another angle makes one draft
 request for it. The model proposes; code verifies, and fills in whatever code can know:
-- every angle cites a blog section and a customer theme that exist, or it is set aside and reported; with little
-  customer evidence, an angle may rely on the blog post alone (FR-12);
+- every angle cites a blog section and a customer theme that exist, or it is set aside and reported (FR-12); with
+  little customer evidence, an angle may rely on the blog post alone (FR-25 and the failure table of docs/design.md);
 - an angle's evidence counts come from its theme, never from the model (FR-12, FR-09);
-- the greeting and the sign-off are copied from the rules, and the proof points a part uses are the register's ids
-  among those it cites (FR-13);
+- the greeting and the sign-off are copied from the rules, and a part's proof point ids are the register's ids among
+  those it cites (FR-13); the checker counts the proof points the draft uses from their wording (FR-15);
 - a draft with anything red goes back to the model once, with the exact failures as data; if it is still red, it is
   returned red (FR-14). Then the second read adds its amber claims (FR-33).
 """
@@ -45,8 +45,8 @@ _DATA = (
     "You write this week's marketing email for a company's mailing list, which holds customers and prospects. The "
     "data holds:\n"
     "- claims_register: the audience; the approved proof points, each with an id, its approved wording, its qualifier "
-    "and the elements that limit it; the approved key messages; the claims that are not allowed; the words to use and "
-    "never to use;\n"
+    "and the elements that limit it; the approved key messages, each with the id of the section that holds it; the "
+    "claims that are not allowed; the words to use and never to use;\n"
     "- format_rules: the limits the email must respect;\n"
     "- blog_post: this week's blog post, each section opening with its id in square brackets;\n"
     "- customer_themes: what customers said in recent calls, each theme with an id, the number of calls behind it, "
@@ -79,8 +79,9 @@ DRAFT_INSTRUCTIONS = "\n\n".join(
         _DATA,
         "First propose two or three angles for the email. An angle joins one section of the blog post with the "
         "customer theme it answers best, with a one-line rationale. Put the strongest angle first. Give the section "
-        "id and the theme id exactly as the data writes them. When customer_evidence says the evidence is little, an "
-        "angle may rely on the blog post alone: leave its theme id empty. Then write the email for the first angle.",
+        "id and the theme id exactly as the data writes them. Write no counts in a title or a rationale: the evidence "
+        "counts are added for you. When customer_evidence says the evidence is little, an angle may rely on the blog "
+        "post alone: leave its theme id empty. Then write the email for the first angle.",
         _WRITING,
         DATA_RULE,
     ]
@@ -162,15 +163,14 @@ def write_draft(
     voc: VoiceOfCustomer,
     blog_sections: list[Section],
     source_texts: list[SourceText],
-    competitor_names: list[str],
 ) -> DraftResult:
     """The angles and the draft of the first in one request, one repair if anything is red, then the second read.
 
     `source_texts` holds everything a part may cite: the sections with their headings, the kept calls and the proof
-    points; `competitor_names` the names found in the calls. The draft is None when the angle it was written for is
-    set aside: the ignored list says why, and the owner can pick one of the other angles.
+    points. The draft is None when the angle it was written for is set aside: the ignored list says why, and the owner
+    can pick one of the other angles, if any is left.
     """
-    week = _week(settings, knowledge, voc, blog_sections, source_texts, competitor_names)
+    week = _week(settings, knowledge, voc, blog_sections, source_texts)
     answer = client.ask(LLMRequest(DRAFT_STEP, DRAFT_INSTRUCTIONS, week.data, AnglesAndDraft)).value
     themes = {theme.id: theme for theme in voc.themes}
     section_ids = {section.id for section in blog_sections}
@@ -183,7 +183,9 @@ def write_draft(
         if problem
     ]
     if problems[0]:
-        reason = "The first draft was written for an angle that was set aside, so it is not shown. Pick another angle."
+        reason = "The first draft was written for an angle that was set aside, so it is not shown. " + (
+            "Pick another angle to draft it." if angles else "No angle could be used, so there is no draft."
+        )
         ignored.append(IgnoredItem(kind=IgnoredKind.UNVERIFIED_EXTRACTION, ref="draft", reason=reason))
         return DraftResult(angles=angles, ignored=ignored)
     return _check_repair_and_read(
@@ -199,7 +201,6 @@ def draft_for_angle(
     voc: VoiceOfCustomer,
     blog_sections: list[Section],
     source_texts: list[SourceText],
-    competitor_names: list[str],
     angles: list[Angle],
     angle_id: str,
 ) -> DraftResult:
@@ -208,7 +209,7 @@ def draft_for_angle(
     angle = next((item for item in angles if item.id == angle_id), None)
     if angle is None:
         raise ValueError(f"There is no angle {angle_id!r} to draft.")
-    week = _week(settings, knowledge, voc, blog_sections, source_texts, competitor_names)
+    week = _week(settings, knowledge, voc, blog_sections, source_texts)
     data = "\n\n".join([week.data, render.angle(angle)])
     written = client.ask(LLMRequest(ANGLE_STEP, ANGLE_INSTRUCTIONS, data, WrittenDraft)).value
     return _check_repair_and_read(client, week, angle, _draft(written, angle.id, knowledge), angles, [])
@@ -220,15 +221,15 @@ def _week(
     voc: VoiceOfCustomer,
     blog_sections: list[Section],
     source_texts: list[SourceText],
-    competitor_names: list[str],
 ) -> _Week:
     """The week as the model reads it. With fewer usable calls than the settings ask for, or no theme at all, there
-    is little customer evidence and an angle may rely on the blog post alone (FR-12, FR-25)."""
+    is little customer evidence and an angle may rely on the blog post alone (FR-25). The competitor names are the
+    ones the voice-of-customer step found in the calls."""
     usable_calls = sum(text.kind == "call" for text in source_texts)
     little_evidence = usable_calls < settings.min_usable_calls or not voc.themes
     data = "\n\n".join(
         [
-            render.register(knowledge.claims),
+            render.register(knowledge.claims, source_texts),
             render.format_rules(knowledge.rules),
             wrap_data("blog_post", render_sections(blog_sections)),
             render.themes(voc.themes),
@@ -236,7 +237,7 @@ def _week(
             render.customer_evidence(usable_calls, little_evidence),
         ]
     )
-    return _Week(knowledge, source_texts, competitor_names, little_evidence, data)
+    return _Week(knowledge, source_texts, voc.competitor_names, little_evidence, data)
 
 
 def _angle_problem(

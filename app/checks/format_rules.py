@@ -1,8 +1,9 @@
 """Step 6 · Check the draft: format (FR-15), every limit read from the rules document (FR-03).
 
 A limit the rules do not set (None, or an empty greeting or sign-off) is not checked. Body words are the words of the
-body sentences: between the greeting and the sign-off, without the button. A button whose first word is not a verb
-code knows is a warning for a person, never green.
+body sentences: between the greeting and the sign-off, without the button. A proof point counts as used when the draft
+keeps its approved wording verbatim, whatever the parts declare. A button whose first word is not a verb code knows is
+a warning for a person, never green.
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from ..contracts import Check, CheckStatus, Draft, FormatRules
+from ..contracts import Check, CheckStatus, Draft, FormatRules, ProofPoint
 from ..text import is_verbatim, normalise, word_count
 from .parts import Part, cited_parts, make_check, traced, visible, whole_draft
 
@@ -30,9 +31,9 @@ BUTTON_VERBS = frozenset({
 })  # fmt: skip
 
 
-def check_format(draft: Draft, rules: FormatRules) -> list[Check]:
+def check_format(draft: Draft, rules: FormatRules, proof_points: list[ProofPoint]) -> list[Check]:
     """Every format rule the rules document sets, on the subject, the preview, the greeting, the sign-off, the body
-    and the button."""
+    and the button. `proof_points` are the register's, to count the ones the draft uses."""
     parts = cited_parts(draft)
     subject, preview, button = parts[0], parts[1], parts[-1]
     return [
@@ -44,7 +45,7 @@ def check_format(draft: Draft, rules: FormatRules) -> list[Check]:
         *_fixed_line(Part("greeting", draft.greeting), rules.greeting, "greeting"),
         *_fixed_line(Part("sign_off", draft.sign_off), rules.sign_off, "sign-off"),
         *_body_words(draft, rules.body_min_words, rules.body_max_words),
-        *_proof_points(draft, rules.proof_points_required),
+        *_proof_points(draft, rules.proof_points_required, proof_points),
         *_button(button, rules.cta_starts_with_verb),
     ]
 
@@ -132,11 +133,18 @@ def _body_words(draft: Draft, minimum: int | None, maximum: int | None) -> list[
     return [make_check(whole, "FR-15", "body words", RED, "", reason, next_step)]
 
 
-def _proof_points(draft: Draft, required: int | None) -> list[Check]:
-    """The proof points the draft declares, counted once each wherever they are used."""
+def _proof_points(draft: Draft, required: int | None, proof_points: list[ProofPoint]) -> list[Check]:
+    """The register's proof points whose approved wording the draft keeps verbatim, its final period aside (the same
+    test FR-16 uses for green), counted once each. Declaring an id does not count: a part can cite a proof point
+    without using it, or use one without citing it."""
     if required is None:
         return []
-    used = list(dict.fromkeys(pp for part in cited_parts(draft) for pp in part.proof_point_ids))
+    parts = cited_parts(draft)
+    used = [
+        pp.id
+        for pp in proof_points
+        if any(is_verbatim(pp.wording.strip().removesuffix("."), part.text) for part in parts)
+    ]
     count, span = len(used), ", ".join(used)
     whole = whole_draft(draft)
     plural = "proof point" if count == 1 else "proof points"

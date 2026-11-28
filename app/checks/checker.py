@@ -26,10 +26,10 @@ def check_draft(
     check's id changes with any edit to its part, so an approval stops covering an edited sentence.
     """
     sources = index_sources(source_texts)
-    brief, owner = _brief(knowledge)
+    brief, owner = brief_name_and_owner(knowledge)
     known = set(sources.texts)
     competitors = [*competitor_names, *knowledge.claims.competitors]  # from the calls, and from the brief itself
-    checks = check_format(draft, knowledge.rules)
+    checks = check_format(draft, knowledge.rules, knowledge.claims.proof_points)
     for part in cited_parts(draft):
         checks += _references(part, known)
     for part in reading_order(draft):  # the greeting and the sign-off too: they can hold a claim like any sentence
@@ -43,7 +43,7 @@ def check_draft(
     return CheckResult(checks=list(unique.values()))
 
 
-def _brief(knowledge: Knowledge) -> tuple[str, str]:
+def brief_name_and_owner(knowledge: Knowledge) -> tuple[str, str]:
     """How a reason names the brief ("brief v2", or "the brief" without a version), and the brief's owner as the
     knowledge names it ("" when it names none)."""
     info = next((source for source in knowledge.sources if source.role is AssetRole.BRIEF), None)
