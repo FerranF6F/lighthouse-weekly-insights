@@ -541,7 +541,9 @@ class ReviewPack(Contract):
 
     run: RunRecord
     assets: list[AssetSummary] = []
+    audience: str = ""  # the segment the calls were kept for: the brief's, or the one the owner gave (FR-05)
     knowledge: Knowledge | None = None  # the rules the draft is checked against, also after an edit
+    blog_sections: list[Section] = []  # the blog post as the model reads it: drafting another angle needs it (FR-12)
     source_texts: list[SourceText] = []  # everything a part can cite, for re-checking and traceability
     sources: list[SourceInfo] = []
     banners: list[str] = []  # for example "little customer evidence" or "no model configured"
