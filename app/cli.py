@@ -32,6 +32,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from .checks import reading_order
 from .config import Settings
 from .contracts import AssetRole, Check, CheckResult, CheckStatus, ClaimFlag, Draft, ReviewPack
 from .llm import FaultMode, LLMError
@@ -70,7 +71,7 @@ def _parser() -> argparse.ArgumentParser:
     check.add_argument("draft_file", help="the draft, as JSON")
     check.set_defaults(command=_check_draft)
     for command in (run, check):
-        command.add_argument("--audience", default="", help="the email's segment, when the brief names none")
+        command.add_argument("--audience", default="", help="the email's segment (default: the one the brief names)")
         command.add_argument(
             "--role",
             action="append",
@@ -209,9 +210,10 @@ def _check_draft(args: argparse.Namespace, settings: Settings, roles: dict[str, 
         print(f"The week could not be compiled, so the draft was not checked. {pack.error}")
         return NOT_COMPILED
     print(f"Week: {week} · run {pack.run.run_id} · as of {pack.run.as_of} · audience: {pack.audience or 'unknown'}")
+    unchanged = pack.draft is not None and _texts(draft) == _texts(pack.draft)
     try:
         checks, flags = read_for_approval(pack, draft, settings=settings, fault=args.fault)
-        second_read = "ran"
+        second_read = "the run's, as this is the draft it wrote" if unchanged else "ran"
     except LLMError as exc:  # the code checks alone, when the model cannot read the draft
         checks, flags = recheck(pack, draft), []
         second_read = f"did not run, so approval stays blocked. {exc.message}"
@@ -219,7 +221,7 @@ def _check_draft(args: argparse.Namespace, settings: Settings, roles: dict[str, 
     print("\n".join(_check_lines(checks)))
     print("\n".join(_flag_lines(flags)))
     blocking = checks.blocking()
-    if blocking or second_read != "ran":
+    if blocking or second_read.startswith("did not run"):
         counts = Counter(check.status for check in blocking)
         what = ", ".join(
             f"{counts[status]} {status}" for status in (CheckStatus.RED, CheckStatus.AMBER) if counts[status]
@@ -246,6 +248,10 @@ def read_draft(path: Path) -> Draft:
     except ValidationError as exc:
         problems = "; ".join(f"{'.'.join(map(str, error['loc']))}: {error['msg']}" for error in exc.errors()[:10])
         raise CannotStart(f"the draft file {path} does not have the parts of a draft ({problems}).") from exc
+
+
+def _texts(draft: Draft) -> list[str]:
+    return [part.text for part in reading_order(draft)]
 
 
 def _flag_lines(flags: list[ClaimFlag]) -> list[str]:

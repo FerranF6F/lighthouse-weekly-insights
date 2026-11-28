@@ -137,6 +137,18 @@ def test_fr26_check_draft_against_a_review_pack_runs_the_code_checks_and_the_sec
     assert steps[-1] == "second_read"  # FR-34: the check's request is in the run's record
 
 
+def test_fr26_the_draft_a_run_wrote_keeps_its_second_read_and_its_amber_claims_block(tmp_path, capsys):
+    _, pack, _ = run(tmp_path, str(KIT_DIR))
+    written = draft_file(tmp_path, as_written(pack))
+    capsys.readouterr()
+
+    code = main(["check-draft", str(next((tmp_path / "out").glob("*.json"))), written])
+
+    out = capsys.readouterr().out
+    assert code == 1 and "Second read: the run's, as this is the draft it wrote" in out
+    assert "Approval: blocked (2 amber)." in out  # two product facts not in the brief, for PMM to approve
+
+
 def test_fr26_check_draft_compiles_the_week_from_a_folder_first(tmp_path, capsys):
     _, pack, _ = run(tmp_path, str(KIT_DIR))
     written = draft_file(tmp_path, as_written(second_angle(pack, tmp_path)))
