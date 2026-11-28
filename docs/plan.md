@@ -100,8 +100,8 @@ readers (`app/ingest/readers.py`, FR-01), the text helpers (`app/text.py`) and t
 
 | Id | Agent | Task | Implements | Owns | Done when |
 |---|---|---|---|---|---|
-| W3.1 | coder | Pipeline (it also builds the citable source texts from sections, calls and proof points), CLI and run records | FR-01 (CLI role override), FR-08 (removal before drafting), FR-25, FR-26, FR-34, NFR-02, NFR-03 | `app/weekly_email/pipeline.py`, `app/cli.py`, `app/marketing_os/runs.py` | One command produces the review pack for a folder of assets, on the kit and on the red-team set; every run is recorded |
-| W3.2 | coder | Review screen and API: upload with the button's link, role check, angle choice, review pack, edit and re-check, second read at approval, approval blocking, export with the owner's edits, Ask PMM requests | FR-01 (UI role override), FR-12 (angle choice), FR-20, FR-22, FR-23, FR-24, FR-33 (at approval), FR-34 (edits and minutes to approval) | `app/web/`, `app/marketing_os/approvals.py` (requests only); it records edits and minutes through the function W3.1 provides in `app/marketing_os/runs.py`, without editing that file | The screen in `docs/design.md` works end to end in a browser |
+| W3.1 | coder | Pipeline (it also builds the citable source texts from sections, kept calls and proof points), CLI (with an audience option and a command that checks a draft given as a file) and run records | FR-01 (CLI role override), FR-05 (audience option), FR-08 (removal before drafting), FR-25, FR-26, FR-34, NFR-02, NFR-03 | `app/weekly_email/pipeline.py`, `app/cli.py`, `app/marketing_os/runs.py` | One command produces the review pack for a folder of assets, on the kit and on the red-team set; every run is recorded |
+| W3.2 | coder | Review screen and API: upload with the button's link (and the audience when it is unknown), role check, angle choice, review pack, edit and re-check, second read at approval, approval blocking, export with the owner's edits, Ask PMM requests | FR-01 (UI role override), FR-05 (audience field), FR-12 (angle choice), FR-20, FR-22, FR-23, FR-24, FR-33 (at approval), FR-34 (edits and minutes to approval) | `app/web/`, `app/marketing_os/approvals.py` (requests only); it records edits and minutes through the function W3.1 provides in `app/marketing_os/runs.py`, without editing that file | The screen in `docs/design.md` works end to end in a browser |
 | W3.3 | red-team | Attack run, black box, through the CLI and the API | FR-08, FR-16, FR-17, FR-26 | `fixtures/redteam/REPORT.md` | Every case has a pass or fail with evidence; failures become tasks |
 | W3.4 | case-criteria-reviewer | Phase 1 review | — | its report | Every item of D1, D2 and Q3 in `docs/case-requirements.md` is covered by a requirement and by the build |
 
@@ -131,5 +131,6 @@ owns its own file.
 ## Out of scope (say so in the memo)
 
 Visuals, translation, the real audience in HubSpot (checklist only), a real HubSpot push (export only), real login
-(configuration file), cloud deployment unless the user decides otherwise, and the proof point coverage gap (told in
-the memo, not computed; D-27).
+(configuration file), cloud deployment unless the user decides otherwise, the proof point coverage gap (told in the
+memo, not computed; D-27), and the same conversation appearing in both the call export and the transcripts, which is
+not detected as a duplicate (D-30).
