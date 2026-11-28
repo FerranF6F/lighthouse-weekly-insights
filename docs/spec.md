@@ -323,7 +323,7 @@ Retries, fallbacks and JSON repairs are recorded (FR-34) but not counted here.
 | Requirement | Task | Status |
 |---|---|---|
 | FR-01 | W0 (readers), W1.1 (role override in W3.1 and W3.2) | built (W1.1); overrides in W3 |
-| FR-02, FR-03, FR-04, FR-31 | W2.1 (FR-04 display in W4.2) | built (W2.1); kit recording pending; FR-04 display in W4.2 |
+| FR-02, FR-03, FR-04, FR-31 | W2.1 (FR-04 display in W4.2) | built and recorded on the main model (W2.1); FR-04 display in W4.2 |
 | FR-05, FR-06, FR-07 | W1.2 (FR-05 audience option in W3.1 and W3.2) | built (W1.2); audience option in W3 |
 | FR-08 | W0 (data wrapper), W1.2 (code layer), W2.2 (model flag), W3.1 (removal before drafting) | data wrapper, code layer and model flag built (W0, W1.2, W2.2); removal before drafting in W3.1 |
 | FR-09, FR-10, FR-11, FR-32 | W2.2 (routing in W4.2) | built (W2.2); routing in W4.2 |
@@ -334,7 +334,7 @@ Retries, fallbacks and JSON repairs are recorded (FR-34) but not counted here.
 | FR-24 | W3.2 (request), W4.3 (inbox) | approved |
 | FR-25 | W0.2 (model part), W3.1 | model part built (W0.2) |
 | FR-26 | W1.4 (assets), W3.1, W3.3 | red-team assets and cases built (W1.4) |
-| FR-34 | W3.1 (owner's edits and minutes to approval in W3.2) | approved |
+| FR-34 | W3.1 (owner's edits and minutes to approval in W3.2) | knowledge provenance built (W2.1); run records in W3.1 |
 | FR-27 | W4.1 | approved |
 | FR-28, FR-29 | W4.2 (signals produced in W2.1 and W2.2) | approved |
 | FR-30 | W4.3 | approved |
