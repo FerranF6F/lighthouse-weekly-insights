@@ -127,9 +127,10 @@ class ClaimsRegister(Contract):
     """The closed list of what the email may claim, compiled from the brief and verified against it (FR-02)."""
 
     brief_version: str = ""
-    audience_segment: str = ""  # as the brief names it; calls match it ignoring case, punctuation and a plural s
+    audience_segment: str = ""  # as the brief names it; calls match it ignoring case, punctuation, spaces, a plural s
     proof_points: list[ProofPoint] = []
     forbidden: list[ForbiddenRule] = []
+    competitors: list[str] = []  # competitor names the brief itself gives, each verbatim in the brief (FR-17)
     key_messages: list[KeyMessage] = []
     use_words: list[str] = []
     banned_words: list[BannedWord] = []  # the union of the brief's and the rules' lists
