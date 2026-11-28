@@ -1,27 +1,20 @@
-"""Step 6 · Check the draft: the parts a check points at, and how a check gets its id (FR-13, FR-20).
+"""Step 6 · Check the draft: the parts a check points at, the text a check is about, and how a check gets its id
+(FR-13, FR-20).
 
 A check's id is a hash of its requirement, the rule that made it, the part, the body index, the part's full text and
 the span. Any edit to a part gives its checks new ids, so an approval given to a check id stops covering a sentence
-once it is edited (FR-20, `CheckResult.blocking`).
+once it is edited (FR-20, `CheckResult.blocking`). Two identical sentences still get different ids: the index differs.
 """
 
 from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from ..contracts import Check, CheckStatus, Draft, DraftPart, DraftPartName
-from ..text import normalise
-
-# What one normalised character may look like in the original text (app/text.py unifies the same variants).
-_DASHES = "".join(map(chr, (0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2212)))
-_VARIANTS = {
-    " ": r"\s+",
-    "-": f"[-{_DASHES}]",
-    "'": f"['{chr(0x2018)}{chr(0x2019)}]",
-    '"': f'["{chr(0x201C)}{chr(0x201D)}]',
-}
+from ..text import comparable, is_verbatim
 
 
 @dataclass(frozen=True)
@@ -47,21 +40,44 @@ def cited_parts(draft: Draft) -> list[Part]:
     return [part_of("subject", draft.subject), part_of("preview", draft.preview), *body, part_of("cta", draft.cta)]
 
 
+def reading_order(draft: Draft) -> list[Part]:
+    """Every part with text, in reading order: the cited parts, plus the greeting and the sign-off, which cite
+    nothing."""
+    subject, preview, *body, button = cited_parts(draft)
+    return [subject, preview, Part("greeting", draft.greeting), *body, button, Part("sign_off", draft.sign_off)]
+
+
 def whole_draft(draft: Draft) -> Part:
     """The draft as one part, for checks about the draft as a whole: any edit anywhere gives them new ids."""
-    texts = [draft.subject.text, draft.preview.text, draft.greeting, *(s.text for s in draft.body), draft.cta.text]
-    return Part("draft", "\n".join([*texts, draft.sign_off]))
+    return Part("draft", "\n".join(part.text for part in reading_order(draft)))
 
 
-def span_of(fragment: str, text: str) -> str:
-    """The fragment as the text writes it, for the span of a check. `app.text.is_verbatim` decides whether the
-    fragment is there; this only recovers its spelling in the part (its case, its dash, its quotes)."""
-    wanted = normalise(fragment)
-    pattern = "".join(_VARIANTS.get(char, re.escape(char)) for char in wanted)
+def _loose(text: str) -> str:
+    return comparable(text).replace("-", " ")
+
+
+def find_span(fragment: str, text: str, *, loose: bool = False) -> str:
+    """The fragment as the text writes it, or "" when the text does not hold it. `app.text.is_verbatim` decides
+    whether it is there; with `loose`, a hyphen and a space count as the same ("cutting edge", "cutting-edge").
+
+    To recover the spelling, the text is folded one character at a time, the same way, remembering where each folded
+    character comes from."""
+    fold: Callable[[str], str] = _loose if loose else comparable
+    wanted = fold(fragment)
+    if not is_verbatim(wanted, fold(text)):
+        return ""
+    folded: list[str] = []
+    origin: list[int] = []
+    for position, char in enumerate(text):
+        piece = fold(char) or " "  # whitespace folds to nothing: it stands for one space
+        if piece == " " and folded and folded[-1] == " ":
+            continue
+        folded.extend(piece)
+        origin.extend([position] * len(piece))
     start = r"(?<!\w)" if re.match(r"\w", wanted) else ""  # whole words, as is_verbatim matches them
-    end = r"(?!\w)" if re.match(r"\w", wanted[-1:]) else ""
-    match = re.search(start + pattern + end, text, re.IGNORECASE)
-    return match.group(0) if match else fragment
+    end = r"(?!\w)" if re.match(r"\w", wanted[-1]) else ""
+    match = re.search(start + re.escape(wanted) + end, "".join(folded))
+    return text[origin[match.start()] : origin[match.end() - 1] + 1] if match else fragment.strip()
 
 
 def make_check(

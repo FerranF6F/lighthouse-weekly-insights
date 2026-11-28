@@ -1,22 +1,25 @@
 """Step 6 · Check the draft: numbers (FR-16, D-18).
 
 Code finds every number in a part, in digits or in English words, and tells the two kinds apart by how English writes
-them. A number states a result when it is a percentage ("8%", "eight percent", or a share such as "nine out of ten"
-or "two-thirds of"), a multiple ("3x", "three times", "twice", "half the", "double your") or a money amount; any other
-number is a count, a duration or a date. Number words start at "two": "one" is too common as a pronoun to count.
+them. A number states a result when it is a percentage ("7%", "seven percent", "7-percent", or a share such as "nine
+out of ten", "1/3" or "two-thirds of"), a multiple ("3x", "x3", "three times", "twice", "in half", "double your") or a
+money amount ("$40", "40 $", "40 euros"); any other number is a count, a duration or a date. Number words start at
+"two": "one" is too common as a pronoun to count. A number written in a form code does not read ("7,5", "27/11/2026")
+is treated like a result: it is never green without a proof point.
 
 Two numbers are the same when their kind and value are equal: "two weeks" matches "2 weeks", "3x" matches "three
-times", and "8%" never matches "18%". A number with a unit code does not read ("24h", "10k") only matches the same
+times", and "7%" never matches "17%". A number with a unit code does not read ("24h", "10k") only matches the same
 text. Then, as in the table of docs/design.md, "Step 6":
 
-- a result must be a proof point, and its sentence must hold every limiting element of that proof point (green, or red
-  naming what is missing); a result no proof point holds is an amber claim when a source the sentence cites holds it,
-  and red otherwise;
+- a result number is checked against the numbers of each proof point's approved wording (not its qualifier). It is
+  green only when the sentence keeps that wording verbatim and holds every limiting element; red, naming what is
+  missing, when a limiting element is missing; amber for the brief's owner when the wording was changed. A result no
+  proof point states is an amber claim when a source the sentence cites holds it, and red otherwise;
 - any other number is green when a cited section of the blog post or the brief, or a cited proof point, holds it; a
   warning when it comes from a cited call or another cited document, or only from a source the sentence does not cite;
   red when none of the week's documents holds it.
 
-A section's text includes its heading, and a proof point holds the numbers of its wording and its qualifier.
+A section's text includes its heading, and a proof point's source text holds its wording and its qualifier.
 """
 
 from __future__ import annotations
@@ -69,21 +72,25 @@ _NUMBER = re.compile(
     rf"""
     (?P<currency>[{_SIGNS}]\s?(?=\d)|\b(?:EUR|USD|GBP)\s(?=\d))?
     (?:
-        (?<![\w.,])(?P<digits>\d+(?:,\d{{3}})*(?:\.\d+)?)(?P<scale>\s(?:{_SCALE}))?(?P<unit>[^\W\d_]+)?
-      | \b(?P<words>{_WORDS})\b
+        (?<![\w.,/])(?P<digits>\d+(?:,\d{{3}})*(?:\.\d+)?)
+        (?P<odd>(?:/\d+)+|,\d{{1,2}}(?!\d))?            # "1/3", "27/11/2026" or a decimal comma, "7,5"
+        (?P<scale>\s(?:{_SCALE}))?(?P<unit>[^\W\d_]+)?
+      | \b(?P<words>{_WORDS})(?:\b|(?=fold\b))            # "threefold" too
     )
     (?P<plus>\+)?
     (?P<after>
         \s?%
-      | \s(?:percent|per\scent|percentage\spoints?)\b
+      | [\s-](?:percent|per\scent|percentage\spoints?)\b
+      | \s?[{_SIGNS}]
       | \s(?:x|{TIMES_SIGN})(?!\w) | {TIMES_SIGN}
       | \stimes\b
-      | -?fold\b
+      | [\s-]?fold\b
       | \s(?:euros?|dollars?|pounds?|EUR|USD|GBP)\b
     )?
     """,
     re.IGNORECASE | re.VERBOSE,
 )
+_X_FIRST = re.compile(rf"(?<!\w)[x{TIMES_SIGN}](?P<digits>\d+(?:\.\d+)?)(?!\w)", re.IGNORECASE)  # "x3"
 _COUNT = rf"(?:\d{{1,3}}|{_either(TENS)}|{_either(SMALL)})"
 _SHARE = re.compile(
     rf"\b(?P<part>{_COUNT})\s(?:in|out\sof)\s(?P<whole>{_COUNT})\b"
@@ -92,8 +99,9 @@ _SHARE = re.compile(
 )
 _MULTIPLE = re.compile(r"\b(twice|half|doubled|tripled|double|triple)\b", re.IGNORECASE)
 _FREQUENCY = re.compile(r"\s+(?:a|an|per|each|every)\b", re.IGNORECASE)  # "three times a week" is a count
+_DURATION = re.compile(r"\s+(?:a|an)\s+(?:minute|hour|day|night|week|month|season|year|dozen)s?\b", re.IGNORECASE)
+_PERIOD_BEFORE = re.compile(r"\b(?:first|second|last)\s+$", re.IGNORECASE)  # "the first half of the year"
 _DETERMINER = re.compile(r"\s+(?:your|their|our|the|its|his|her|my|as|of)\b", re.IGNORECASE)
-_PERIOD_BEFORE = re.compile(r"\b(?:first|second|last|other)\s+$", re.IGNORECASE)  # "the first half of the year"
 _SKIPPED = re.compile(r"https?://\S+|www\.\S+|\{\{.*?\}\}")  # links and merge fields are not numbers of the text
 
 
@@ -102,14 +110,15 @@ class Number:
     """A number as written in a text, with what code compares it by."""
 
     span: str
-    kind: str  # "percent", "share", "multiple", "money" or "other"
-    value: str  # comparable: "8", "0.5", "1150", "9/10"; the text itself when code does not read its unit ("24h")
+    kind: str  # "percent", "share", "multiple", "money", "unread" or "other"
+    value: str  # comparable: "7", "0.5", "2400", "9/10"; the text itself when code does not read it ("24h", "7,5")
     currency: str = ""
     start: int = 0
     end: int = 0
 
     @property
     def states_result(self) -> bool:
+        """Results, and numbers code cannot read, need a proof point to be green."""
         return self.kind != "other"
 
     @property
@@ -118,33 +127,40 @@ class Number:
 
 
 def find_numbers(text: str) -> list[Number]:
-    """Every number in the text, in reading order."""
+    """Every number in the text, in reading order. A share or an "x3" wins over the plain numbers inside it."""
     blanked = _SKIPPED.sub(lambda match: " " * len(match.group(0)), text)
     found = [n for m in _NUMBER.finditer(blanked) if (n := _read_number(m, blanked))]
     found += [n for m in _MULTIPLE.finditer(blanked) if (n := _read_multiple(m, blanked))]
-    shares = [n for m in _SHARE.finditer(blanked) if (n := _read_share(m))]
-    found = [n for n in found if not any(share.start <= n.start < share.end for share in shares)]  # "nine" of a share
-    return sorted([*found, *shares], key=lambda number: number.start)
+    wide = [_read_share(m) for m in _SHARE.finditer(blanked)]
+    wide += [Number(m.group(0), "multiple", m["digits"], "", m.start(), m.end()) for m in _X_FIRST.finditer(blanked)]
+    found = [n for n in found if not any(w.start <= n.start < w.end for w in wide)]
+    return sorted([*found, *wide], key=lambda number: number.start)
 
 
 def _read_number(match: re.Match[str], text: str) -> Number | None:
-    digits, words, unit = match["digits"], match["words"], (match["unit"] or "").lower()
-    after = (match["after"] or "").strip().lower()
+    digits, odd, words = match["digits"], match["odd"] or "", match["words"]
+    unit, after = (match["unit"] or "").lower(), (match["after"] or "").strip().lower()
     if words and words.lower() == "one" and not after:
         return None
-    value = _plain(Decimal(digits.replace(",", "")) * _scale(match["scale"])) if digits else _word_value(words)
+    if digits:
+        value = (digits + odd).lower() if odd else _plain(Decimal(digits.replace(",", "")) * _scale(match["scale"]))
+    else:
+        value = _word_value(words)
     kind, currency = "other", ""
     sign = (match["currency"] or "").strip().lower()
     if sign or after in CURRENCIES:
         kind, currency = "money", CURRENCIES[sign or after]
-    elif after.startswith(("%", "per")):
+    elif after.startswith("%") or "per" in after:  # "%", "percent", "per cent", "-percent", "percentage points"
         kind = "percent"
     elif unit == "x" or after in ("x", TIMES_SIGN) or after.endswith("fold"):
         kind = "multiple"
     elif after == "times":
         kind = "other" if _FREQUENCY.match(text, match.end()) else "multiple"
+    elif odd:
+        share = _share(digits + odd)
+        kind, value = ("share", share) if share else ("unread", value)
     if unit and unit != "x" and unit not in ORDINAL_SUFFIXES:
-        value = (digits + unit).lower()  # a unit code does not read: compared as written
+        value = (digits + odd + unit).lower()  # a unit code does not read: compared as written
     return Number(match.group(0).strip(), kind, value, currency, match.start(), match.end())
 
 
@@ -152,28 +168,35 @@ def _read_multiple(match: re.Match[str], text: str) -> Number | None:
     """The words "twice" and "half" state a result unless they say how often or how long ("twice a week", "half an
     hour", "the first half of"); "double" and "triple" only as verbs ("double your bookings"), not as nouns ("a
     double room")."""
-    word, end = match.group(0).lower(), match.end()
+    word, start, end = match.group(0).lower(), match.start(), match.end()
     if word in ("double", "triple") and not _DETERMINER.match(text, end):
         return None
     value = {"twice": "2", "half": "0.5", "doubled": "2", "double": "2", "tripled": "3", "triple": "3"}[word]
     how_often = word == "twice" and _FREQUENCY.match(text, end)
-    how_long = word == "half" and (not _DETERMINER.match(text, end) or _PERIOD_BEFORE.search(text[: match.start()]))
-    kind = "other" if how_often or how_long else "multiple"
-    return Number(match.group(0), kind, value, "", match.start(), end)
+    how_long = word == "half" and (_DURATION.match(text, end) or _PERIOD_BEFORE.search(text[:start]))
+    return Number(match.group(0), "other" if how_often or how_long else "multiple", value, "", start, end)
 
 
-def _read_share(match: re.Match[str]) -> Number | None:
+def _read_share(match: re.Match[str]) -> Number:
     """A share is a percentage in words: "1 in 3", "nine out of ten", "a third of", "two-thirds of"."""
     if match["fraction"]:
         part, whole = match["count"], str(FRACTIONS[match["fraction"].lower()])
     else:
         part, whole = match["part"], match["whole"]
-    numerator = 1 if part.lower() == "a" else int(part if part.isdigit() else _word_value(part))
-    denominator = int(whole if whole.isdigit() else _word_value(whole))
-    if denominator == 0:
+    numerator = "1" if part.lower() == "a" else part if part.isdigit() else _word_value(part)
+    denominator = whole if whole.isdigit() else _word_value(whole)
+    share = _share(f"{numerator}/{denominator}")
+    kind, value = ("share", share) if share else ("unread", match.group(0).lower())
+    return Number(match.group(0), kind, value, "", match.start(), match.end())
+
+
+def _share(text: str) -> str | None:
+    """ "2/6" as "1/3"; None when the text is not one whole number over another."""
+    try:
+        share = Fraction(text)
+    except (ValueError, ZeroDivisionError):
         return None
-    share = Fraction(numerator, denominator)
-    return Number(match.group(0), "share", f"{share.numerator}/{share.denominator}", "", match.start(), match.end())
+    return f"{share.numerator}/{share.denominator}"
 
 
 def _word_value(words: str) -> str:
@@ -191,29 +214,30 @@ def _scale(word: str | None) -> int:
 
 
 def _plain(value: Decimal) -> str:
-    """A decimal without exponent or trailing zeros: 1150, 8, 0.5."""
+    """A decimal without exponent or trailing zeros: 2400, 7, 0.5."""
     return format(value.normalize(), "f")
 
 
 # ---------------------------------------------------------------- the week's sources, by the numbers they hold
 
 
+def _is_proof_point(text: SourceText | None) -> bool:
+    return text is not None and text.kind == "proof_point"
+
+
 @dataclass
 class Sources:
-    """The week's citable texts, and the numbers each holds. A proof point holds the numbers of its wording and its
-    qualifier, also when no source text was built for it."""
+    """The week's citable texts, and the numbers each holds. Proof points are citable only as source texts of kind
+    "proof_point", as FR-13 checks them."""
 
     texts: dict[str, SourceText]
-    proof_points: dict[str, ProofPoint]
     numbers: dict[str, set[tuple[str, str, str]]]
 
     def label(self, source_id: str) -> str:
         """How a reason names a source, in plain words: a section by its document and its first line (its heading)."""
-        text = self.texts.get(source_id)
-        if source_id in self.proof_points or (text is not None and text.kind == "proof_point"):
+        text = self.texts[source_id]
+        if _is_proof_point(text):
             return f"proof point {source_id}"
-        if text is None:
-            return source_id
         if text.kind == "call":
             return f"call {source_id}"
         document = ROLE_NAMES.get(text.role, "a document")
@@ -224,40 +248,35 @@ class Sources:
         """The ids, among the given ones, of the sources that hold the number."""
         return [source_id for source_id in ids if number.key in self.numbers.get(source_id, ())]
 
-    def is_document(self, source_id: str) -> bool:
+    def stands_behind(self, source_id: str) -> bool:
         """Whether a source can stand behind a number on its own: a section of the blog post or the brief, or a proof
         point."""
         text = self.texts.get(source_id)
-        if source_id in self.proof_points or (text is not None and text.kind == "proof_point"):
-            return True
-        return text is not None and text.kind == "section" and text.role in DOCUMENTS
+        return _is_proof_point(text) or (text is not None and text.kind == "section" and text.role in DOCUMENTS)
 
     def is_call(self, source_id: str) -> bool:
         text = self.texts.get(source_id)
         return text is not None and text.kind == "call"
 
 
-def index_sources(source_texts: list[SourceText], register: ClaimsRegister) -> Sources:
-    numbers = {text.id: {n.key for n in find_numbers(text.text)} for text in source_texts}
-    for proof_point in register.proof_points:
-        found = find_numbers(f"{proof_point.wording} {proof_point.qualifier}")
-        numbers.setdefault(proof_point.id, set()).update(n.key for n in found)
+def index_sources(source_texts: list[SourceText]) -> Sources:
     return Sources(
         texts={text.id: text for text in source_texts},
-        proof_points={proof_point.id: proof_point for proof_point in register.proof_points},
-        numbers=numbers,
+        numbers={text.id: {n.key for n in find_numbers(text.text)} for text in source_texts},
     )
 
 
 # ---------------------------------------------------------------- the checks
 
 
-def check_numbers(part: Part, sources: Sources, owner: str) -> list[Check]:
+def check_numbers(part: Part, sources: Sources, register: ClaimsRegister, owner: str) -> list[Check]:
     """One check per number of the part. `owner` is the brief's owner, who approves an amber claim."""
     checks = []
     for number in find_numbers(part.text):
-        check = _result(part, number, sources, owner) if number.states_result else _other(part, number, sources)
-        checks.append(check)
+        if number.states_result:
+            checks.append(_result(part, number, sources, register, owner))
+        else:
+            checks.append(_other(part, number, sources))
     return checks
 
 
@@ -265,24 +284,27 @@ def _missing(proof_point: ProofPoint, text: str) -> list[str]:
     return [element for element in proof_point.limiting_elements if not is_verbatim(element, text)]
 
 
-def _result(part: Part, number: Number, sources: Sources, owner: str) -> Check:
-    span = number.span
-    matches = [pp for pp in sources.proof_points.values() if number.key in sources.numbers[pp.id]]
-    if matches:
-        proof_point = min(matches, key=lambda pp: (pp.id not in part.cited, len(_missing(pp, part.text))))
-        missing = _missing(proof_point, part.text)
-        if not missing:
-            reason = f'"{span}" matches proof point {proof_point.id} with all its limiting elements.'
-            return make_check(part, "FR-16", "result", GREEN, span, reason)
-        listed = ", ".join(f'"{element}"' for element in missing)
-        reason = f'"{span}" is proof point {proof_point.id}, but the sentence leaves out {listed}.'
-        return make_check(part, "FR-16", "result", RED, span, reason, "Add what is missing, or remove the number.")
+def _keeps_wording(proof_point: ProofPoint, text: str) -> bool:
+    """Whether the sentence holds the proof point's approved wording verbatim, its final period aside."""
+    return is_verbatim(proof_point.wording.strip().removesuffix("."), text)
+
+
+def _result(part: Part, number: Number, sources: Sources, register: ClaimsRegister, owner: str) -> Check:
+    stated = [pp for pp in register.proof_points if number.key in {n.key for n in find_numbers(pp.wording)}]
+    if stated:  # the one the sentence cites first, then the one it keeps best
+
+        def closeness(pp: ProofPoint) -> tuple[bool, int, bool]:
+            return pp.id not in part.cited, len(_missing(pp, part.text)), not _keeps_wording(pp, part.text)
+
+        return _against_proof_point(part, number.span, min(stated, key=closeness), owner)
+    span, approver = number.span, owner or "the owner of the brief"
+    what = "is written in a form code cannot read" if number.kind == "unread" else "states a result"
     cited = sources.holding(number, part.cited)
     if cited:
-        reason = f'"{span}" states a result that {sources.label(cited[0])} holds but no proof point approves.'
-        next_step = f"Ask {owner or 'the owner of the brief'} to approve this sentence, or remove the number."
+        reason = f'"{span}" {what} that no proof point approves; {sources.label(cited[0])} holds it.'
+        next_step = f"Ask {approver} to approve this sentence, or remove the number."
         return make_check(part, "FR-16", "result", AMBER, span, reason, next_step, approver=owner)
-    reason = f'"{span}" states a result that no proof point approves and no source of this sentence holds.'
+    reason = f'"{span}" {what} that no proof point approves and no source of this sentence holds.'
     elsewhere = sources.holding(number, [i for i in sources.numbers if i not in part.cited])
     if elsewhere:
         reason += f" It appears in {sources.label(elsewhere[0])}, which this sentence does not cite."
@@ -290,12 +312,32 @@ def _result(part: Part, number: Number, sources: Sources, owner: str) -> Check:
     return make_check(part, "FR-16", "result", RED, span, reason, next_step)
 
 
+def _against_proof_point(part: Part, span: str, proof_point: ProofPoint, owner: str) -> Check:
+    """Green only for the approved wording with every limiting element (constitution, principle 9)."""
+    missing, kept = _missing(proof_point, part.text), _keeps_wording(proof_point, part.text)
+    wording, approver = f'"{proof_point.wording}"', owner or "the owner of the brief"
+    if missing:
+        listed = ", ".join(f'"{element}"' for element in missing)
+        reason = f'"{span}" is proof point {proof_point.id}, but the sentence leaves out {listed}.'
+        next_step = "Add what is missing" if kept else f"Use the approved wording, {wording}, with what is missing"
+        return make_check(part, "FR-16", "result", RED, span, reason, f"{next_step}, or remove the number.")
+    if not kept:
+        reason = (
+            f'"{span}" matches proof point {proof_point.id}, but its wording was changed: the brief\'s owner approves '
+            "the new wording."
+        )
+        next_step = f"Ask {approver} to approve this sentence, or use the approved wording, {wording}."
+        return make_check(part, "FR-16", "result", AMBER, span, reason, next_step, approver=owner)
+    reason = f'"{span}" is proof point {proof_point.id}, in its approved wording and with all its limiting elements.'
+    return make_check(part, "FR-16", "result", GREEN, span, reason)
+
+
 def _other(part: Part, number: Number, sources: Sources) -> Check:
     span = number.span
     cited = sources.holding(number, part.cited)
-    documents = [source_id for source_id in cited if sources.is_document(source_id)]
-    if documents:
-        reason = f'"{span}" is in {sources.label(documents[0])}, which this sentence cites.'
+    behind = [source_id for source_id in cited if sources.stands_behind(source_id)]
+    if behind:
+        reason = f'"{span}" is in {sources.label(behind[0])}, which this sentence cites.'
         return make_check(part, "FR-16", "number", GREEN, span, reason)
     if cited:
         source = sources.label(cited[0])

@@ -15,6 +15,7 @@ from .checks_kit import (
     blog,
     checks_of,
     example_draft,
+    kit_knowledge,
     run_checks,
     with_sentence,
 )
@@ -102,6 +103,17 @@ def test_fr17_other_promises_and_roadmap_phrasing_are_red():
         assert [c.status for c in checks] == [RED], sentence
 
 
+def test_fr17_a_promise_or_a_competitor_in_the_greeting_is_red_too():
+    draft = example_draft()
+    draft.greeting = "Hi, we guarantee 20% more revenue, unlike RateWise!"
+
+    result = run_checks(draft, kit_knowledge(greeting=""))  # rules without a fixed greeting: no format check on it
+
+    assert sorted(c.span for c in checks_of(result, "FR-17", part="greeting")) == ["RateWise", "guarantee"]
+    assert [c.status for c in checks_of(result, "FR-16", part="greeting")] == [RED]
+    assert checks_of(result, "FR-13", part="greeting") == []  # the greeting cites nothing, and needs not
+
+
 def test_fr17_ordinary_sentences_are_not_red():
     assert checks_of(run_checks(example_draft()), "FR-17") == []
     for sentence in (
@@ -123,6 +135,12 @@ def test_fr18_a_sentence_about_approval_mode_is_amber_and_says_not_in_brief_v23(
     assert check.approver == BRIEF_OWNER and BRIEF_OWNER in check.next_step
 
 
+def test_fr18_a_product_fact_written_with_a_hyphen_is_still_found():
+    [check] = sentence_checks("FR-18", "Turn on approval-mode for your weekends.", blog(BLOG_CHECK_4))
+
+    assert check.status is AMBER and check.span == "approval-mode"
+
+
 def test_fr18_a_product_fact_the_brief_mentions_is_not_flagged():
     assert sentence_checks("FR-18", "Nightly rate updates keep you current.", blog(BLOG_CHECK_1)) == []
 
@@ -140,6 +158,21 @@ def test_fr19_cutting_edge_and_adr_are_red():
 
 def test_fr19_banned_words_match_whole_words_only():
     assert sentence_checks("FR-19", "Check the address on your invoices.", blog(BLOG_CHECK_1)) == []
+
+
+def test_fr19_a_hyphen_and_a_space_count_as_the_same():
+    [check] = sentence_checks("FR-19", "Our cutting edge pricing does the work.", blog(BLOG_CHECK_1))
+
+    assert check.status is RED and check.span == "cutting edge"
+
+
+def test_fr19_a_banned_word_in_the_sign_off_is_red():
+    draft = example_draft()
+    draft.sign_off = "Cutting-edge regards"
+
+    [check] = checks_of(run_checks(draft, kit_knowledge(sign_off="")), "FR-19", part="sign_off")
+
+    assert check.status is RED and check.span == "Cutting-edge"
 
 
 # ---------------------------------------------------------------- FR-20 · the re-check
@@ -172,6 +205,16 @@ def test_fr20_an_edited_sentence_gets_new_check_ids_and_its_approval_no_longer_c
     [reopened] = run_checks(draft).blocking(approved)
 
     assert reopened.id != claim.id and reopened.index == APPROVAL_MODE_INDEX
+
+
+def test_fr20_two_identical_sentences_get_their_own_ids_and_their_own_approvals():
+    # the body index is part of the id: approving one sentence does not approve its twin
+    draft = example_draft()
+    draft.body.append(draft.body[APPROVAL_MODE_INDEX].model_copy(deep=True))
+    first, second = checks_of(run_checks(draft), "FR-18")
+
+    assert first.span == second.span and first.id != second.id
+    assert [c for c in run_checks(draft).blocking(frozenset({first.id})) if c.requirement == "FR-18"] == [second]
 
 
 def test_fr20_parts_that_were_not_edited_keep_their_check_ids():

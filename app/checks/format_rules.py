@@ -52,7 +52,7 @@ def check_format(draft: Draft, rules: FormatRules) -> list[Check]:
 def _length(part: Part, limit: int | None, label: str) -> list[Check]:
     if limit is None:
         return []
-    count = len(normalise(part.text))
+    count = len(" ".join(part.text.split()))  # characters as the inbox shows them: only runs of spaces collapse
     if count <= limit:
         return [make_check(part, "FR-15", f"{label} length", GREEN, part.text, f"{count}/{limit} characters.")]
     reason = f"The {label} has {count} characters; the rules allow {limit} at most."
@@ -77,8 +77,9 @@ def _capitals(subject: Part, allowed: bool) -> list[Check]:
             "word in capitals",
             WARNING,
             word,
-            f'"{word}" is written in capitals; the rules do not allow all caps.',
-            "Keep it only if it is an acronym.",
+            f'"{word}" is written in capitals, and the rules do not allow all caps: code cannot tell an acronym from '
+            "shouting.",
+            f'Write "{word}" in normal case, unless it is an acronym.',
         )
         for word in shouting
     ]

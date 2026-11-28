@@ -4,6 +4,7 @@ limiting elements; any other number must come from the source its sentence cites
 from __future__ import annotations
 
 from app.checks import check_draft
+from app.checks.numbers import find_numbers
 from app.contracts import (
     AssetRole,
     CheckStatus,
@@ -193,30 +194,114 @@ def test_fr16_numbers_in_the_subject_preview_and_button_are_checked():
     assert [c.status for c in checks_of(result, "FR-16", part="preview")] == [GREEN]
 
 
-def test_fr16_another_briefs_proof_point_is_checked_the_same_way():
-    """Nothing about the kit is in the code: a proof point from a different brief works without changes."""
-    proof_point = ProofPoint(
-        id="PP1",
-        wording="Teams answer guest messages twice as fast.",
-        qualifier="Internal survey, 2024, n=88.",
-        limiting_elements=["Internal survey", "n=88"],
-    )
+# ---------------------------------------------------------------- another brief: nothing about the kit is in the code
+
+FAST_REPLIES = ProofPoint(
+    id="PP1",
+    wording="Teams answer guest messages twice as fast.",
+    qualifier="Internal survey, 2024, n=88.",
+    limiting_elements=["Internal survey", "n=88"],
+)
+FASTER_SETUP = ProofPoint(id="PP1", wording="Setup is 3x faster.", qualifier="Survey of 40 hotels, 2% margin of error.")
+SECTION = "We counted 500 guests, 8 rooms, 5 checks, 1 owner and 3 steps; each review takes half an hour."
+
+
+def brief_checks(text: str, *cited: str, proof_point: ProofPoint = FAST_REPLIES, with_text: bool = True) -> list:
+    """The FR-16 checks of one body sentence, against an invented brief with one proof point and one blog section.
+    `with_text=False` leaves the proof point out of the source texts, as if it had not been built."""
     knowledge = Knowledge(
         claims=ClaimsRegister(brief_version="7", proof_points=[proof_point]),
         rules=FormatRules(),
         sources=[SourceInfo(role=AssetRole.BRIEF, file_name="brief.docx", owner="Brand team")],
     )
-    sources = [SourceText(id="PP1", kind="proof_point", text=f"{proof_point.wording} {proof_point.qualifier}")]
+    sources = [SourceText(id="S1", kind="section", role=AssetRole.BLOG_POST, text=SECTION)]
+    if with_text:
+        sources.append(SourceText(id="PP1", kind="proof_point", text=f"{proof_point.wording} {proof_point.qualifier}"))
+    sentence = DraftPart(text=text, source_ids=list(cited))
+    empty = DraftPart(text="Hello", source_ids=["S1"])
+    draft = Draft(angle_id="A", subject=empty, preview=empty, greeting="", body=[sentence], cta=empty, sign_off="")
+    return checks_of(check_draft(draft, knowledge, sources, []), "FR-16", index=0)
 
-    def checks(text: str) -> list:
-        sentence = DraftPart(text=text, source_ids=["PP1"], proof_point_ids=["PP1"])
-        empty = DraftPart(text="Hello", source_ids=["PP1"])
-        draft = Draft(angle_id="A", subject=empty, preview=empty, greeting="", body=[sentence], cta=empty, sign_off="")
-        return checks_of(check_draft(draft, knowledge, sources, []), "FR-16", index=0)
 
-    full = checks("Teams answer guest messages twice as fast (internal survey, 2024, n=88).")
-    short = checks("Teams answer guest messages twice as fast (internal survey, 2024).")
+def test_fr16_another_briefs_proof_point_is_checked_the_same_way():
+    full = brief_checks("Teams answer guest messages twice as fast (internal survey, 2024, n=88).", "PP1")
+    short = brief_checks("Teams answer guest messages twice as fast (internal survey, 2024).", "PP1")
 
     assert [c.status for c in full] == [GREEN, GREEN, GREEN]
     [twice] = [c for c in short if c.span == "twice"]
     assert twice.status is RED and "n=88" in twice.reason
+
+
+# ---------------------------------------------------------------- green only for the approved wording (review fix 1)
+
+
+def test_fr16_the_proof_points_number_in_other_words_is_amber_for_the_briefs_owner():
+    sentence = PP1_SENTENCE.replace("RevPAR uplift", "drop in occupancy")  # every limiting element is still there
+
+    [check] = [c for c in number_checks(sentence, proof_point_ids=("PP1",)) if c.span == "8%"]
+
+    assert check.status is AMBER and "PP1" in check.reason and "wording" in check.reason
+    assert check.approver == BRIEF_OWNER and "Hotels using Pricing Manager" in check.next_step
+
+
+def test_fr16_a_multiple_that_measures_something_else_is_amber():
+    [doubled, _] = brief_checks("Your bookings doubled (internal survey, n=88).", "PP1")
+    [triple] = brief_checks("Triple your revenue.", "S1", proof_point=FASTER_SETUP)
+
+    assert doubled.status is AMBER and doubled.span == "doubled"
+    assert triple.status is AMBER and triple.span == "Triple"  # no limiting elements to miss, still not the wording
+
+
+def test_fr16_a_result_number_is_matched_against_the_proof_points_wording_not_its_qualifier():
+    [cited] = brief_checks("Bookings grow 2% with a faster setup.", "PP1", proof_point=FASTER_SETUP)
+    [uncited] = brief_checks("Bookings grow 2% with a faster setup.", "S1", proof_point=FASTER_SETUP)
+
+    assert cited.status is AMBER and "proof point PP1 holds it" in cited.reason  # sourced, not approved
+    assert uncited.status is RED
+
+
+def test_fr16_a_proof_point_with_no_source_text_covers_no_number():
+    [count] = brief_checks("Setup takes 40 minutes.", "PP1", proof_point=FASTER_SETUP, with_text=False)
+
+    assert count.status is RED  # and FR-13 calls the citation red
+
+
+# ---------------------------------------------------------------- lossy number forms (review fix 2)
+
+
+def test_fr16_a_number_touching_a_currency_sign_a_slash_a_decimal_comma_or_percent_states_a_result():
+    # the section holds 500, 8, 5, 1, 3 and "half an hour" as counts: read as counts, each of these would be green
+    for sentence, span in (
+        (f"Owners save 500{EURO} a month.", f"500{EURO}"),
+        (f"Owners save 500 {EURO} a month.", f"500 {EURO}"),
+        ("Owners see 8,5% more revenue.", "8,5%"),
+        ("Revenue rose 8-percent.", "8-percent"),
+        ("1/3 of owners raised revenue.", "1/3"),
+        ("Cut your pricing work in half.", "half"),
+        ("Expect x3 more bookings.", "x3"),
+        ("Bookings grew threefold.", "threefold"),
+    ):
+        [check] = brief_checks(sentence, "S1")
+        assert check.status is RED and check.span == span and "result" in check.reason, sentence
+
+
+def test_fr16_a_number_code_cannot_read_is_never_green_without_a_proof_point():
+    [check] = brief_checks("Owners rated it 3,5 last year.", "S1")
+
+    assert check.status is RED and "cannot read" in check.reason
+
+
+def test_fr16_half_is_a_duration_only_before_a_unit_or_after_first_second_or_last():
+    phrases = ["half an hour", "half a day", "the first half of the year", "in half", "half the time", "half price"]
+
+    kinds = [find_numbers(phrase)[0].kind for phrase in phrases]
+
+    assert kinds == ["other", "other", "other", "multiple", "multiple", "multiple"]
+    [hour] = brief_checks("Each review takes half an hour.", "S1")
+    assert hour.status is GREEN  # a duration the cited section holds
+
+
+def test_fr16_a_currency_sign_after_the_number_is_the_same_amount():
+    [check] = number_checks(f"One owner set a minimum of 95 {EURO}.", transcript_id(6))  # the call says "{EURO}95"
+
+    assert check.status is AMBER and check.span == f"95 {EURO}"

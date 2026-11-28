@@ -6,6 +6,9 @@
   paraphrase: the second read (FR-33) can add what they miss.
 - Amber (FR-18): a product fact the brief does not mention, named in the sentence; its approver is the brief's owner.
 - Red (FR-19): a word from the banned list (the union of the brief's and the rules'), matched as a whole word.
+
+Banned words and product-fact names match with a hyphen and a space counted as the same: "cutting edge" is the
+banned "cutting-edge".
 """
 
 from __future__ import annotations
@@ -13,9 +16,8 @@ from __future__ import annotations
 import re
 
 from ..contracts import Check, CheckStatus, ClaimsRegister, ForbiddenKind, ProductFact
-from ..text import is_verbatim
 from .numbers import find_numbers
-from .parts import Part, make_check, span_of
+from .parts import Part, find_span, make_check
 
 AMBER, RED = CheckStatus.AMBER, CheckStatus.RED
 RIGHT_QUOTE = chr(0x2019)  # the typographic apostrophe of "we're" and "you'll"
@@ -26,6 +28,8 @@ _WHEN = (
     rf"(?:Q[1-4]|{_MONTHS}|{_SEASONS}|20\d\d|(?:early|late|mid)[\s-](?:{_MONTHS}|{_SEASONS}|20\d\d)"
     r"|the\s+(?:next|coming)\s+(?:weeks|months|quarter|year|release|version|update))"
 )
+# A promise without a number needs a result noun: "will boost your bookings" is a promise, while "will raise your
+# rates when demand is high" describes the product. RevPAR is the hotel industry's standard revenue measure.
 GUARANTEE_PATTERNS = [
     r"\bguarantee[sd]?\b",
     r"\b(?:we|I)\s+promise\b",
@@ -47,7 +51,7 @@ ROADMAP_PATTERNS = [
     r"\bnext\s+(?:release|version)\b",
 ]
 # A result number after these words is a promise: "you will get 10% more", "at least 10% more".
-_FUTURE = re.compile(rf"(?:\bwill|['{RIGHT_QUOTE}]ll|\bgoing\s+to)\b[^.!?]*$", re.IGNORECASE)
+_FUTURE = re.compile(rf"(?:\bwill|\b\w+['{RIGHT_QUOTE}]ll|\bgoing\s+to)\b[^.!?]*$", re.IGNORECASE)
 _AT_LEAST = re.compile(r"\bat\s+least\s+$", re.IGNORECASE)
 
 RULE_NAMES = {
@@ -70,8 +74,8 @@ def check_always_red(part: Part, register: ClaimsRegister, competitor_names: lis
             checks.append(make_check(part, "FR-17", kind.value, RED, span, reason, NEXT_STEPS[kind]))
     competitor = ForbiddenKind.COMPETITOR
     for name in competitor_names:
-        if name.strip() and is_verbatim(name, part.text):
-            span = span_of(name, part.text)
+        span = find_span(name, part.text) if name.strip() else ""
+        if span:
             reason = f'Names a competitor, "{span}". {_brief_rule(register, competitor)}'
             checks.append(make_check(part, "FR-17", competitor.value, RED, span, reason, NEXT_STEPS[competitor]))
     return checks
@@ -110,9 +114,9 @@ def check_product_facts(part: Part, facts: list[ProductFact], brief: str, owner:
     """`brief` names the brief and its version, for example "brief v4"; `owner` is the brief's owner."""
     checks = []
     for fact in facts:
-        if fact.in_brief or not fact.feature.strip() or not is_verbatim(fact.feature, part.text):
+        span = "" if fact.in_brief or not fact.feature.strip() else find_span(fact.feature, part.text, loose=True)
+        if not span:
             continue
-        span = span_of(fact.feature, part.text)
         reason = f'"{span}" is a product fact that is not in {brief}.'
         next_step = f"Ask {owner or 'the owner of the brief'} to approve this sentence, or remove the product fact."
         checks.append(make_check(part, "FR-18", f"product fact {fact.id}", AMBER, span, reason, next_step, owner))
@@ -122,8 +126,8 @@ def check_product_facts(part: Part, facts: list[ProductFact], brief: str, owner:
 def check_banned_words(part: Part, register: ClaimsRegister) -> list[Check]:
     checks = []
     for banned in register.banned_words:
-        if banned.word.strip() and is_verbatim(banned.word, part.text):
-            span = span_of(banned.word, part.text)
+        span = find_span(banned.word, part.text, loose=True) if banned.word.strip() else ""
+        if span:
             reason = f'"{span}" is a word not to use (banned by the {banned.source.value.replace("_", " ")}).'
             checks.append(make_check(part, "FR-19", "banned word", RED, span, reason, "Use another word."))
     return checks

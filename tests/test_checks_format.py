@@ -15,7 +15,7 @@ from .checks_kit import (
 )
 
 GREEN, WARNING, RED = CheckStatus.GREEN, CheckStatus.WARNING, CheckStatus.RED
-SMILE, ROCKET = chr(0x1F642), chr(0x1F680)
+SMILE, ROCKET, ELLIPSIS = chr(0x1F642), chr(0x1F680), chr(0x2026)
 
 
 def format_checks(draft, **rule_changes):
@@ -41,6 +41,15 @@ def test_fr15_a_50_character_subject_is_red():
     assert check.status is RED
     assert "50" in check.reason and "45" in check.reason
     assert check.span == draft.subject.text and check.next_step
+
+
+def test_fr15_length_counts_characters_as_written():
+    draft = example_draft()
+    draft.subject.text = "A Monday habit for your hotel rates and more" + ELLIPSIS  # 45 characters; NFKC would make 47
+
+    [check] = [c for c in format_checks(draft) if c.part == "subject"]
+
+    assert check.status is GREEN and "45/45" in check.reason
 
 
 def test_fr15_the_previous_email_body_fails_the_120_to_150_word_range():

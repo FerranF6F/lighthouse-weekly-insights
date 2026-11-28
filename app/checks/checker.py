@@ -11,7 +11,7 @@ from __future__ import annotations
 from ..contracts import AssetRole, Check, CheckResult, CheckStatus, Draft, Knowledge, SourceText
 from .format_rules import check_format
 from .numbers import check_numbers, index_sources
-from .parts import Part, cited_parts, make_check
+from .parts import Part, cited_parts, make_check, reading_order
 from .words import check_always_red, check_banned_words, check_product_facts
 
 
@@ -24,16 +24,17 @@ def check_draft(
     heading, the calls and the proof points. A check's id changes with any edit to its part, so an approval stops
     covering an edited sentence.
     """
-    sources = index_sources(source_texts, knowledge.claims)
+    sources = index_sources(source_texts)
     brief, owner = _brief(knowledge)
-    known = {text.id for text in source_texts}
+    known = set(sources.texts)
     checks = check_format(draft, knowledge.rules)
     for part in cited_parts(draft):
         checks += _references(part, known)
+    for part in reading_order(draft):  # the greeting and the sign-off too: they can hold a claim like any sentence
         checks += check_banned_words(part, knowledge.claims)
         checks += check_always_red(part, knowledge.claims, competitor_names)
         checks += check_product_facts(part, knowledge.product_facts, brief, owner)
-        checks += check_numbers(part, sources, owner)
+        checks += check_numbers(part, sources, knowledge.claims, owner)
     unique: dict[str, Check] = {}
     for check in checks:  # the same number twice in a sentence gets one check
         unique.setdefault(check.id, check)
@@ -52,10 +53,11 @@ def _brief(knowledge: Knowledge) -> tuple[str, str]:
 
 
 def _references(part: Part, known: set[str]) -> list[Check]:
-    """FR-13: every id the part cites exists in the week's source texts; a part that cites nothing cannot be traced."""
+    """FR-13: every id the part cites exists in the week's source texts, and each part lists its sources."""
     if not part.cited:
-        reason = "This part cites no source, so the reviewer cannot trace where it comes from."
-        return [make_check(part, "FR-13", "no source", CheckStatus.WARNING, part.text, reason, "Add its source.")]
+        reason = "This part cites no source, so the reviewer cannot see where it comes from."
+        next_step = "Add the section, call or proof point it comes from, or remove the part."
+        return [make_check(part, "FR-13", "no source", CheckStatus.WARNING, part.text, reason, next_step)]
     return [
         make_check(
             part,
@@ -64,7 +66,7 @@ def _references(part: Part, known: set[str]) -> list[Check]:
             CheckStatus.RED,
             part.text,
             f'It cites "{source_id}", which is not in this week\'s documents.',
-            "Cite a source that exists, or remove what it supports.",
+            "Cite a section, call or proof point that exists, or remove what this source was meant to support.",
         )
         for source_id in part.cited
         if source_id not in known
