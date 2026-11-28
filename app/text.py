@@ -21,9 +21,11 @@ _SPACES = re.compile(r"\s+")
 
 
 def normalise(text: str) -> str:
-    """The text with Unicode compatibility forms folded (NFKC), typographic variants unified and runs of
-    whitespace collapsed to one space."""
-    return _SPACES.sub(" ", unicodedata.normalize("NFKC", text).translate(_EQUIVALENTS)).strip()
+    """The text without invisible format characters (zero-width spaces, soft hyphens, direction marks), with
+    Unicode compatibility forms folded (NFKC), typographic variants unified and runs of whitespace collapsed to one
+    space. Dropping the invisible characters means a word cannot hide from a check behind one."""
+    visible = "".join(character for character in text if unicodedata.category(character) != "Cf")
+    return _SPACES.sub(" ", unicodedata.normalize("NFKC", visible).translate(_EQUIVALENTS)).strip()
 
 
 def comparable(text: str) -> str:

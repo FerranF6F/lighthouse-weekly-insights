@@ -30,6 +30,13 @@ def test_fr02_a_dropped_word_or_an_empty_fragment_is_not_verbatim():
     assert not is_verbatim("   ", source)
 
 
+def test_fr19_an_invisible_character_cannot_hide_a_word():
+    zero_width_space, soft_hyphen = chr(0x200B), chr(0x00AD)
+
+    assert is_verbatim("cutting-edge", f"A cutting-{zero_width_space}edge tool.")
+    assert is_verbatim("guarantee", f"We guar{soft_hyphen}antee it.")
+
+
 def test_fr15_words_are_counted_between_spaces():
     assert word_count(f"Ten minutes{NO_BREAK_SPACE}each  Monday.\n") == 4
 
