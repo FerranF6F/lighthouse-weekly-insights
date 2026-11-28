@@ -53,12 +53,14 @@ them; `00` and `06` are reported as not email assets; a folder without the brief
 **FR-02 · The claims register is verified against the brief.** The model extracts proof points, forbidden claim
 types, key messages, vocabulary and the audience segment. Each proof point carries its **limiting elements**: the
 parts of its approved wording and of its qualifier that limit the claim. Every extracted item appears verbatim in the
-brief; an item that does not is dropped and reported. Every number in a proof point's qualifier must fall inside one
-of its limiting elements; when one does not, code adds the whole qualifier as a limiting element, so a missed
-element makes the check stricter, never looser. Acceptance: three proof points; the 8% one with the limiting
+brief; an item that does not is dropped and reported. Every number on the brief's line that holds a proof point's
+wording, outside that wording, must fall inside its qualifier or one of its limiting elements, and every number in
+the qualifier inside a limiting element; when one does not, code adds the rest of the line, or the whole qualifier,
+as a limiting element, so a missed element makes the check stricter, never looser. Acceptance: three proof points; the 8% one with the limiting
 elements "average", "in the first six months", "2025 customer study", "hotels with 40+ rooms" and "n=310" (kit); a
 fabricated item injected into the model's response is dropped; a response that leaves "hotels with 40+ rooms" out
-of the limiting elements gets the whole qualifier added.
+of the limiting elements gets the whole qualifier added; a response that leaves the qualifier out, or cuts the
+wording before "in the first six months", gets the rest of the line added.
 
 **FR-03 · Format rules come from the rules document.** Length limits, greeting, sign-off, required parts, banned words
 and the pre-send checklist are read from the rules asset, not written in code. Checklist items and format rules the app
@@ -68,14 +70,16 @@ in a rules variant changes the check without code changes.
 **FR-04 · Every source shows its freshness and owner.** Status is current, due or overdue from its last update, its
 review rhythm and the "as of" date: the next review is the last update plus one rhythm period; a source is due in the 14
 days before that date and overdue after it. Owner and rhythm come from the asset when it states them, otherwise from the
-sources configuration; with neither, the source shows "no owner". An overdue source becomes a signal to its owner
-(FR-29). Acceptance: the brief is overdue (last updated 14 August 2026, reviewed quarterly) and PMM gets a signal; the
-rules document is a static copy with no owner (kit).
+sources configuration; with neither, the source shows "no owner". A rhythm code cannot read exactly is unknown and
+reported, never guessed. An overdue source becomes a signal to its owner (FR-29). Acceptance: the brief is overdue
+(last updated 14 August 2026, reviewed quarterly) and PMM gets a signal; the rules document shows no owner, and the
+note it makes about itself is shown (kit).
 
 **FR-31 · Product facts come from the week's assets.** The model extracts current product facts (a feature, what it
 does, when it was introduced) from the blog post; code checks each against the source text and marks the ones the
-brief does not mention. Each product fact the brief does not mention becomes a signal to the brief's owner (FR-29).
-Acceptance: approval mode, introduced in October 2026, is a product fact marked "not in brief v2.3", and PMM gets a
+brief does not mention. A month written without a year takes the latest such month not after the document's own
+date; without a document date it stays unknown. Each product fact the brief does not mention becomes a signal to the
+brief's owner (FR-29). Acceptance: approval mode, introduced in October 2026, is a product fact marked "not in brief v2.3", and PMM gets a
 signal (kit).
 
 ## Customer calls
@@ -121,19 +125,21 @@ draft (kit).
 **FR-32 · Field evidence that contradicts the brief, or needs action, becomes a signal.** The voice-of-customer step
 also reads the replies to the previous email. It flags calls and replies that contradict a proof point or a key
 message, or that ask for an action. Code checks each quote against the source and routes the signal through the
-routing table in the teams configuration. Acceptance: the PMS proof point contradicted in transcript 3, `call_017` and
-`call_047`, and the "only … local event demand data" message contradicted in transcript 2 (PMM); the removal request
-in the previous email's replies (Demand Generation) (kit).
+routing table in the teams configuration. Acceptance: the PMS proof point contradicted in transcript 3 (`call_017`
+and `call_047`, a question and an unanswered remark, may be added as evidence but are not required), and the "only …
+local event demand data" message contradicted in transcript 2 (PMM); the removal request in the previous email's
+replies (Demand Generation) (kit).
 
 ## Drafting
 
 **FR-12 · Two or three angles, each with its evidence.** Each angle names the blog section it uses and the customer
 theme behind it; the evidence counts shown with it are computed by code (FR-09), not written by the model. The owner
-picks one; the first is the default. Acceptance: every angle cites a blog section and a theme that exist; picking
-another angle produces a new draft.
+picks one; the first is the default. With little customer evidence (FR-25) an angle may rely on the blog post alone.
+Acceptance: every angle cites a blog section that exists, and a theme that exists unless the evidence is little;
+picking another angle produces a new draft.
 
 **FR-13 · The draft is structured and traceable.** Subject, preview, body sentences and one call to action; each of
-them lists its sources (blog section, call ids, proof point ids). Code checks that every reference exists among the
+them lists its sources (blog or brief section, call ids, proof point ids). Code checks that every reference exists among the
 sources the draft may cite: kept calls, sections and proof points; a dropped call (another segment, a duplicate) does
 not exist. A part that cites nothing is a warning.
 Acceptance: a sentence citing a call or a section that does not exist is red.
@@ -156,7 +162,8 @@ All checks are plain code. Code says green only when it is sure: an exact match 
 cannot recognise is amber for a person, never green.
 
 **FR-15 · Format checks.** Subject length, no all caps, emoji count; preview length and not containing the subject;
-body word range; the number of proof points the rules require (one in the kit); exactly one call to action whose
+body word range; the number of proof points the rules require (one in the kit), counting a proof point when its
+approved wording appears verbatim in the draft, whatever the parts declare; exactly one call to action whose
 text starts with a verb; exact greeting and sign-off, compared after turning line breaks into spaces and ignoring a
 final period. Limits come from the rules (FR-03). A call to action whose first word is not a known verb is a warning
 ("check that the button starts with a verb"), and so is a word of four or more capital letters in the subject
