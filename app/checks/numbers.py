@@ -30,13 +30,13 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from fractions import Fraction
 
 from ..contracts import AssetRole, Check, CheckStatus, ClaimsRegister, ProofPoint, SourceText
-from ..text import is_verbatim
-from .parts import Part, make_check, occurrences
+from ..text import comparable, is_verbatim
+from .parts import Part, make_check, occurrences, traced, visible
 
 GREEN, WARNING, AMBER, RED = CheckStatus.GREEN, CheckStatus.WARNING, CheckStatus.AMBER, CheckStatus.RED
 
@@ -144,14 +144,24 @@ class Number:
 
 
 def find_numbers(text: str) -> list[Number]:
-    """Every number in the text, in reading order. A share or an "x3" wins over the plain numbers inside it."""
-    blanked = _SKIPPED.sub(lambda match: " " * len(match.group(0)), text)
+    """Every number in the text, in reading order. A share or an "x3" wins over the plain numbers inside it. The
+    numbers are read on the visible text, so an invisible character cannot hide one ("8<zero-width space>%"); spans
+    and positions are those of the text as written."""
+    shown, kept = visible(text)
+    blanked = _SKIPPED.sub(lambda match: " " * len(match.group(0)), shown)
     found = [n for m in _NUMBER.finditer(blanked) if (n := _read_number(m, blanked))]
     found += [n for m in _MULTIPLE.finditer(blanked) if (n := _read_multiple(m, blanked))]
     wide = [_read_share(m) for m in _SHARE.finditer(blanked)]
     wide += [Number(m.group(0), "multiple", m["digits"], "", m.start(), m.end()) for m in _X_FIRST.finditer(blanked)]
     found = [n for n in found if not any(w.start <= n.start < w.end for w in wide)]
-    return sorted([*found, *wide], key=lambda number: number.start)
+    found = sorted([*found, *wide], key=lambda number: number.start)
+    if len(shown) == len(text):
+        return found
+    written = []
+    for number in found:
+        span, start, end = traced(text, kept, number.start, number.end)
+        written.append(replace(number, span=span, start=start, end=end))
+    return written
 
 
 def _read_number(match: re.Match[str], text: str) -> Number | None:
@@ -335,9 +345,10 @@ def check_numbers(part: Part, sources: Sources, register: ClaimsRegister, owner:
 
 
 def _next_word(text: str, end: int) -> str:
-    """The word right after a number, in lower case: "months" in "six months", "" when none follows."""
-    match = _NEXT_WORD.match(text, end)
-    return match.group(1).lower() if match else ""
+    """The word right after a number, compared as app.text compares words: "months" in "six months", "" when none
+    follows."""
+    match = _NEXT_WORD.match(comparable(text[end:]))
+    return match.group(1) if match else ""
 
 
 def _bare(wording: str) -> str:

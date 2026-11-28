@@ -14,7 +14,21 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from ..contracts import Check, CheckStatus, Draft, DraftPart, DraftPartName
-from ..text import comparable, is_verbatim
+from ..text import comparable, is_verbatim, normalise
+
+
+def visible(text: str) -> tuple[str, list[int]]:
+    """The text without the invisible characters `app.text` drops (zero-width spaces, soft hyphens), so that they
+    cannot hide a number or a phrase from a pattern; and, for each character kept, its position in the text, so that
+    what a pattern finds can be traced back to the text as written."""
+    kept = [i for i, char in enumerate(text) if char.isascii() or char.isspace() or normalise(char)]
+    return "".join(text[i] for i in kept), kept
+
+
+def traced(text: str, kept: list[int], start: int, end: int) -> tuple[str, int, int]:
+    """What the text writes between two positions of its visible form, with its positions in the text."""
+    first, last = kept[start], kept[end - 1] + 1
+    return text[first:last], first, last
 
 
 @dataclass(frozen=True)

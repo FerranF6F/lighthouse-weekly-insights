@@ -34,7 +34,7 @@ from .checks_kit import (
 )
 
 GREEN, WARNING, AMBER, RED = CheckStatus.GREEN, CheckStatus.WARNING, CheckStatus.AMBER, CheckStatus.RED
-EURO = chr(0x20AC)
+EURO, ZERO_WIDTH_SPACE = chr(0x20AC), chr(0x200B)
 LIMITING_ELEMENTS = ["average", "in the first six months", "2025 customer study", "hotels with 40+ rooms", "n=310"]
 
 
@@ -430,6 +430,14 @@ def test_fr16_double_and_triple_as_verbs_state_a_result_wherever_they_stand():
         assert check.status is RED and check.span == span and "result" in check.reason, sentence
     assert number_checks("Our doubles fill first.", blog(BLOG_CHECK_1)) == []
     assert number_checks("Book a double.", blog(BLOG_CHECK_1)) == []
+
+
+def test_fr16_an_invisible_character_cannot_hide_a_number():
+    [percent] = brief_checks(f"Owners see 8{ZERO_WIDTH_SPACE}% more revenue.", "S1")  # the section holds "8 rooms"
+    [months] = number_checks(f"Results show within 6 mon{ZERO_WIDTH_SPACE}ths.", blog(BLOG_CHECK_1))
+
+    assert percent.status is RED and percent.span == f"8{ZERO_WIDTH_SPACE}%"  # a percentage, not the count 8
+    assert months.status is RED and "PP1" in months.reason  # still "six months" of the proof point
 
 
 def test_fr16_a_currency_sign_after_the_number_is_the_same_amount():

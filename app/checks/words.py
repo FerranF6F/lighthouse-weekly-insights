@@ -18,7 +18,7 @@ import re
 
 from ..contracts import Check, CheckStatus, ClaimsRegister, ForbiddenKind, ProductFact
 from .numbers import find_numbers
-from .parts import Part, find_span, make_check
+from .parts import Part, find_span, make_check, traced, visible
 
 AMBER, RED = CheckStatus.AMBER, CheckStatus.RED
 RIGHT_QUOTE = chr(0x2019)  # the typographic apostrophe of "we're" and "you'll"
@@ -67,10 +67,13 @@ NEXT_STEPS = {
 
 
 def check_always_red(part: Part, register: ClaimsRegister, competitor_names: list[str]) -> list[Check]:
-    """At most one check per kind of claim and sentence (the first match), plus one per competitor named."""
+    """At most one check per kind of claim and sentence (the first match), plus one per competitor named. The
+    patterns read the visible text, so an invisible character cannot hide a phrase ("guar<soft hyphen>antee")."""
     checks = []
-    for kind, span in ((ForbiddenKind.GUARANTEE, _promise(part.text)), (ForbiddenKind.ROADMAP, _roadmap(part.text))):
-        if span:
+    shown, kept = visible(part.text)
+    for kind, found in ((ForbiddenKind.GUARANTEE, _promise(shown)), (ForbiddenKind.ROADMAP, _roadmap(shown))):
+        if found:
+            span = traced(part.text, kept, *found)[0]
             reason = f"{RULE_NAMES[kind]} {_brief_rule(register, kind)}"
             checks.append(make_check(part, "FR-17", kind.value, RED, span, reason, NEXT_STEPS[kind]))
     competitor = ForbiddenKind.COMPETITOR
@@ -87,23 +90,24 @@ def _first(patterns: list[str], text: str) -> re.Match[str] | None:
     return min(matches, key=lambda match: match.start(), default=None)
 
 
-def _promise(text: str) -> str:
-    """The first promise of the sentence: a guarantee phrase, or a result number after "will" or "at least"."""
-    spans = []
+def _promise(text: str) -> tuple[int, int] | None:
+    """Where the first promise of the sentence is: a guarantee phrase, or a result number after "will" or "at
+    least"."""
+    places = []
     if match := _first(GUARANTEE_PATTERNS, text):
-        spans.append((match.start(), match.group(0)))
+        places.append((match.start(), match.end()))
     for number in find_numbers(text):
         if not number.states_result:
             continue
         before = text[: number.start]
         if lead := _FUTURE.search(before) or _AT_LEAST.search(before):
-            spans.append((lead.start(), text[lead.start() : number.end].strip()))
-    return min(spans, default=(0, ""))[1]
+            places.append((lead.start(), number.end))
+    return min(places, default=None)
 
 
-def _roadmap(text: str) -> str:
+def _roadmap(text: str) -> tuple[int, int] | None:
     match = _first(ROADMAP_PATTERNS, text)
-    return match.group(0) if match else ""
+    return (match.start(), match.end()) if match else None
 
 
 def _brief_rule(register: ClaimsRegister, kind: ForbiddenKind) -> str:

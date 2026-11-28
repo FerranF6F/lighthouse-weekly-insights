@@ -80,6 +80,15 @@ def test_fr15_a_subject_in_capitals_is_red_and_a_word_in_capitals_is_a_warning()
     assert one_word.status is WARNING and one_word.span == "SAVES"
 
 
+def test_fr15_an_invisible_character_cannot_split_a_word_in_capitals():
+    draft = example_draft()
+    draft.subject.text = f"A Monday habit that SA{chr(0x200B)}VES time"
+
+    [check] = [c for c in format_checks(draft) if c.part == "subject" and c.status is not GREEN]
+
+    assert check.status is WARNING and check.span == f"SA{chr(0x200B)}VES"
+
+
 def test_fr15_more_emoji_than_the_rules_allow_is_red():
     draft = example_draft()
     draft.subject.text = f"A Monday habit {SMILE}"

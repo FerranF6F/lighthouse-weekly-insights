@@ -121,6 +121,14 @@ def test_fr17_an_invisible_character_inside_a_competitor_name_does_not_hide_it()
     assert check.status is RED and check.span == f"Rate{ZERO_WIDTH_SPACE}Wise"
 
 
+def test_fr17_an_invisible_character_cannot_hide_a_guarantee_or_a_roadmap_phrase():
+    [guarantee] = sentence_checks("FR-17", f"We guar{SOFT_HYPHEN}antee better rates.", blog(BLOG_CHECK_1))
+    [roadmap] = sentence_checks("FR-17", f"More systems are com{ZERO_WIDTH_SPACE}ing in Q1.", blog(BLOG_CHECK_1))
+
+    assert guarantee.status is RED and guarantee.span == f"guar{SOFT_HYPHEN}antee"
+    assert roadmap.status is RED and roadmap.span == f"com{ZERO_WIDTH_SPACE}ing in Q1"
+
+
 def test_fr17_a_competitor_only_the_brief_names_is_red():
     knowledge = kit_knowledge()
     knowledge.claims.competitors = ["PriceBot"]

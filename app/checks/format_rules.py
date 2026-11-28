@@ -12,7 +12,7 @@ import unicodedata
 
 from ..contracts import Check, CheckStatus, Draft, FormatRules
 from ..text import is_verbatim, normalise, word_count
-from .parts import Part, cited_parts, make_check, whole_draft
+from .parts import Part, cited_parts, make_check, traced, visible, whole_draft
 
 GREEN, WARNING, RED = CheckStatus.GREEN, CheckStatus.WARNING, CheckStatus.RED
 EN_DASH = chr(0x2013)
@@ -69,19 +69,20 @@ def _capitals(subject: Part, allowed: bool) -> list[Check]:
         reason = "The subject is written in capitals; the rules do not allow all caps."
         next_step = "Write the subject in normal case."
         return [make_check(subject, "FR-15", "all caps", RED, subject.text, reason, next_step)]
-    shouting = [word for word in re.findall(r"[^\W\d_]{4,}", subject.text) if word.isupper()]
+    shown, kept = visible(subject.text)  # an invisible character cannot split a word in capitals
+    shouting = [m for m in re.finditer(r"[^\W\d_]{4,}", shown) if m.group(0).isupper()]
     return [
         make_check(
             subject,
             "FR-15",
             "word in capitals",
             WARNING,
-            word,
-            f'"{word}" is written in capitals, and the rules do not allow all caps: code cannot tell an acronym from '
-            "shouting.",
-            f'Check the capitals: write "{word}" in normal case, unless it is an acronym.',
+            traced(subject.text, kept, m.start(), m.end())[0],
+            f'"{m.group(0)}" is written in capitals, and the rules do not allow all caps: code cannot tell an acronym '
+            "from shouting.",
+            f'Check the capitals: write "{m.group(0)}" in normal case, unless it is an acronym.',
         )
-        for word in shouting
+        for m in shouting
     ]
 
 
@@ -148,13 +149,14 @@ def _proof_points(draft: Draft, required: int | None) -> list[Check]:
 
 
 def _button(button: Part, starts_with_verb: bool) -> list[Check]:
-    words = re.findall(r"[^\W_]+(?:'[^\W_]+)?", button.text)
-    if not words:
+    shown, kept = visible(button.text)
+    word = re.search(r"[^\W_]+(?:'[^\W_]+)?", shown)
+    if word is None:
         return [make_check(button, "FR-15", "button", RED, button.text, "The button has no text.", "Write a button.")]
     if not starts_with_verb:
         return []
-    first = words[0]
-    if first.casefold() in BUTTON_VERBS:
+    first = traced(button.text, kept, word.start(), word.end())[0]
+    if word.group(0).casefold() in BUTTON_VERBS:
         return [make_check(button, "FR-15", "button", GREEN, first, f'The button starts with the verb "{first}".')]
     reason = f'The rules ask for a button that starts with a verb, and code does not know "{first}" as one.'
     next_step = "Please check that the button starts with a verb."
