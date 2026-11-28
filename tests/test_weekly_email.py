@@ -635,6 +635,13 @@ def test_fr13_live_draft_on_the_kit_has_no_red():
     client = build_client(settings)
     first = write_draft(client, **kit_week())
     other = draft_for_angle(client, **kit_week(), angles=first.angles, angle_id=first.angles[1].id)
-    print([call.model_dump(include={"step", "answered_by", "attempts", "repairs"}) for call in client.calls])
+    print(
+        [
+            call.model_dump(
+                include={"step", "answered_by", "model_version", "attempts", "repairs", "fallback_used", "latency_ms"}
+            )
+            for call in client.calls
+        ]
+    )
     assert first.draft is not None and reds(first) == []
     assert other.draft is not None

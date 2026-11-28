@@ -1,0 +1,24 @@
+{
+  "flags": [
+    {
+      "sentence": "Our automatic system updates rates every night and presents simple recommendations alongside the clear reasoning behind each suggested change.",
+      "kind": "product_fact",
+      "reason": "Claims the system presents recommendations alongside clear reasoning, which is not stated in approved proof points or key messages."
+    },
+    {
+      "sentence": "You can set flexible rate guardrails or use approval mode to make your routine entirely hands-off with one-click approvals.",
+      "kind": "product_fact",
+      "reason": "Claims features like flexible rate guardrails, approval mode, and one-click approvals which are not covered by the register."
+    },
+    {
+      "sentence": "This straightforward setup helps busy owner-managers win back valuable time back each week while maintaining complete peace of mind.",
+      "kind": "result",
+      "reason": "Claims a result of winning back time and gaining complete peace of mind without proof point backing."
+    },
+    {
+      "sentence": "Explore how this simple habit improves your strategy without taking over your calendar.",
+      "kind": "result",
+      "reason": "Claims an unverified result that the habit improves strategy."
+    }
+  ]
+}
