@@ -1,0 +1,4 @@
+# Text files are stored with LF line endings; Word and Excel files are binary.
+* text=auto eol=lf
+*.docx binary
+*.xlsx binary

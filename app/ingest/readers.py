@@ -1,8 +1,12 @@
-"""Read .docx and .xlsx files into Assets (FR-01). Reading only: deciding what each file is for comes after.
+"""Step 1 · Read the assets: .docx and .xlsx files into Assets (FR-01). Reading only: deciding what each file is
+for comes after.
 
 Documents become sections: every heading starts one, and the text before the first heading forms its own. Tables
 become one line per row, cells joined by " | ". Spreadsheets become the header row of the first sheet with data
 and one record per non-empty row, every value as text and dates as YYYY-MM-DD.
+
+A file that cannot be read, because of its type or because it is damaged, does not stop the run: it comes back as
+not an email asset, with the reason in plain words, so the reviewer sees it (constitution, principle 4).
 """
 
 from __future__ import annotations
@@ -22,24 +26,48 @@ NOT_CLASSIFIED = "Not classified yet."
 
 
 def read_asset(path: Path) -> Asset:
-    """Read one file. Its role stays unknown until role detection runs."""
-    data = path.read_bytes()
+    """Read one file. Its role stays unknown until role detection runs, unless the file cannot be read. A file that
+    cannot even be opened is hashed by its name, as there are no bytes to hash, so its key is still unique."""
+    try:
+        data = path.read_bytes()
+    except OSError as error:  # for example no permission to read it
+        unopened = _new_asset(path.name, path.name.encode("utf-8"))
+        return _not_read(unopened, f"the file could not be opened ({type(error).__name__})")
+    asset = _new_asset(path.name, data)
+    suffix = path.suffix.lower()
+    if suffix not in (".docx", ".xlsx"):
+        kind = f"{suffix} is" if suffix else "a file without an extension is"
+        return _not_read(asset, f"{kind} not a supported file type; only .docx and .xlsx files are read")
+    try:
+        if suffix == ".docx":
+            asset.title, asset.sections = read_docx(path, asset.key)
+        else:
+            asset.columns, asset.rows = read_xlsx(path)
+    except Exception as error:  # the parsers fail in many ways on a damaged file; none of them may stop the run
+        why = f"the file could not be read as {suffix} ({type(error).__name__})"
+        # The name only explains the failure; the failed read is what sets the file aside.
+        if path.name.startswith("~$"):
+            return _not_read(asset, f"{why}; it is the small file Word or Excel keeps while a document is open")
+        return _not_read(asset, f"{why}; it may be damaged or saved in another format")
+    return asset
+
+
+def _new_asset(file_name: str, data: bytes) -> Asset:
     sha256 = hashlib.sha256(data).hexdigest()
-    asset = Asset(
-        file_name=path.name,
+    return Asset(
+        file_name=file_name,
         sha256=sha256,
         key=sha256[:8],
         role=AssetRole.UNKNOWN,
         role_confident=False,
         role_reason=NOT_CLASSIFIED,
     )
-    suffix = path.suffix.lower()
-    if suffix == ".docx":
-        asset.title, asset.sections = read_docx(path, asset.key)
-    elif suffix == ".xlsx":
-        asset.columns, asset.rows = read_xlsx(path)
-    else:
-        asset.role_reason = f"Not read: {suffix or 'files without an extension'} is not a supported file type."
+
+
+def _not_read(asset: Asset, why: str) -> Asset:
+    """The asset of a file that cannot be read: not an email asset, for sure, why, and what to do."""
+    reason = f"Not read: {why}. If it holds one of the week's assets, save it as .docx or .xlsx and add it again."
+    asset.role, asset.role_confident, asset.role_reason = AssetRole.NOT_EMAIL_ASSET, True, reason
     return asset
 
 
