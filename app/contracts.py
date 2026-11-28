@@ -243,6 +243,7 @@ class IgnoredKind(StrEnum):
     NOT_EMAIL_ASSET = "not_email_asset"
     UNVERIFIED_EXTRACTION = "unverified_extraction"
     UNVERIFIED_FLAG = "unverified_flag"
+    UNREADABLE = "unreadable"  # a file, or the calls in it, that code could not read reliably: a person checks it
 
 
 class IgnoredItem(Contract):
@@ -394,7 +395,7 @@ class CheckStatus(StrEnum):
 class Check(Contract):
     """One check on one part of the draft, with the exact span and what to do, in plain words (FR-15 to FR-22)."""
 
-    id: str  # a hash of requirement, part, index, the part's full text and the span: an edit gives a new id
+    id: str  # a hash of requirement, rule, part, index, the part's full text and the span: an edit gives a new id
     requirement: str  # for example "FR-16"
     status: CheckStatus
     part: DraftPartName
