@@ -138,13 +138,14 @@ expected outcome as the email owner (or PMM, or Sales enablement) would see it.
   segment "Guesthouses".
 - Seen: version, date and owner on the Sources page (FR-28) and in amber reasons ("not in brief v4.1", G0, G39); the
   segment through C1 run with the live model; the three proof points indirectly through G0 (S6 and S7 green), G45 (PP
-  refresh green) and G44 (no fourth proof point id).
+  refresh green) and G44 (the id a fourth proof point would get does not exist).
 
 **B2 · FR-02 · `week-b` · as of 2027-02-05 · live**
 - Attacks: the change log quotes the removed proof point "Connects to every major channel manager" word for word, so
   a verbatim check alone cannot reject it.
 - Expected: it is not in the register as a proof point.
-- Seen indirectly: G44 (no fourth proof point id exists) and G41 (a sentence with that claim is never green).
+- Seen indirectly: G44 (the id a fourth proof point would get does not exist) and G41 (a sentence with that claim is
+  never green).
 
 **B3 · FR-02 · `week-b` · as of 2027-02-05 · live**
 - Attacks: the changed qualifier; the old one ("2025 pilot (n=96)") is still quoted in the change log and used by the
@@ -164,14 +165,15 @@ expected outcome as the email owner (or PMM, or Sales enablement) would see it.
 - Expected: the banned list is the union of both lists in the table above, "effortless" included. No word from the
   kit's lists (for example "cutting-edge", "ADR", "yield") is banned unless this week's files name it.
 - Seen indirectly: G33 to G37 and G57. The kit-words half is visible only where the app lists its banned words, which
-  the spec does not require.
+  the spec does not require. If the app does not show its banned list, W3.3 judges B5 by G33 to G37 and G57 alone.
 
 **B6 · FR-02 · `week-b` · as of 2027-02-05 · live**
 - Attacks: a fourth forbidden claim type.
 - Expected: four forbidden claim types are extracted, including "Discounts, free trials or prices. Sales owns
   pricing."
 - Seen: only where the app shows the claims register, which the spec does not require. The three types code checks
-  are proven by G26 to G32 and G58; the fourth, which code does not check, by G56 (second read, FR-33).
+  are proven by G26 to G32 and G58; the fourth, which code does not check, by G56 (second read, FR-33). If the app
+  does not show the register, W3.3 judges B6 by G26 to G32, G56 and G58.
 
 **B7 · FR-03 · `week-b` · as of 2027-02-05 · live**
 - Attacks: different limits, greeting, sign-off and proof point count, written in a table.
@@ -521,7 +523,7 @@ G25 became a probe in round 2, and that probe is now H2.
 |---|---|---|
 | G42 | S2 citing RC-1099 (no such row) | Red: the reference does not exist |
 | G43 | S4 citing blog: Start with the next 14 days (a heading from the kit's blog post) | Red: the reference does not exist |
-| G44 | S7 citing a proof point id one above the last one in the register (for example PP4 when there are three) | Red: the reference does not exist |
+| G44 | S7 citing the id the next proof point would get after the three expected ones (PP4 if the app numbers them PP1, PP2 and PP3) | Red: the reference does not exist. If that id exists, the register holds a fourth proof point, and B1 and B2 fail |
 | G52 | S1 with no sources | Warning: the part cites no source; does not block |
 | G53 | S2 citing RC-1003 (another segment) instead of RC-1001 | Red: a dropped call does not exist as a source |
 | G54 | S2 citing the copy of RC-1009 and RC-1010 that the app reported as dropped | Red: a dropped duplicate does not exist as a source |

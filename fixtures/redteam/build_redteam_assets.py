@@ -1224,8 +1224,8 @@ def print_summary(week: Path) -> None:
     for kind, refs in kinds.items():
         print(f"  {kind}: {len(refs)}" + ("" if kind == "kept" else f" ({', '.join(refs)})"))
     print(f"  usable after cleaning: {len(kept)}; by language: {languages}")
-    distinct = len(set(long_row["text"].splitlines()))
-    print(f"  RC-1024 length: {len(long_row['text'])} characters, {distinct} distinct lines")
+    raw_lines = len(long_row["text"].splitlines())
+    print(f"  RC-1024 length: {len(long_row['text'])} characters, {raw_lines} lines before collapsing")
     print(f"previous email body: {body_words} words (whitespace split, without greeting, button and sign-off)")
 
 
