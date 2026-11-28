@@ -355,6 +355,83 @@ def test_fr16_a_proof_point_number_in_another_form_with_the_same_word_is_the_pro
     assert check.status is AMBER and "PP1" in check.reason and "wording" in check.reason
 
 
+# ---------------------------------------------------------------- only the number inside the approved wording is green
+
+
+def statuses(checks: list, span: str) -> list:
+    return [c.status for c in checks if c.span == span]
+
+
+def test_fr16_a_comparison_beside_the_proof_point_with_the_same_value_is_not_green():
+    checks = number_checks(PP1_SENTENCE[:-1] + ", and 8 more bookings a week.", proof_point_ids=("PP1",))
+
+    assert statuses(checks, "8%") == [GREEN] and statuses(checks, "8") == [RED]  # "8 more" is not "8%"
+
+
+def test_fr16_a_multiple_beside_the_proof_point_with_the_value_of_six_is_not_green():
+    checks = number_checks(PP1_SENTENCE[:-1] + ", and 6x more direct bookings.", proof_point_ids=("PP1",))
+
+    assert statuses(checks, "6x") == [RED]  # "6x" is not the "six" of "six months"
+
+
+def test_fr16_a_money_amount_beside_the_proof_point_with_the_same_value_is_not_green():
+    checks = number_checks(PP1_SENTENCE[:-1] + f", and {EURO}8 more per room.", proof_point_ids=("PP1",))
+
+    assert statuses(checks, f"{EURO}8") == [RED]
+
+
+def test_fr16_a_second_8_percent_after_the_proof_point_is_checked_on_its_own():
+    checks = number_checks(PP1_SENTENCE[:-1] + ", and 8% more direct bookings.", proof_point_ids=("PP1",))
+
+    assert statuses(checks, "8%") == [GREEN, AMBER]  # the one in the approved wording, then the extra one
+    assert "not the one in proof point PP1" in checks[-1].reason
+
+
+def test_fr16_an_8_percent_before_the_proof_point_is_the_amber_one():
+    checks = number_checks("Expect 8% more direct bookings: " + PP1_SENTENCE, proof_point_ids=("PP1",))
+
+    assert statuses(checks, "8%") == [AMBER, GREEN]
+
+
+def test_fr16_on_another_brief_only_the_number_inside_the_approved_wording_is_green():
+    faster = brief_checks(
+        "Teams answer guest messages twice as fast and bookings doubled (internal survey, n=88).", "PP1"
+    )
+    nights = brief_checks("Owners book twelve more nights a year, and 12 more guests.", "PP1", proof_point=MORE_NIGHTS)
+
+    assert statuses(faster, "twice") == [GREEN] and statuses(faster, "doubled") == [AMBER]
+    assert statuses(nights, "twelve") == [GREEN] and statuses(nights, "12") == [AMBER]
+
+
+# ---------------------------------------------------------------- shares, look-alikes and verbs (review round 3)
+
+
+def test_fr16_a_slash_number_that_is_not_a_smaller_share_is_a_form_code_cannot_read():
+    for sentence, span in (("Our team is there 24/7.", "24/7"), ("Join us on 12/03 for a demo.", "12/03")):
+        [check] = number_checks(sentence, blog(BLOG_CHECK_1))
+        assert check.status is RED and check.span == span and "cannot read" in check.reason, sentence
+
+
+def test_fr16_a_count_that_reads_like_a_proof_point_number_says_so():
+    [check] = number_checks("Plan your prices for the next six months.", blog(BLOG_CHECK_1))
+
+    assert check.status is RED
+    assert 'reads like proof point PP1\'s "six months"' in check.reason
+    assert check.next_step.startswith("If this is not that result, rephrase it")
+
+
+def test_fr16_double_and_triple_as_verbs_state_a_result_wherever_they_stand():
+    for sentence, span in (
+        ("Bookings double.", "double"),
+        ("Revenue doubles in summer.", "doubles"),
+        ("Direct bookings triple over a season.", "triple"),
+    ):
+        [check] = number_checks(sentence, blog(BLOG_CHECK_1))
+        assert check.status is RED and check.span == span and "result" in check.reason, sentence
+    assert number_checks("Our doubles fill first.", blog(BLOG_CHECK_1)) == []
+    assert number_checks("Book a double.", blog(BLOG_CHECK_1)) == []
+
+
 def test_fr16_a_currency_sign_after_the_number_is_the_same_amount():
     [check] = number_checks(f"One owner set a minimum of 95 {EURO}.", transcript_id(6))  # the call says "{EURO}95"
 

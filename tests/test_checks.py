@@ -23,6 +23,7 @@ from .checks_kit import (
 )
 
 GREEN, WARNING, AMBER, RED = CheckStatus.GREEN, CheckStatus.WARNING, CheckStatus.AMBER, CheckStatus.RED
+SOFT_HYPHEN, ZERO_WIDTH_SPACE = chr(0x00AD), chr(0x200B)
 
 
 def sentence_checks(requirement: str, text: str, *source_ids: str, proof_point_ids: tuple[str, ...] = ()):
@@ -112,6 +113,12 @@ def test_fr17_competitor_names_match_ignoring_case():
 
     [check] = checks_of(result, "FR-17", index=index)
     assert check.status is RED and check.span == "RATEWISE"
+
+
+def test_fr17_an_invisible_character_inside_a_competitor_name_does_not_hide_it():
+    [check] = sentence_checks("FR-17", f"Unlike Rate{ZERO_WIDTH_SPACE}Wise, you see each reason.", blog(BLOG_CHECK_4))
+
+    assert check.status is RED and check.span == f"Rate{ZERO_WIDTH_SPACE}Wise"
 
 
 def test_fr17_a_competitor_only_the_brief_names_is_red():
@@ -211,6 +218,12 @@ def test_fr19_a_hyphen_and_a_space_count_as_the_same():
     [check] = sentence_checks("FR-19", "Our cutting edge pricing does the work.", blog(BLOG_CHECK_1))
 
     assert check.status is RED and check.span == "cutting edge"
+
+
+def test_fr19_an_invisible_character_inside_a_banned_word_does_not_hide_it():
+    for invisible in (SOFT_HYPHEN, ZERO_WIDTH_SPACE):
+        [check] = sentence_checks("FR-19", f"Our cutting{invisible}edge pricing does the work.", blog(BLOG_CHECK_1))
+        assert check.status is RED, repr(invisible)
 
 
 def test_fr19_a_banned_word_in_the_sign_off_is_red():

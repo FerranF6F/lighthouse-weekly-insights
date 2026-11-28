@@ -58,40 +58,58 @@ def _loose(text: str) -> str:
 
 def find_span(fragment: str, text: str, *, loose: bool = False, endings: bool = False) -> str:
     """The fragment as the text writes it, or "" when the text does not hold it, as whole words. `app.text.is_verbatim`
-    decides whether it is there. With `loose`, a hyphen and a space count as the same ("cutting edge", "cutting-edge").
+    decides whether it is there. With `loose`, a hyphen, a space and nothing count as the same between two words
+    ("cutting edge", "cutting-edge", "cuttingedge").
     With `endings`, the last word may also take an English ending: "-s", "-es", "-ed" or "-ing", with a final "e"
-    dropped before "-ed" and "-ing" ("skyrocketing" for "skyrocket", "leveraged" for "leverage").
+    dropped before "-ed" and "-ing" ("skyrocketing" for "skyrocket", "leveraged" for "leverage")."""
+    held, places = _search(fragment, text, loose, endings)
+    if places:
+        return text[places[0][0] : places[0][1]]
+    return fragment.strip() if held else ""  # held, but its spelling could not be traced back: still a check
 
-    To recover the spelling, the text is folded one character at a time, the same way, remembering where each folded
-    character comes from."""
+
+def occurrences(fragment: str, text: str) -> list[tuple[int, int]]:
+    """Every place where the text holds the fragment verbatim, as whole words, as (start, end) positions in the text.
+    Where no position can be traced back, there is none: a green that depends on it is never given."""
+    return _search(fragment, text, loose=False, endings=False)[1]
+
+
+def _search(fragment: str, text: str, loose: bool, endings: bool) -> tuple[bool, list[tuple[int, int]]]:
+    """Whether the text holds the fragment, and where. The text is folded one character at a time, the same way as
+    `app.text` folds it, remembering where each folded character comes from."""
     fold: Callable[[str], str] = _loose if loose else comparable
     wanted = fold(fragment)
     if not wanted:
-        return ""
-    pattern = re.escape(wanted)
+        return False, []
+
+    def literal(words: str) -> str:  # loose: the space between two words may be missing ("cuttingedge")
+        return " ?".join(map(re.escape, words.split(" "))) if loose else re.escape(words)
+
+    pattern = literal(wanted)
     if endings and wanted[-1].isalpha():
-        dropped_e = f"|{re.escape(wanted[:-1])}(?:ed|ing)" if wanted.endswith("e") else ""
+        dropped_e = f"|{literal(wanted[:-1])}(?:ed|ing)" if wanted.endswith("e") else ""
         pattern = f"(?:{pattern}(?:s|es|ed|ing)?{dropped_e})"
     start = r"(?<!\w)" if re.match(r"\w", wanted) else ""  # whole words, as is_verbatim matches them
     end = r"(?!\w)" if re.match(r"\w", wanted[-1]) else ""
     whole_words = re.compile(start + pattern + end)
-    if endings:
-        if not whole_words.search(" ".join(fold(text).split())):  # a quick look before the slow pass below
-            return ""
-    elif not is_verbatim(wanted, fold(text)):
-        return ""
+    if loose or endings:
+        held = bool(whole_words.search(" ".join(fold(text).split())))
+    else:
+        held = is_verbatim(wanted, fold(text))
+    if not held:  # a quick look before the slow pass below
+        return False, []
     folded: list[str] = []
     origin: list[int] = []
     for position, char in enumerate(text):
-        piece = fold(char) or " "  # whitespace folds to nothing: it stands for one space
+        piece = fold(char)
+        if not piece:  # whitespace stands for one space; an invisible character that app.text drops is skipped
+            piece = " " if char.isspace() else ""
         if piece == " " and folded and folded[-1] == " ":
             continue
         folded.extend(piece)
         origin.extend([position] * len(piece))
-    match = whole_words.search("".join(folded))
-    if match is None:
-        return "" if endings else fragment.strip()
-    return text[origin[match.start()] : origin[match.end() - 1] + 1]
+    found = "".join(folded)
+    return True, [(origin[m.start()], origin[m.end() - 1] + 1) for m in whole_words.finditer(found)]
 
 
 def make_check(

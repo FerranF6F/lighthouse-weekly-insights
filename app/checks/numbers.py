@@ -11,13 +11,14 @@ wording followed by the same word as there is checked as a result ("4 weeks" aga
 
 Two numbers are the same when their kind and value are equal: "two weeks" matches "2 weeks", "3x" matches "three
 times", and "7%" never matches "17%". A number with a unit code does not read ("24h", "10k") only matches the same
-text. Against a proof point's wording, the value alone counts ("twelve" is the "12" of "12 more nights"). Then, as in
-the table of docs/design.md, "Step 6":
+text, and the form of a number does not matter ("12 more nights" is the "twelve more nights" of a proof point). Then,
+as in the table of docs/design.md, "Step 6":
 
 - a result number is checked against the numbers of each proof point's approved wording (not its qualifier). It is
-  green only when the sentence keeps that wording verbatim and holds every limiting element; red, naming what is
-  missing, when a limiting element is missing; amber for the brief's owner when the wording was changed. A result no
-  proof point states is an amber claim when a source the sentence cites holds it, and red otherwise;
+  green only when it lies inside that wording, kept verbatim, and the sentence holds every limiting element; red,
+  naming what is missing, when a limiting element is missing; amber for the brief's owner when the wording was
+  changed. Another number of the same kind and value elsewhere in that sentence is not covered by the proof point.
+  A result no proof point covers is an amber claim when a source the sentence cites holds it, and red otherwise;
 - any other number is green when a cited section of the blog post or the brief, or a cited proof point, holds it; a
   warning when it comes from a cited call or another cited document, or only from a source the sentence does not cite;
   red when none of the week's documents holds it.
@@ -35,7 +36,7 @@ from fractions import Fraction
 
 from ..contracts import AssetRole, Check, CheckStatus, ClaimsRegister, ProofPoint, SourceText
 from ..text import is_verbatim
-from .parts import Part, make_check
+from .parts import Part, make_check, occurrences
 
 GREEN, WARNING, AMBER, RED = CheckStatus.GREEN, CheckStatus.WARNING, CheckStatus.AMBER, CheckStatus.RED
 
@@ -100,7 +101,13 @@ _SHARE = re.compile(
     rf"|\b(?P<count>{_COUNT}|a)[\s-](?P<fraction>{_either(FRACTIONS)})s?(?=\s+of\b)",
     re.IGNORECASE,
 )
-_MULTIPLE = re.compile(r"\b(twice|half|doubled|tripled|double|triple)\b", re.IGNORECASE)
+_MULTIPLE = re.compile(r"\b(twice|half|doubled|tripled|doubles|triples|double|triple)\b", re.IGNORECASE)
+_NOUN_BEFORE = re.compile(
+    rf"\b(?:a|an|the|your|their|our|its|his|her|my|\d+|{_either(SMALL)}|{_either(TENS)})\s+$", re.IGNORECASE
+)
+_VERB_AFTER = re.compile(
+    r"\s+(?:your|their|our|the|its|his|her|my|as|in|over|within|by|again)\b|\s*(?:[.!?;:,)]|$)", re.IGNORECASE
+)
 _FREQUENCY = re.compile(r"\s+(?:a|an|per|each|every)\b", re.IGNORECASE)  # "three times a week" is a count
 # A comparative right after the number, or after one word that is not a link word: "five more nights", "two hours
 # less a week"; not "two or more nights", and not "more than 40 rooms", where the comparative comes first.
@@ -178,12 +185,15 @@ def _read_number(match: re.Match[str], text: str) -> Number | None:
 
 def _read_multiple(match: re.Match[str], text: str) -> Number | None:
     """The words "twice" and "half" state a result unless they say how often or how long ("twice a week", "half an
-    hour", "the first half of"); "double" and "triple" only as verbs ("double your bookings"), not as nouns ("a
-    double room")."""
+    hour", "the first half of"). "Double" and "triple" state one as verbs ("double your bookings", "bookings double.",
+    "revenue triples"), not as nouns ("a double room", "ten doubles", "double-check")."""
     word, start, end = match.group(0).lower(), match.start(), match.end()
-    if word in ("double", "triple") and not _DETERMINER.match(text, end):
-        return None
-    value = {"twice": "2", "half": "0.5", "doubled": "2", "double": "2", "tripled": "3", "triple": "3"}[word]
+    if word in ("double", "triple", "doubles", "triples"):
+        if _NOUN_BEFORE.search(text[:start]):
+            return None
+        if word in ("double", "triple") and not _VERB_AFTER.match(text, end):
+            return None
+    value = {"twice": "2", "half": "0.5", "doubled": "2", "doubles": "2", "double": "2"}.get(word, "3")
     how_often = word == "twice" and _FREQUENCY.match(text, end)
     how_long = word == "half" and (_DURATION.match(text, end) or _PERIOD_BEFORE.search(text[:start]))
     return Number(match.group(0), "other" if how_often or how_long else "multiple", value, "", start, end)
@@ -203,12 +213,13 @@ def _read_share(match: re.Match[str]) -> Number:
 
 
 def _share(text: str) -> str | None:
-    """ "2/6" as "1/3"; None when the text is not one whole number over another."""
+    """ "2/6" as "1/3". None when the text is not a smaller whole number over a larger one: "24/7" or the date
+    "12/03" is a form code does not read."""
     try:
         share = Fraction(text)
     except (ValueError, ZeroDivisionError):
         return None
-    return f"{share.numerator}/{share.denominator}"
+    return f"{share.numerator}/{share.denominator}" if share < 1 else None
 
 
 def _word_value(words: str) -> str:
@@ -281,28 +292,45 @@ def index_sources(source_texts: list[SourceText]) -> Sources:
 # ---------------------------------------------------------------- the checks
 
 
-def check_numbers(part: Part, sources: Sources, register: ClaimsRegister, owner: str) -> list[Check]:
-    """One check per number of the part. `owner` is the brief's owner, who approves an amber claim.
+@dataclass(frozen=True)
+class _Match:
+    """A number of the sentence read as a number of a proof point's wording."""
 
-    A result number matches the proof points whose wording holds its value. Any other number matches a proof point
-    only when the same word follows it in both, whatever its form: "6 months" against "the first six months" is a
-    result, "the next 6 weeks" is an ordinary number."""
+    proof_point: ProofPoint
+    phrase: str  # the number and the word after it in the wording, for example "six months"
+    kept_at: list[tuple[int, int]]  # where the sentence keeps the approved wording verbatim
+
+
+def check_numbers(part: Part, sources: Sources, register: ClaimsRegister, owner: str) -> list[Check]:
+    """One check per number of the part, each occurrence apart. `owner` is the brief's owner, who approves an amber
+    claim.
+
+    A result number matches a proof point whose wording holds a number of the same kind and value. Any other number
+    matches one only when the same word follows it in both, whatever its form: "6 months" against "the first six
+    months" is a result, "the next 6 weeks" is an ordinary number."""
     wordings = [
-        (pp, [(n.value, _next_word(pp.wording, n.end)) for n in find_numbers(pp.wording)])
+        (
+            pp,
+            [(n, _next_word(pp.wording, n.end)) for n in find_numbers(pp.wording)],
+            occurrences(_bare(pp.wording), part.text),
+        )
         for pp in register.proof_points
     ]
     checks = []
-    for number in find_numbers(part.text):
-        word = _next_word(part.text, number.end)
-        stated = [
-            pp
-            for pp, numbers in wordings
-            if any(value == number.value and (number.states_result or after == word) for value, after in numbers)
+    for index, number in enumerate(find_numbers(part.text)):
+        word, rule = _next_word(part.text, number.end), f"number {index + 1}"  # two "8%" in a sentence: two checks
+        matches = [
+            _Match(pp, f"{n.span} {after}".strip(), kept_at)
+            for pp, numbers, kept_at in wordings
+            for n, after in numbers
+            if n.key == number.key and (number.states_result or after == word)
         ]
-        if number.states_result or stated:
-            checks.append(_result(part, number, sources, stated, owner))
+        if matches:
+            checks.append(_against_proof_point(part, number, matches, sources, owner, rule))
+        elif number.states_result:
+            checks.append(_unapproved(part, number, sources, owner, rule))
         else:
-            checks.append(_other(part, number, sources))
+            checks.append(_other(part, number, sources, rule))
     return checks
 
 
@@ -312,65 +340,86 @@ def _next_word(text: str, end: int) -> str:
     return match.group(1).lower() if match else ""
 
 
+def _bare(wording: str) -> str:
+    """A proof point's wording without its final period, as a sentence may quote it."""
+    return wording.strip().removesuffix(".")
+
+
 def _missing(proof_point: ProofPoint, text: str) -> list[str]:
     return [element for element in proof_point.limiting_elements if not is_verbatim(element, text)]
 
 
-def _keeps_wording(proof_point: ProofPoint, text: str) -> bool:
-    """Whether the sentence holds the proof point's approved wording verbatim, its final period aside."""
-    return is_verbatim(proof_point.wording.strip().removesuffix("."), text)
+def _against_proof_point(
+    part: Part, number: Number, matches: list[_Match], sources: Sources, owner: str, rule: str
+) -> Check:
+    """Green only for a number inside the approved wording, kept verbatim, in a sentence that holds every limiting
+    element (constitution, principle 9). Another number of the same value elsewhere in that sentence is not covered:
+    it is checked like any result."""
+
+    def closeness(match: _Match) -> tuple[bool, int, bool]:
+        return match.proof_point.id not in part.cited, len(_missing(match.proof_point, part.text)), not match.kept_at
+
+    match = min(matches, key=closeness)
+    proof_point, span, kept_at = match.proof_point, number.span, match.kept_at
+    if kept_at and not any(start <= number.start and number.end <= end for start, end in kept_at):
+        return _unapproved(part, number, sources, owner, rule, outside=proof_point.id)
+    missing = _missing(proof_point, part.text)
+    wording, approver = f'"{proof_point.wording}"', owner or "the owner of the brief"
+    if kept_at:
+        claim, rephrase = f'"{span}" is proof point {proof_point.id}', ""
+    elif number.states_result:
+        claim, rephrase = f'"{span}" matches proof point {proof_point.id}', ""
+    else:  # a count or a duration that only reads like the proof point's number
+        claim = f'"{span}" reads like proof point {proof_point.id}\'s "{match.phrase}"'
+        rephrase = "If this is not that result, rephrase it; if it is, "
+    if missing:
+        listed = ", ".join(f'"{element}"' for element in missing)
+        reason = f"{claim}, but the sentence leaves out {listed}."
+        if kept_at:
+            next_step = "Add what is missing, or remove the number."
+        elif rephrase:
+            next_step = f"{rephrase}use the proof point's wording, {wording}, and its qualifier."
+        else:
+            next_step = f"Use the approved wording, {wording}, with what is missing, or remove the number."
+        return make_check(part, "FR-16", rule, RED, span, reason, next_step)
+    if not kept_at:
+        reason = f"{claim}, in other wording: the brief's owner approves the new wording."
+        next_step = f"{rephrase or ''}ask {approver} to approve this sentence, or use the approved wording, {wording}."
+        return make_check(part, "FR-16", rule, AMBER, span, reason, next_step[0].upper() + next_step[1:], owner)
+    reason = f"{claim}, in its approved wording and with all its limiting elements."
+    return make_check(part, "FR-16", rule, GREEN, span, reason)
 
 
-def _result(part: Part, number: Number, sources: Sources, stated: list[ProofPoint], owner: str) -> Check:
-    """`stated` holds the proof points whose wording states the number."""
-    if stated:  # the one the sentence cites first, then the one it keeps best
-
-        def closeness(pp: ProofPoint) -> tuple[bool, int, bool]:
-            return pp.id not in part.cited, len(_missing(pp, part.text)), not _keeps_wording(pp, part.text)
-
-        return _against_proof_point(part, number.span, min(stated, key=closeness), owner)
+def _unapproved(part: Part, number: Number, sources: Sources, owner: str, rule: str, outside: str = "") -> Check:
+    """A result no proof point covers: an amber claim when a source the sentence cites holds it, red otherwise.
+    `outside` names the proof point whose approved wording the sentence keeps elsewhere."""
     span, approver = number.span, owner or "the owner of the brief"
-    what = "is written in a form code cannot read" if number.kind == "unread" else "states a result"
+    if number.kind == "unread":
+        claim = f'"{span}" is written in a form code cannot read, so no proof point approves it'
+    elif outside:
+        claim = f'"{span}" states a result, but it is not the one in proof point {outside}\'s approved wording here'
+    else:
+        claim = f'"{span}" states a result that no proof point approves'
     cited = sources.holding(number, part.cited)
     if cited:
-        reason = f'"{span}" {what} that no proof point approves; {sources.label(cited[0])} holds it.'
+        reason = f"{claim}; {sources.label(cited[0])} holds it."
         next_step = f"Ask {approver} to approve this sentence, or remove the number."
-        return make_check(part, "FR-16", "result", AMBER, span, reason, next_step, approver=owner)
-    reason = f'"{span}" {what} that no proof point approves and no source of this sentence holds.'
+        return make_check(part, "FR-16", rule, AMBER, span, reason, next_step, approver=owner)
+    reason = f"{claim}, and no source this sentence cites holds it."
     elsewhere = sources.holding(number, [i for i in sources.numbers if i not in part.cited])
     if elsewhere:
         reason += f" It appears in {sources.label(elsewhere[0])}, which this sentence does not cite."
     next_step = "Remove the number, or use an approved proof point with all its limiting elements."
-    return make_check(part, "FR-16", "result", RED, span, reason, next_step)
+    return make_check(part, "FR-16", rule, RED, span, reason, next_step)
 
 
-def _against_proof_point(part: Part, span: str, proof_point: ProofPoint, owner: str) -> Check:
-    """Green only for the approved wording with every limiting element (constitution, principle 9)."""
-    missing, kept = _missing(proof_point, part.text), _keeps_wording(proof_point, part.text)
-    wording, approver = f'"{proof_point.wording}"', owner or "the owner of the brief"
-    if missing:
-        listed = ", ".join(f'"{element}"' for element in missing)
-        reason = f'"{span}" is proof point {proof_point.id}, but the sentence leaves out {listed}.'
-        next_step = "Add what is missing" if kept else f"Use the approved wording, {wording}, with what is missing"
-        return make_check(part, "FR-16", "result", RED, span, reason, f"{next_step}, or remove the number.")
-    if not kept:
-        reason = (
-            f'"{span}" matches proof point {proof_point.id}, but its wording was changed: the brief\'s owner approves '
-            "the new wording."
-        )
-        next_step = f"Ask {approver} to approve this sentence, or use the approved wording, {wording}."
-        return make_check(part, "FR-16", "result", AMBER, span, reason, next_step, approver=owner)
-    reason = f'"{span}" is proof point {proof_point.id}, in its approved wording and with all its limiting elements.'
-    return make_check(part, "FR-16", "result", GREEN, span, reason)
-
-
-def _other(part: Part, number: Number, sources: Sources) -> Check:
+def _other(part: Part, number: Number, sources: Sources, rule: str) -> Check:
     span = number.span
     cited = sources.holding(number, part.cited)
     behind = [source_id for source_id in cited if sources.stands_behind(source_id)]
     if behind:
         reason = f'"{span}" is in {sources.label(behind[0])}, which this sentence cites.'
-        return make_check(part, "FR-16", "number", GREEN, span, reason)
+        return make_check(part, "FR-16", rule, GREEN, span, reason)
     if cited:
         source = sources.label(cited[0])
         if sources.is_call(cited[0]):
@@ -378,10 +427,10 @@ def _other(part: Part, number: Number, sources: Sources) -> Check:
         else:
             reason = f'"{span}" comes from {source}, which is not the blog post or the brief: check it.'
         next_step = "Check the number, or cite the blog post or the brief that states it."
-        return make_check(part, "FR-16", "number", WARNING, span, reason, next_step)
+        return make_check(part, "FR-16", rule, WARNING, span, reason, next_step)
     elsewhere = sources.holding(number, [i for i in sources.numbers if i not in part.cited])
     if elsewhere:
         reason = f'"{span}" appears in {sources.label(elsewhere[0])}, which this sentence does not cite.'
-        return make_check(part, "FR-16", "number", WARNING, span, reason, "Cite its source.")
+        return make_check(part, "FR-16", rule, WARNING, span, reason, "Cite its source.")
     reason = f'None of this week\'s documents holds "{span}".'
-    return make_check(part, "FR-16", "number", RED, span, reason, "Remove the number, or correct it from a source.")
+    return make_check(part, "FR-16", rule, RED, span, reason, "Remove the number, or correct it from a source.")

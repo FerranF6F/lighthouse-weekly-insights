@@ -38,7 +38,7 @@ def check_draft(
         checks += check_product_facts(part, knowledge.product_facts, brief, owner)
         checks += check_numbers(part, sources, knowledge.claims, owner)
     unique: dict[str, Check] = {}
-    for check in checks:  # the same number twice in a sentence gets one check
+    for check in checks:  # a banned word the brief and the rules both list gets one check
         unique.setdefault(check.id, check)
     return CheckResult(checks=list(unique.values()))
 
