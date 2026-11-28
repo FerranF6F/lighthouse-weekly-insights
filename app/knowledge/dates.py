@@ -1,0 +1,88 @@
+"""Step 2 · Compile the knowledge: dates and review rhythms, read by code from the text the model copied (FR-04,
+FR-31). The patterns describe how English writes dates, never one document."""
+
+from __future__ import annotations
+
+import calendar
+import re
+from datetime import date, timedelta
+
+from ..text import comparable
+
+MONTHS = [
+    "january", "february", "march", "april", "may", "june",
+    "july", "august", "september", "october", "november", "december",
+]  # fmt: skip
+_MONTH = rf"({'|'.join(MONTHS)}|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\.?"  # a name or its short form
+_DAY_MONTH_YEAR = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)? {_MONTH},? (\d{{4}})\b")
+_MONTH_DAY_YEAR = re.compile(rf"\b{_MONTH} (\d{{1,2}})(?:st|nd|rd|th)?,? (\d{{4}})\b")
+_ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+_MONTH_YEAR = re.compile(rf"\b{_MONTH},? (\d{{4}})\b")
+_MONTH_ALONE = re.compile(rf"\b{_MONTH}(?!\w)")
+_YEAR = re.compile(r"\b\d{4}\b")
+
+RHYTHM_MONTHS = {"weekly": 0, "monthly": 1, "quarterly": 3, "yearly": 12}  # "weekly" adds seven days instead
+_RHYTHM_WORDS = (("weekly", "week"), ("monthly", "month"), ("quarterly", "quarter"), ("yearly", "year"))
+DUE_DAYS = 14  # a source is due in the 14 days before its next review (FR-04)
+
+
+def _month(name: str) -> int:
+    return next(number for number, month in enumerate(MONTHS, start=1) if month.startswith(name[:3]))
+
+
+def _date(year: str, month: int, day: str) -> date | None:
+    try:
+        return date(int(year), month, int(day))
+    except ValueError:  # for example 31 June
+        return None
+
+
+def read_date(text: str) -> date | None:
+    """The first full date in the text: "14 March 2026", "March 14, 2026", "14 Mar 2026" or "2026-03-14"."""
+    text = comparable(text)
+    if match := _DAY_MONTH_YEAR.search(text):
+        return _date(match[3], _month(match[2]), match[1])
+    if match := _MONTH_DAY_YEAR.search(text):
+        return _date(match[3], _month(match[1]), match[2])
+    if match := _ISO.search(text):
+        return _date(match[1], int(match[2]), match[3])
+    return None
+
+
+def start_date(text: str, reference: date | None) -> date | None:
+    """When something started, from how a text says it: a full date gives that day, and a month gives its first day
+    ("June 2026" gives 1 June 2026). A month without a year ("in June") takes the year of the reference, the date of
+    the document that says it: the latest such month not after that date. Anything else gives None."""
+    if full := read_date(text):
+        return full
+    text = comparable(text)
+    if match := _MONTH_YEAR.search(text):
+        return date(int(match[2]), _month(match[1]), 1)
+    months = _MONTH_ALONE.findall(text)
+    if len(months) != 1 or _YEAR.search(text) or reference is None:
+        return None
+    start = date(reference.year, _month(months[0]), 1)
+    return start if start <= reference else date(reference.year - 1, start.month, 1)
+
+
+def read_rhythm(text: str) -> str:
+    """weekly, monthly, quarterly or yearly, from how a document says it ("reviewed every quarter", "Monthly");
+    "" when the text names none. The most frequent rhythm the text names wins, so a doubt makes the review earlier."""
+    words = comparable(text)
+    if "annual" in words:
+        words += " year"
+    return next((rhythm for rhythm, word in _RHYTHM_WORDS if word in words), "")
+
+
+def next_review(last_updated: date, rhythm: str) -> date:
+    """The last update plus one rhythm period; a month that is too short ends the period on its last day."""
+    if rhythm == "weekly":
+        return last_updated + timedelta(days=7)
+    months = last_updated.month - 1 + RHYTHM_MONTHS[rhythm]
+    year, month = last_updated.year + months // 12, months % 12 + 1
+    return date(year, month, min(last_updated.day, calendar.monthrange(year, month)[1]))
+
+
+def spoken(day: date) -> str:
+    """A date as a reason writes it: "14 March 2026"."""
+    return f"{day.day} {MONTHS[day.month - 1].title()} {day.year}"

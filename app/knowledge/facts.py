@@ -1,0 +1,74 @@
+"""Step 2 · Compile the knowledge: current product facts from the blog post, and the ones the brief lacks (FR-31).
+
+The model proposes each fact with its words copied from the post. Code finds the section that holds the quote,
+checks the rest against that section, reads the date, marks whether the brief mentions the feature, and raises a
+signal to the brief's owner for each fact the brief does not mention.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from ..contracts import Evidence, ProductFact, Signal, SignalKind, SourceInfo
+from ..text import comparable, is_verbatim
+from .answer import BlogAnswer
+from .dates import start_date
+from .verify import Document, Verifier, section_text, unquote
+
+
+def compile_facts(
+    answer: BlogAnswer, blog: Document, brief: Document, published: date | None, check: Verifier
+) -> list[ProductFact]:
+    """Facts whose quote is in a section of the post and whose feature name is in that section, in the post's order,
+    numbered PF1, PF2... A description or a date that is not word for word in the post is cleared and reported, and
+    the fact stays: dropping it would also drop the amber check on sentences that mention it (FR-18).
+    `published` is the post's own date, which gives a month without a year its year."""
+    facts: list[ProductFact] = []
+    for item in answer.product_facts:
+        feature, quote = unquote(item.feature), unquote(item.quote)
+        section = blog.section_holding(quote) if quote else None
+        if not feature or comparable(feature) in {comparable(fact.feature) for fact in facts}:
+            continue
+        if section is None or not is_verbatim(feature, section_text(section)):
+            reason = "A product fact is not word for word in the blog post, so it was left out."
+            check.report(blog.asset.file_name, reason, f"{feature}: {quote}")
+            continue
+        description = check.one(item.description, blog, f'What "{feature}" does')
+        introduced = check.one(item.introduced, blog, f'When "{feature}" was introduced')
+        facts.append(
+            ProductFact(
+                id="",
+                feature=feature,
+                description=description,
+                introduced=introduced,
+                introduced_on=start_date(introduced, published) if introduced else None,
+                source_id=section.id,
+                quote=quote,
+                in_brief=brief.holds(feature),
+            )
+        )
+    facts.sort(key=lambda fact: blog.position(fact.quote))
+    return [fact.model_copy(update={"id": f"PF{n}"}) for n, fact in enumerate(facts, 1)]
+
+
+def brief_label(version: str) -> str:
+    """How a reason names the brief: "brief v4" for a version that starts with a digit, "the brief" without one."""
+    if not version:
+        return "the brief"
+    return f"brief v{version}" if version[0].isdigit() else f"brief {version}"
+
+
+def fact_signals(facts: list[ProductFact], brief: SourceInfo) -> list[Signal]:
+    """One signal to the brief's owner for each fact the brief does not mention (FR-31, FR-29)."""
+    return [
+        Signal.create(
+            SignalKind.PRODUCT_FACT_NOT_IN_BRIEF,
+            f'"{fact.feature}" is a product fact that is not in {brief_label(brief.version)}.',
+            "high",
+            [Evidence(ref=fact.source_id, quote=fact.quote)],
+            source_file=brief.file_name,
+            source_owner=brief.owner,
+        )
+        for fact in facts
+        if not fact.in_brief
+    ]

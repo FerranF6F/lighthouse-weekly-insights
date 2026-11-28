@@ -1,0 +1,383 @@
+"""Step 2 · Compile the knowledge: the claims register (FR-02), product facts (FR-31) and the cache (NFR-02).
+
+The kit tests replay a real Gemini answer recorded once (`fixtures/recordings/knowledge-*.json`). Answers the model
+would not give, such as a fabricated item, are the recorded answer changed in memory and replayed with
+`FakeProvider.record`. The helpers here are shared with the other knowledge test files.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime as dt
+from functools import cache
+
+import pytest
+
+from app.config import Settings
+from app.contracts import Asset, AssetRole, IgnoredKind, Knowledge, SignalKind
+from app.ingest import read_assets
+from app.knowledge import answer as answer_module
+from app.knowledge import compile_knowledge
+from app.knowledge.answer import KnowledgeAnswer, build_request
+from app.knowledge.compiler import cache_path
+from app.knowledge.dates import start_date
+from app.llm import FakeProvider, LLMClient, LLMProvider, LLMRequest, LLMResult, build_client
+from app.text import is_verbatim
+
+from .conftest import KIT_AS_OF, KIT_DIR, RECORDINGS_DIR, fast_settings
+
+PP1_WORDING = "Hotels using Pricing Manager see an average 8% RevPAR uplift in the first six months."
+PP1_QUALIFIER = "2025 customer study, hotels with 40+ rooms, n=310."
+PP1_ELEMENTS = ["average", "in the first six months", "2025 customer study", "hotels with 40+ rooms", "n=310"]
+
+
+# ---------------------------------------------------------------- helpers, shared with the other knowledge tests
+
+
+@cache
+def _assets(folder: str) -> dict[AssetRole, Asset]:
+    return {asset.role: asset for asset in read_assets(KIT_DIR.parent / folder)}
+
+
+def kit_assets() -> tuple[Asset, Asset, Asset]:
+    """The kit's brief, rules and blog post, read and classified by step 1."""
+    assets = _assets("kit")
+    return assets[AssetRole.BRIEF], assets[AssetRole.RULES], assets[AssetRole.BLOG_POST]
+
+
+def text_of(asset: Asset) -> str:
+    return "\n".join(line for section in asset.sections for line in [section.heading, *section.lines])
+
+
+@cache
+def recorded_answer() -> KnowledgeAnswer:
+    """The real model's answer on the kit, as recorded. Tests change copies of it (`edited`), never the answer."""
+    path = RECORDINGS_DIR / f"{build_request(*kit_assets()).key}.json"
+    return KnowledgeAnswer.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def settings_for(tmp_path, **overrides) -> Settings:
+    """Offline settings with the cache in the test's own folder and no sources configuration unless given."""
+    values = {"cache_dir": tmp_path / "cache", "sources_config": tmp_path / "no-sources.toml", **overrides}
+    return fast_settings(**values)
+
+
+def compile_kit(tmp_path, **overrides) -> Knowledge:
+    """The knowledge of the kit from the recorded answer, through the client the app builds."""
+    settings = settings_for(tmp_path, **overrides)
+    return compile_knowledge(*kit_assets(), build_client(settings), settings)
+
+
+def compile_answer(tmp_path, answer: KnowledgeAnswer, assets=None, **overrides) -> Knowledge:
+    """The knowledge from a given answer, replayed in memory for exactly this request."""
+    assets = assets or kit_assets()
+    settings = settings_for(tmp_path, **overrides)
+    provider = FakeProvider()
+    provider.record(build_request(*assets), answer)
+    return compile_knowledge(*assets, LLMClient(provider, None, settings), settings)
+
+
+def edited(answer: KnowledgeAnswer, change) -> KnowledgeAnswer:
+    """A deep copy of the answer, changed by `change`."""
+    copy = answer.model_copy(deep=True)
+    change(copy)
+    return copy
+
+
+def ignored_details(knowledge: Knowledge) -> list[str]:
+    return [item.detail for item in knowledge.ignored if item.kind is IgnoredKind.UNVERIFIED_EXTRACTION]
+
+
+# ---------------------------------------------------------------- FR-02 · the claims register
+
+
+def test_fr02_kit_register_has_three_proof_points_in_the_briefs_order(tmp_path):
+    claims = compile_kit(tmp_path).claims
+
+    assert [(pp.id, pp.wording) for pp in claims.proof_points] == [
+        ("PP1", PP1_WORDING),
+        ("PP2", "Works with all major property management systems (PMS)."),
+        ("PP3", "Rates update every night."),
+    ]
+
+
+def test_fr02_kit_8_percent_proof_point_keeps_every_limiting_element(tmp_path):
+    pp1 = compile_kit(tmp_path).claims.proof_points[0]
+
+    assert pp1.qualifier.endswith(PP1_QUALIFIER)
+    assert set(PP1_ELEMENTS) <= set(pp1.limiting_elements)
+
+
+def test_fr02_kit_register_items_are_verbatim_in_their_documents(tmp_path):
+    brief, rules, _ = kit_assets()
+    claims = compile_kit(tmp_path).claims
+    texts = [rule.text for rule in claims.forbidden] + [message.text for message in claims.key_messages]
+    texts += claims.use_words + claims.competitors + [claims.audience_segment, claims.brief_version]
+
+    assert claims.audience_segment == "Independents"
+    assert claims.brief_version == "2.3"
+    assert [rule.kind.value for rule in claims.forbidden] == ["guarantee", "roadmap", "competitor"]
+    assert [message.id for message in claims.key_messages] == ["KM1", "KM2", "KM3"]
+    assert all(is_verbatim(text, text_of(brief)) for text in texts)
+    for banned in claims.banned_words:
+        assert is_verbatim(banned.word, text_of(brief if banned.source is AssetRole.BRIEF else rules))
+
+
+def test_fr02_banned_words_are_the_union_of_the_briefs_and_the_rules_lists(tmp_path):
+    banned = {(word.word, word.source) for word in compile_kit(tmp_path).claims.banned_words}
+
+    assert {("yield", AssetRole.BRIEF), ("ADR", AssetRole.BRIEF), ("cutting-edge", AssetRole.RULES)} <= banned
+    assert {("revolutionary", AssetRole.BRIEF), ("revolutionary", AssetRole.RULES)} <= banned
+
+
+def test_fr02_fabricated_items_in_the_answer_are_dropped_and_reported(tmp_path):
+    def fabricate(answer: KnowledgeAnswer) -> None:
+        brief = answer.brief
+        fake = brief.proof_points[0].model_copy(update={"wording": "Hotels using it see 30% more direct bookings."})
+        brief.proof_points.append(fake)
+        brief.key_messages.append("Twice the bookings in half the time.")
+        brief.forbidden.append(brief.forbidden[0].model_copy(update={"text": "Any mention of discounts."}))
+        brief.competitors.append("Acme Rates")
+        brief.avoid_words.append("synergy")
+        brief.proof_points[0].limiting_elements.append("in every market")
+
+    knowledge = compile_answer(tmp_path, edited(recorded_answer(), fabricate))
+    claims = knowledge.claims
+
+    assert [pp.id for pp in claims.proof_points] == ["PP1", "PP2", "PP3"]
+    assert "Twice the bookings in half the time." not in [message.text for message in claims.key_messages]
+    assert len(claims.forbidden) == 3 and claims.competitors == []
+    assert "synergy" not in [word.word for word in claims.banned_words]
+    assert "in every market" not in claims.proof_points[0].limiting_elements
+    details = ignored_details(knowledge)
+    for fabricated in ["30% more direct bookings", "Twice the bookings", "discounts", "Acme Rates", "synergy"]:
+        assert any(fabricated in detail for detail in details), fabricated
+    assert "in every market" in details
+
+
+def test_fr02_proof_point_with_a_qualifier_not_in_the_brief_is_dropped(tmp_path):
+    def loosen(answer: KnowledgeAnswer) -> None:
+        answer.brief.proof_points[0].qualifier = "2025 customer study, all hotels."
+
+    knowledge = compile_answer(tmp_path, edited(recorded_answer(), loosen))
+
+    assert PP1_WORDING not in [pp.wording for pp in knowledge.claims.proof_points]
+    assert any("all hotels" in detail for detail in ignored_details(knowledge))
+
+
+def test_fr02_missing_limiting_element_adds_the_whole_qualifier(tmp_path):
+    def forget(answer: KnowledgeAnswer) -> None:
+        answer.brief.proof_points[0].limiting_elements.remove("hotels with 40+ rooms")
+
+    knowledge = compile_answer(tmp_path, edited(recorded_answer(), forget))
+    pp1 = knowledge.claims.proof_points[0]
+
+    assert "hotels with 40+ rooms" not in pp1.limiting_elements
+    assert pp1.qualifier in pp1.limiting_elements
+    assert [item.ref for item in knowledge.ignored] == ["PP1"]
+    assert '"40"' in knowledge.ignored[0].detail
+
+
+def test_fr02_qualifier_is_not_added_when_every_number_is_covered(tmp_path):
+    knowledge = compile_kit(tmp_path)
+
+    assert knowledge.claims.proof_points[0].limiting_elements == PP1_ELEMENTS
+    assert knowledge.ignored == []
+
+
+def test_fr02_ids_follow_the_briefs_order_not_the_answers(tmp_path):
+    def reverse(answer: KnowledgeAnswer) -> None:
+        answer.brief.proof_points.reverse()
+        answer.brief.forbidden.reverse()
+
+    claims = compile_answer(tmp_path, edited(recorded_answer(), reverse)).claims
+
+    assert claims.proof_points[0].id == "PP1" and claims.proof_points[0].wording == PP1_WORDING
+    assert claims.forbidden[0].id == "F1" and claims.forbidden[0].kind.value == "guarantee"
+
+
+def test_fr02_quotation_marks_around_a_wording_are_not_kept(tmp_path):
+    def quote(answer: KnowledgeAnswer) -> None:
+        answer.brief.proof_points[0].wording = f'"{PP1_WORDING}"'
+
+    assert compile_answer(tmp_path, edited(recorded_answer(), quote)).claims.proof_points[0].wording == PP1_WORDING
+
+
+def test_fr02_words_quoted_inside_a_banned_phrase_are_banned_too(tmp_path):
+    def phrase(answer: KnowledgeAnswer) -> None:
+        answer.brief.avoid_words = ['jargon like "yield" and "ADR"']
+
+    banned = [word.word for word in compile_answer(tmp_path, edited(recorded_answer(), phrase)).claims.banned_words]
+
+    assert {"yield", "ADR"} <= set(banned)
+
+
+def test_fr02_a_version_word_before_the_number_is_not_kept(tmp_path):
+    def labelled(answer: KnowledgeAnswer) -> None:
+        answer.brief.about.version = "Version 2.3"
+
+    knowledge = compile_answer(tmp_path, edited(recorded_answer(), labelled))
+
+    assert knowledge.claims.brief_version == "2.3"
+    assert "not in brief v2.3" in knowledge.signals[-1].title
+
+
+@pytest.mark.live
+def test_fr02_live_kit_register_from_the_real_model(tmp_path):
+    settings = dataclasses.replace(Settings.from_env(), as_of=KIT_AS_OF, cache_dir=tmp_path / "cache")
+    knowledge = compile_knowledge(*kit_assets(), build_client(settings), settings)
+
+    assert len(knowledge.claims.proof_points) == 3
+    assert set(PP1_ELEMENTS) <= set(knowledge.claims.proof_points[0].limiting_elements)
+
+
+# ---------------------------------------------------------------- FR-31 · product facts
+
+
+def test_fr31_kit_approval_mode_is_a_product_fact_not_in_the_brief(tmp_path):
+    _, _, blog = kit_assets()
+    facts = compile_kit(tmp_path).product_facts
+    fact = next(fact for fact in facts if fact.feature.casefold() == "approval mode")
+    section = next(section for section in blog.sections if section.id == fact.source_id)
+
+    assert fact.id.startswith("PF") and fact.in_brief is False
+    assert fact.introduced_on == dt.date(2026, 10, 1)
+    assert section.heading.startswith("4. Use guardrails")
+    assert is_verbatim(fact.quote, "\n".join(section.lines)) and is_verbatim(fact.introduced, fact.quote)
+
+
+def test_fr31_kit_fact_not_in_the_brief_raises_a_signal_naming_the_briefs_version(tmp_path):
+    knowledge = compile_kit(tmp_path)
+    fact = next(fact for fact in knowledge.product_facts if fact.feature.casefold() == "approval mode")
+    signals = [s for s in knowledge.signals if s.kind is SignalKind.PRODUCT_FACT_NOT_IN_BRIEF]
+
+    assert len(signals) == len([f for f in knowledge.product_facts if not f.in_brief])
+    signal = next(s for s in signals if s.evidence[0].quote == fact.quote)
+    assert "not in brief v2.3" in signal.title and "approval mode" in signal.title
+    assert signal.source_owner == "PMM Independents"
+    assert signal.source_file == "01 Positioning brief, Independents.docx"
+    assert signal.evidence[0].ref == fact.source_id and signal.owner_team == ""
+
+
+def test_fr31_a_fact_whose_quote_is_not_in_the_post_is_dropped(tmp_path):
+    def invent(answer: KnowledgeAnswer) -> None:
+        fact = answer.blog_post.product_facts[0]
+        answer.blog_post.product_facts.append(
+            fact.model_copy(update={"feature": "voice booking", "quote": "We added voice booking in May."})
+        )
+
+    knowledge = compile_answer(tmp_path, edited(recorded_answer(), invent))
+
+    assert "voice booking" not in [fact.feature for fact in knowledge.product_facts]
+    assert any("voice booking" in detail for detail in ignored_details(knowledge))
+
+
+def test_fr31_a_date_not_in_the_post_is_cleared_and_the_fact_kept(tmp_path):
+    def rewrite(answer: KnowledgeAnswer) -> None:
+        answer.blog_post.product_facts[0].introduced = "early autumn 2026"
+
+    knowledge = compile_answer(tmp_path, edited(recorded_answer(), rewrite))
+    fact = knowledge.product_facts[0]
+
+    assert fact.feature == "approval mode" and fact.introduced == "" and fact.introduced_on is None
+    assert "early autumn 2026" in ignored_details(knowledge)
+    assert any(signal.kind is SignalKind.PRODUCT_FACT_NOT_IN_BRIEF for signal in knowledge.signals)
+
+
+def test_fr31_a_feature_the_brief_mentions_is_in_the_brief_and_raises_no_signal(tmp_path):
+    def named(answer: KnowledgeAnswer) -> None:
+        answer.blog_post.product_facts[0].feature = "Pricing Manager"
+
+    knowledge = compile_answer(tmp_path, edited(recorded_answer(), named))
+
+    assert knowledge.product_facts[0].in_brief is True
+    assert not any(signal.kind is SignalKind.PRODUCT_FACT_NOT_IN_BRIEF for signal in knowledge.signals)
+
+
+@pytest.mark.parametrize(
+    ("text", "reference", "expected"),
+    [
+        ("December 2026", None, dt.date(2026, 12, 1)),
+        ("in Sept. 2025", None, dt.date(2025, 9, 1)),
+        ("3 March 2026", None, dt.date(2026, 3, 3)),
+        ("October", dt.date(2026, 11, 10), dt.date(2026, 10, 1)),  # the post's year
+        ("in December", dt.date(2026, 11, 10), dt.date(2025, 12, 1)),  # not after the post's date
+        ("October", None, None),  # no year and no date to take it from
+        ("last spring", dt.date(2026, 11, 10), None),
+        ("between May and June", dt.date(2026, 11, 10), None),
+    ],
+)
+def test_fr31_introduction_dates_are_read_by_code(text, reference, expected):
+    assert start_date(text, reference) == expected
+
+
+# ---------------------------------------------------------------- NFR-02 · the cache
+
+
+class CountingProvider(LLMProvider):
+    """Answers every request with the same answer and counts the requests."""
+
+    name = "counting"
+    model = "counting"
+
+    def __init__(self, answer: KnowledgeAnswer) -> None:
+        self.answer = answer
+        self.requests: list[LLMRequest] = []
+
+    def complete(self, request: LLMRequest) -> LLMResult:
+        self.requests.append(request)
+        return LLMResult(text=self.answer.model_dump_json(), finish_reason="stop")
+
+
+def run_counted(settings: Settings, assets=None) -> tuple[Knowledge, int]:
+    """The knowledge, and how many requests the model got."""
+    provider = CountingProvider(recorded_answer())
+    knowledge = compile_knowledge(*(assets or kit_assets()), LLMClient(provider, None, settings), settings)
+    return knowledge, len(provider.requests)
+
+
+def test_nfr02_second_run_on_the_same_files_makes_no_model_request(tmp_path):
+    settings = settings_for(tmp_path)
+
+    first, first_requests = run_counted(settings)
+    second, second_requests = run_counted(settings)
+
+    assert (first_requests, second_requests) == (1, 0)
+    assert second == first
+
+
+def test_nfr02_a_prompt_change_asks_the_model_again(tmp_path, monkeypatch):
+    settings = settings_for(tmp_path)
+    run_counted(settings)
+
+    monkeypatch.setattr(answer_module, "SYSTEM", answer_module.SYSTEM + "\nOne more instruction.")
+
+    assert run_counted(settings)[1] == 1
+
+
+def test_nfr02_another_model_or_changed_files_ask_the_model_again(tmp_path):
+    brief, rules, blog = kit_assets()
+    changed_blog = blog.model_copy(deep=True)
+    changed_blog.sections[-1].lines.append("One more line.")
+    run_counted(settings_for(tmp_path))
+
+    assert run_counted(settings_for(tmp_path, llm_model="another-model"))[1] == 1
+    assert run_counted(settings_for(tmp_path), (brief, rules, changed_blog))[1] == 1
+
+
+def test_nfr02_an_unreadable_cache_file_asks_the_model_again(tmp_path):
+    settings = settings_for(tmp_path)
+    path = cache_path(build_request(*kit_assets()), settings)
+    path.parent.mkdir(parents=True)
+    path.write_text("not json", encoding="utf-8")
+
+    assert run_counted(settings)[1] == 1
+
+
+def test_nfr02_a_cached_run_computes_freshness_on_its_own_date(tmp_path):
+    overdue, _ = run_counted(settings_for(tmp_path))
+    current, requests = run_counted(settings_for(tmp_path, as_of=dt.date(2026, 9, 1)))
+
+    assert requests == 0
+    assert overdue.sources[0].status.value == "overdue" and current.sources[0].status.value == "current"
+    assert not any(signal.kind is SignalKind.SOURCE_OVERDUE for signal in current.signals)
