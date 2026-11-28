@@ -44,4 +44,28 @@ def test_fr01_an_unsupported_file_is_not_read_and_says_why(tmp_path):
     asset = read_asset(path)
 
     assert (asset.sections, asset.rows) == ([], [])
+    assert (asset.role, asset.role_confident) == (AssetRole.NOT_EMAIL_ASSET, True)
     assert "not a supported file type" in asset.role_reason
+    assert "save it as .docx or .xlsx and add it again" in asset.role_reason  # what to do
+
+
+def test_fr01_a_damaged_document_is_not_read_and_says_why(tmp_path):
+    path = tmp_path / "brief.docx"
+    path.write_bytes(b"PK this was cut off")
+
+    asset = read_asset(path)
+
+    assert (asset.sections, asset.role, asset.role_confident) == ([], AssetRole.NOT_EMAIL_ASSET, True)
+    assert "could not be read as .docx (PackageNotFoundError)" in asset.role_reason  # the error, for whoever fixes it
+    assert "may be damaged" in asset.role_reason
+    assert "save it as .docx or .xlsx and add it again" in asset.role_reason  # what to do
+
+
+def test_fr01_an_office_lock_file_is_explained(tmp_path):
+    path = tmp_path / "~$brief.docx"
+    path.write_bytes(b"\x08user name" + bytes(150))
+
+    asset = read_asset(path)
+
+    assert asset.role is AssetRole.NOT_EMAIL_ASSET
+    assert "the small file Word or Excel keeps while a document is open" in asset.role_reason
