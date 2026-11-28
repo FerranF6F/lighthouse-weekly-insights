@@ -232,3 +232,17 @@ the study does not cover. Code now checks that every number in the qualifier fal
 elements; when one does not, it adds the whole qualifier as a limiting element. Why: a model mistake can then only make
 the check stricter, never looser. Known limit: a qualifier without numbers ("hotels in Europe only") is not covered by
 this net and is left to the second read (FR-33).
+
+**D-34 · Seven spec clarifications from the wave-2 reviews, approved by the user.**
+(1) FR-32: transcript 3 is required evidence that the field contradicts the PMS proof point; `call_017` (a question)
+and `call_047` (an unanswered remark) are optional, because in nine live runs the model never read them as
+contradictions, and a careful reader would not either. (2) FR-02 extends D-33: every number on the brief's line that
+holds a proof point, outside its wording, must sit in the qualifier or a limiting element, otherwise code adds the rest
+of the line; this catches a qualifier left out and a wording cut short, which D-33 alone missed. (3) FR-15 counts a
+proof point when its approved wording is in the text, not because a part declares its id; a draft that cited PP1
+without using it was green. (4) FR-12: with little customer evidence an angle may rely on the blog alone, as the
+design's failure table already said. (5) FR-13: a draft may cite brief sections, such as the key messages. (6) FR-31:
+a month without a year takes the latest such month not after the document's date. (7) FR-04: a review rhythm code
+cannot read exactly is unknown and reported, never guessed ("twice a year" had been read as yearly), and the rules
+acceptance no longer depends on a kit phrase. Why: each one closes a path where a model mistake or a literal reading
+made a check looser, or writes down what the build already does.
