@@ -3,7 +3,7 @@
 One request proposes two or three angles and writes the draft of the first; picking another angle makes one draft
 request for it. The model proposes; code verifies, and fills in whatever code can know:
 - every angle cites a blog section and a customer theme that exist, or it is set aside and reported (FR-12); with
-  little customer evidence, an angle may rely on the blog post alone (FR-25 and the failure table of docs/design.md);
+  little customer evidence, an angle may rely on the blog post alone (FR-12, FR-25);
 - an angle's evidence counts come from its theme, never from the model (FR-12, FR-09);
 - the greeting and the sign-off are copied from the rules, and a part's proof point ids are the register's ids among
   those it cites (FR-13); the checker counts the proof points the draft uses from their wording (FR-15);
@@ -223,8 +223,8 @@ def _week(
     source_texts: list[SourceText],
 ) -> _Week:
     """The week as the model reads it. With fewer usable calls than the settings ask for, or no theme at all, there
-    is little customer evidence and an angle may rely on the blog post alone (FR-25). The competitor names are the
-    ones the voice-of-customer step found in the calls."""
+    is little customer evidence and an angle may rely on the blog post alone (FR-12, FR-25). The competitor names are
+    the ones the voice-of-customer step found in the calls."""
     usable_calls = sum(text.kind == "call" for text in source_texts)
     little_evidence = usable_calls < settings.min_usable_calls or not voc.themes
     data = "\n\n".join(
