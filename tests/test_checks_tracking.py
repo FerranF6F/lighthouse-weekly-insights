@@ -51,6 +51,30 @@ def test_fr21_every_link_in_the_text_is_tracked_too():
     assert "https://example.com/a?utm_source=newsletter&utm_medium=email&utm_campaign=weekly)" in tracked.preview.text
 
 
+def test_fr21_a_www_link_is_tracked_and_an_unreadable_link_is_left_as_it_is():
+    draft = example_draft()
+    draft.body.append(part("See www.example.com/checks, or the broken https://[oops link."))
+
+    sentence = add_tracking(draft, **UTM).body[-1].text
+
+    assert "www.example.com/checks?utm_source=newsletter&utm_medium=email&utm_campaign=weekly," in sentence
+    assert "https://[oops link." in sentence
+
+
+def test_fr21_old_utm_values_are_replaced_whatever_their_case():
+    draft = example_draft()
+    draft.cta_url = "https://example.com/post?UTM_SOURCE=old&id=7"
+
+    tracked = add_tracking(draft, **UTM)
+
+    assert query_of(tracked.cta_url) == {
+        "id": ["7"],
+        "utm_source": ["newsletter"],
+        "utm_medium": ["email"],
+        "utm_campaign": ["weekly"],
+    }
+
+
 def test_fr21_the_values_come_from_the_caller_and_replace_old_utm_values():
     draft = example_draft()
     draft.cta_url = "https://example.com/post?utm_source=old&id=7"

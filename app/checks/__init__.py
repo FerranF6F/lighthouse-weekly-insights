@@ -4,6 +4,6 @@ Plain code, no model. `check_draft` returns every check of a draft; `add_trackin
 """
 
 from .checker import check_draft
-from .tracking import add_tracking, tracked_url
+from .tracking import add_tracking
 
-__all__ = ["add_tracking", "check_draft", "tracked_url"]
+__all__ = ["add_tracking", "check_draft"]
