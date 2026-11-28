@@ -327,7 +327,7 @@ Retries, fallbacks and JSON repairs are recorded (FR-34) but not counted here.
 | FR-05, FR-06, FR-07 | W1.2 (FR-05 audience option in W3.1 and W3.2) | built (W1.2); audience option in W3 |
 | FR-08 | W0 (data wrapper), W1.2 (code layer), W2.2 (model flag), W3.1 (removal before drafting) | data wrapper, code layer and model flag built (W0, W1.2, W2.2); removal before drafting in W3.1 |
 | FR-09, FR-10, FR-11, FR-32 | W2.2 (routing in W4.2) | built (W2.2); routing in W4.2 |
-| FR-12, FR-13, FR-14, FR-33 | W2.3 (FR-13's reference check in W1.3; angle choice and the second read at approval in W3.2) | built (W1.3, W2.3); kit recordings pending; angle choice and approval re-read in W3.2 |
+| FR-12, FR-13, FR-14, FR-33 | W2.3 (FR-13's reference check in W1.3; angle choice and the second read at approval in W3.2) | built (W1.3, W2.3); angle choice and approval re-read in W3.2 |
 | FR-15, FR-16, FR-17, FR-18, FR-19, FR-21 | W1.3 | built (W1.3) |
 | FR-20 | W1.3 (re-check), W3.2 (blocking) | re-check built (W1.3); blocking in W3.2 |
 | FR-22, FR-23 | W3.2 | approved |
