@@ -3,28 +3,65 @@ reloaded and the record can show whether the app is working (FR-34).
 
 Interface fixed by the lead before wave 3. W3.1 implements it; W3.2 calls `load_pack` and `record_approval` and does
 not edit this file.
+
+One table in the shared state file (`store.py`): one row per run, holding the run record and the whole review pack
+as JSON. The record is also kept on its own, so that later screens can read the records without the packs.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import sqlite3
+from contextlib import closing
 
 from ..config import Settings
 from ..contracts import OwnerEdit, ReviewPack, RunRecord
+from .store import connect
+
+_TABLE = """CREATE TABLE IF NOT EXISTS runs (
+    run_id TEXT PRIMARY KEY,
+    started_at TEXT NOT NULL,
+    record TEXT NOT NULL,
+    pack TEXT NOT NULL
+)"""
 
 
 def save_pack(pack: ReviewPack, settings: Settings) -> None:
     """Store the pack and its run record under the pack's run id, replacing an earlier version of the same run
     (after another angle is drafted, for example)."""
-    raise NotImplementedError("W3.1")
+    with closing(connect(settings)) as connection, connection:
+        connection.execute(_TABLE)
+        connection.execute(
+            "INSERT INTO runs (run_id, started_at, record, pack) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (run_id) DO UPDATE SET record = excluded.record, pack = excluded.pack",
+            (pack.run.run_id, pack.run.started_at.isoformat(), pack.run.model_dump_json(), pack.model_dump_json()),
+        )
 
 
 def load_pack(run_id: str, settings: Settings) -> ReviewPack | None:
     """The latest stored pack of this run, or None when there is no such run."""
-    raise NotImplementedError("W3.1")
+    with closing(connect(settings)) as connection:
+        connection.execute(_TABLE)
+        row: sqlite3.Row | None = connection.execute("SELECT pack FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+    return ReviewPack.model_validate_json(row["pack"]) if row else None
 
 
 def record_approval(run_id: str, edits: list[OwnerEdit], approved_at: dt.datetime, settings: Settings) -> RunRecord:
     """Record the owner's approval: what they changed compared with the generated draft, the time, and the minutes
     from draft ready to approval (FR-23, FR-34). Returns the updated record. Raises KeyError for an unknown run."""
-    raise NotImplementedError("W3.1")
+    pack = load_pack(run_id, settings)
+    if pack is None:
+        raise KeyError(f"There is no run {run_id!r} to approve.")
+    ready = pack.run.draft_ready_at
+    minutes = None if ready is None else round((_utc(approved_at) - _utc(ready)).total_seconds() / 60, 2)
+    record = pack.run.model_copy(
+        update={"owner_edits": list(edits), "approved_at": approved_at, "minutes_to_approval": minutes}
+    )
+    save_pack(pack.model_copy(update={"run": record}), settings)
+    return record
+
+
+def _utc(moment: dt.datetime) -> dt.datetime:
+    """The moment in UTC. A time without a time zone is read as this machine's local time, which is what
+    `datetime.now()` gives, so a local approval time and a UTC draft time still give the right minutes."""
+    return moment.astimezone(dt.UTC)
