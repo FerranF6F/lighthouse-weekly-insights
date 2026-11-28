@@ -277,13 +277,13 @@ evidence. Routing comes from the teams configuration, which follows this table:
 | A reply to the previous email that asks for an action | FR-32 | the email's owner |
 
 An owner named in an asset maps to a team when it contains one of that team's names in the teams configuration ("PMM
-Independents" maps to the team named "PMM"); an owner that matches no team goes to the email's owner team, with a note. A team also sees, for information, the signals about the sources its apps
-use. Signals are stored: a signal seen
-again in a later run updates its count and last-seen date instead of being duplicated. Acceptance (kit): PMM gets the
-contradicted PMS claim, the contested "only … local event demand data" message, approval mode missing from the brief
-and the overdue brief; Sales enablement gets the rep guarantees, the roadmap statement, the guardrails mix-up and the
-outdated answers; Demand Generation gets the unprocessed removal request; a second run on the same assets raises
-counts, not new signals.
+Independents" maps to the team named "PMM"); an owner that matches no team goes to the email's owner team, with a note.
+A team also sees, for information, the signals about the sources its apps use. Signals are stored: a signal seen again
+in a later run updates its count and last-seen date instead of being duplicated. Acceptance (kit): PMM gets the
+contradicted PMS claim, the contested "only … local event demand data" message, approval mode missing from the brief and
+the overdue brief; Sales enablement gets the rep guarantees, the roadmap statement, the guardrails mix-up and the
+outdated answers; Demand Generation gets the unprocessed removal request; a second run on the same assets raises counts,
+not new signals.
 
 **FR-30 · Approvals inbox.** PMM sees pending requests and approves or rejects; approval turns the email's check
 green, rejection keeps it blocked. State survives a restart.
