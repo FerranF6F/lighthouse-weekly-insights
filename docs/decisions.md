@@ -246,3 +246,16 @@ a month without a year takes the latest such month not after the document's date
 cannot read exactly is unknown and reported, never guessed ("twice a year" had been read as yearly), and the rules
 acceptance no longer depends on a kit phrase. Why: each one closes a path where a model mistake or a literal reading
 made a check looser, or writes down what the build already does.
+
+**D-35 · Wave 2 approved by the user, with code safety nets for what the model leaves out.**
+The user approved wave 2 (W2.1 knowledge, W2.2 voice of customer, W2.3 angles, draft, repair and second read) on
+2026-11-28, with every kit recording from the main model. Three live answers to the same knowledge request differed:
+one left out key messages and limits, one gave a product name as the segment, and every one put a "Source:" label and
+a note for writers in the qualifier. Rather than record until an answer looked right, code now makes every omission
+visible or stricter: a numeric limit not read becomes a manual checklist item written by code; a banned word keeps
+the words quoted inside it and loses a trailing note in brackets, so a ban only gets wider; only a closed list of
+generic source labels is removed from a qualifier, because any other label may itself be a limit; a note for writers
+stays in the qualifier, because removing a sentence could drop a real limit, and the checks rely on the limiting
+elements, never on the qualifier's text. Recordings are made only with the fallback model off, and a prompt changes
+only together with a new recording, since a recording is filed under its request. Why: a model does not give the same
+answer twice, so code cannot rely on it being complete.
