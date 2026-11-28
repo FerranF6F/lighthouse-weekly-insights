@@ -111,9 +111,36 @@ def test_fr03_a_rules_variant_changes_the_rules_without_code_changes(tmp_path):
 
 def test_fr03_the_kits_values_are_not_kept_for_rules_that_do_not_state_them(tmp_path):
     knowledge = compile_answer(tmp_path, recorded_answer(), variant_assets())
+    rules = knowledge.rules
 
-    assert knowledge.rules == FormatRules()
+    assert rules.model_dump(exclude={"checklist"}) == FormatRules().model_dump(exclude={"checklist"})
+    assert [item.text for item in rules.checklist] == [UNREAD.format(label) for label in UNREAD_LABELS]
     assert "45 characters or fewer." in " ".join(ignored_details(knowledge))
+
+
+UNREAD = "No {} was read from the rules: check it by hand"
+UNREAD_LABELS = [
+    "subject length limit",
+    "subject emoji limit",
+    "preview length limit",
+    "minimum body length",
+    "maximum body length",
+    "proof point count",
+]
+
+
+def test_fr03_a_limit_the_answer_leaves_out_goes_to_the_owners_checklist(tmp_path):
+    def no_count(answer: KnowledgeAnswer) -> None:
+        answer.rules.limits = [limit for limit in answer.rules.limits if limit.name != "proof_points_required"]
+
+    rules = compile_answer(tmp_path, edited(recorded_answer(), no_count)).rules
+    manual = [item.text for item in rules.checklist if not item.checked_by_app]
+
+    assert rules.proof_points_required is None
+    assert UNREAD.format("proof point count") in manual
+    assert [text for text in manual if text.endswith("was read from the rules: check it by hand")] == [
+        UNREAD.format("proof point count")
+    ]
 
 
 def test_fr03_changing_a_limit_in_the_rules_changes_the_result(tmp_path):

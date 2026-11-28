@@ -3,7 +3,8 @@
 Each limit and each rule comes with the phrase that states it. Code keeps a limit only when its phrase is word for
 word in the rules and writes its number; a rule only when its phrase is word for word in the rules. Whatever fails
 stays at "no rule" and is reported. The model labels each checklist item and each other rule with the app check that
-covers it; the ones no check covers go to the owner's checklist as manual.
+covers it; the ones no check covers go to the owner's checklist as manual. So does every numeric limit that was not
+read, so that a limit the model left out is never silent.
 """
 
 from __future__ import annotations
@@ -20,6 +21,14 @@ _NUMBER_WORDS = [
     "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
 ]  # fmt: skip
 _NONE_WORDS = {"no", "none", "never", "zero", "without"}  # how English writes a limit of 0 ("No emoji")
+_LIMIT_LABELS = {  # every numeric limit, as the owner's checklist names it when none was read
+    "subject_max_chars": "subject length limit",
+    "subject_max_emoji": "subject emoji limit",
+    "preview_max_chars": "preview length limit",
+    "body_min_words": "minimum body length",
+    "body_max_words": "maximum body length",
+    "proof_points_required": "proof point count",
+}
 _STRICTER = {  # a limit stated twice keeps the stricter value; an exact count (proof points) keeps the first
     "subject_max_chars": min,
     "subject_max_emoji": min,
@@ -63,6 +72,11 @@ def compile_rules(answer: RulesAnswer, rules: Document, check: Verifier) -> Form
     ]
     unchecked = [item.text for item in answer.format_rules if item.app_check == "none"]
     checklist += [ChecklistItem(text=text, checked_by_app=False) for text in check.copied(unchecked, rules, "A rule")]
+    checklist += [  # a limit code could not read is never silent: the owner checks it by hand
+        ChecklistItem(text=f"No {label} was read from the rules: check it by hand", checked_by_app=False)
+        for name, label in _LIMIT_LABELS.items()
+        if name not in values
+    ]
     return FormatRules(
         **values,
         required_parts=check.copied(answer.required_parts, rules, "A required part"),

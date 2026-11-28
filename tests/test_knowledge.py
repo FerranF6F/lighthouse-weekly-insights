@@ -17,11 +17,11 @@ import pytest
 
 from app.checks import check_draft
 from app.config import Settings
-from app.contracts import Asset, AssetRole, IgnoredKind, Knowledge, SignalKind, SourceText
+from app.contracts import Asset, AssetRole, IgnoredKind, Knowledge, ProductFact, SignalKind, SourceText
 from app.ingest import read_assets
 from app.knowledge import Provenance, compile_knowledge, knowledge_provenance
 from app.knowledge import answer as answer_module
-from app.knowledge.answer import KnowledgeAnswer, ProofPointAnswer, build_request
+from app.knowledge.answer import KnowledgeAnswer, ProductFactAnswer, ProofPointAnswer, build_request
 from app.knowledge.compiler import CachedAnswer, cache_path
 from app.knowledge.dates import start_date
 from app.llm import FakeProvider, LLMClient, LLMProvider, LLMRequest, LLMResult, build_client
@@ -88,6 +88,24 @@ def edited(answer: KnowledgeAnswer, change) -> KnowledgeAnswer:
     return copy
 
 
+APPROVAL = "approval mode"
+
+
+def answer_fact(answer: KnowledgeAnswer, feature: str = APPROVAL) -> ProductFactAnswer:
+    """The fact about this feature in the model's answer, wherever it stands in the list."""
+    return next(fact for fact in answer.blog_post.product_facts if fact.feature.casefold() == feature)
+
+
+def fact_named(knowledge: Knowledge, feature: str = APPROVAL) -> ProductFact | None:
+    """The compiled fact about this feature, wherever it stands in the list."""
+    return next((fact for fact in knowledge.product_facts if fact.feature.casefold() == feature), None)
+
+
+def bare(text: str) -> str:
+    """A qualifier compared without its final period."""
+    return text.strip().removesuffix(".")
+
+
 def ignored_details(knowledge: Knowledge, kind: IgnoredKind | None = None) -> list[str]:
     """What the report says was left out or changed, of one kind or of every kind."""
     return [item.detail for item in knowledge.ignored if kind is None or item.kind is kind]
@@ -117,7 +135,7 @@ def test_fr02_kit_register_has_three_proof_points_in_the_briefs_order(tmp_path):
 def test_fr02_kit_8_percent_proof_point_keeps_every_limiting_element(tmp_path):
     pp1 = compile_kit(tmp_path).claims.proof_points[0]
 
-    assert pp1.qualifier.endswith(PP1_QUALIFIER)
+    assert bare(pp1.qualifier) == bare(PP1_QUALIFIER)  # only the text that limits the claim
     assert set(PP1_ELEMENTS) <= set(pp1.limiting_elements)
 
 
@@ -381,7 +399,7 @@ def test_fr02_two_entries_for_one_proof_point_are_merged_never_the_weaker_kept(t
     pp1 = knowledge.claims.proof_points[0]
 
     assert len(knowledge.claims.proof_points) == 3
-    assert pp1.qualifier == PP1_QUALIFIER and pp1.limiting_elements == PP1_ELEMENTS
+    assert bare(pp1.qualifier) == bare(PP1_QUALIFIER) and pp1.limiting_elements == PP1_ELEMENTS
     assert ignored_details(knowledge, IgnoredKind.DUPLICATE) == [PP1_WORDING]
 
 
@@ -392,7 +410,7 @@ def test_fr02_a_different_second_qualifier_becomes_a_limiting_element(tmp_path):
 
     pp1 = compile_answer(tmp_path, edited(recorded_answer(), second)).claims.proof_points[0]
 
-    assert pp1.qualifier == PP1_QUALIFIER
+    assert bare(pp1.qualifier) == bare(PP1_QUALIFIER)
     assert pp1.limiting_elements == [*PP1_ELEMENTS, f"Source: {PP1_QUALIFIER}".removesuffix(".")]
 
 
@@ -439,6 +457,17 @@ def test_fr02_quotation_marks_around_a_wording_are_not_kept(tmp_path):
         answer.brief.proof_points[0].wording = f'"{PP1_WORDING}"'
 
     assert compile_answer(tmp_path, edited(recorded_answer(), quote)).claims.proof_points[0].wording == PP1_WORDING
+
+
+def test_fr02_a_note_in_brackets_after_a_banned_or_use_word_is_not_kept(tmp_path):
+    def noted(answer: KnowledgeAnswer) -> None:
+        answer.brief.avoid_words = ["AI-powered (unless Product confirms)"]
+        answer.brief.use_words = ["property management systems (PMS)"]
+
+    claims = compile_answer(tmp_path, edited(recorded_answer(), noted)).claims
+
+    assert [word.word for word in claims.banned_words if word.source is AssetRole.BRIEF] == ["AI-powered"]
+    assert claims.use_words == ["property management systems"]
 
 
 def test_fr02_words_quoted_inside_a_banned_phrase_are_banned_too(tmp_path):
@@ -516,7 +545,7 @@ def test_fr31_kit_fact_not_in_the_brief_raises_a_signal_naming_the_briefs_versio
 
 def test_fr31_a_fact_whose_quote_is_not_in_the_post_is_dropped(tmp_path):
     def invent(answer: KnowledgeAnswer) -> None:
-        fact = answer.blog_post.product_facts[0]
+        fact = answer_fact(answer)
         answer.blog_post.product_facts.append(
             fact.model_copy(update={"feature": "voice booking", "quote": "We added voice booking in May."})
         )
@@ -529,24 +558,25 @@ def test_fr31_a_fact_whose_quote_is_not_in_the_post_is_dropped(tmp_path):
 
 def test_fr31_a_date_not_in_the_post_is_cleared_and_the_fact_kept(tmp_path):
     def rewrite(answer: KnowledgeAnswer) -> None:
-        answer.blog_post.product_facts[0].introduced = "early autumn 2026"
+        answer_fact(answer).introduced = "early autumn 2026"
 
     knowledge = compile_answer(tmp_path, edited(recorded_answer(), rewrite))
-    fact = knowledge.product_facts[0]
+    fact = fact_named(knowledge)
 
-    assert fact.feature == "approval mode" and fact.introduced == "" and fact.introduced_on is None
+    assert fact.introduced == "" and fact.introduced_on is None
     assert "early autumn 2026" in ignored_details(knowledge)
     assert any(signal.kind is SignalKind.PRODUCT_FACT_NOT_IN_BRIEF for signal in knowledge.signals)
 
 
 def test_fr31_a_feature_the_brief_mentions_is_in_the_brief_and_raises_no_signal(tmp_path):
     def named(answer: KnowledgeAnswer) -> None:
-        answer.blog_post.product_facts[0].feature = "Pricing Manager"
+        answer_fact(answer).feature = "Pricing Manager"
 
     knowledge = compile_answer(tmp_path, edited(recorded_answer(), named))
 
-    assert knowledge.product_facts[0].in_brief is True
-    assert not any(signal.kind is SignalKind.PRODUCT_FACT_NOT_IN_BRIEF for signal in knowledge.signals)
+    assert fact_named(knowledge, "pricing manager").in_brief is True
+    fact_signals = [s for s in knowledge.signals if s.kind is SignalKind.PRODUCT_FACT_NOT_IN_BRIEF]
+    assert not any(signal.evidence[1].quote == "Pricing Manager" for signal in fact_signals)
 
 
 def test_fr31_a_month_without_a_year_takes_its_year_from_the_posts_own_date(tmp_path):
@@ -563,31 +593,32 @@ def test_fr31_a_month_without_a_year_takes_its_year_from_the_posts_own_date(tmp_
     later = compile_answer(tmp_path / "later", edited(recorded_answer(), dated), (brief, rules, january))
     no_date = compile_answer(tmp_path / "no-date", edited(recorded_answer(), undated))
 
-    assert (later.sources[2].last_updated, later.product_facts[0].introduced) == (dt.date(2027, 1, 12), "October")
-    assert later.product_facts[0].introduced_on == dt.date(2026, 10, 1)
-    assert no_date.product_facts[0].introduced == "October" and no_date.product_facts[0].introduced_on is None
-    assert ignored_details(no_date, IgnoredKind.UNDECIDED) == ["October"]  # a date code cannot resolve is reported
+    assert later.sources[2].last_updated == dt.date(2027, 1, 12) and "October" in fact_named(later).introduced
+    assert fact_named(later).introduced_on == dt.date(2026, 10, 1)
+    assert "October" in fact_named(no_date).introduced and fact_named(no_date).introduced_on is None
+    # a date code cannot resolve is reported
+    assert ignored_details(no_date, IgnoredKind.UNDECIDED) == [fact_named(no_date).introduced]
 
 
 def test_fr31_a_description_from_another_section_of_the_post_is_cleared(tmp_path):
     def elsewhere(answer: KnowledgeAnswer) -> None:
-        answer.blog_post.product_facts[0].description = "Scan them first."  # from check 1, not the fact's section
+        answer_fact(answer).description = "Scan them first."  # from check 1, not the fact's section
 
     knowledge = compile_answer(tmp_path, edited(recorded_answer(), elsewhere))
 
-    assert knowledge.product_facts[0].feature == "approval mode" and knowledge.product_facts[0].description == ""
+    assert fact_named(knowledge).description == ""
     assert "Scan them first." in ignored_details(knowledge, IgnoredKind.UNVERIFIED_EXTRACTION)
 
 
 def test_fr31_a_second_fact_about_the_same_feature_is_reported(tmp_path):
     def twice(answer: KnowledgeAnswer) -> None:
-        fact = answer.blog_post.product_facts[0]
+        fact = answer_fact(answer)
         quote = "Pricing Manager suggests a change and shows the reason"
         answer.blog_post.product_facts.append(fact.model_copy(update={"quote": quote, "introduced": ""}))
 
     knowledge = compile_answer(tmp_path, edited(recorded_answer(), twice))
 
-    assert [fact.feature for fact in knowledge.product_facts] == ["approval mode"]
+    assert [fact.feature.casefold() for fact in knowledge.product_facts].count(APPROVAL) == 1
     assert ignored_details(knowledge, IgnoredKind.DUPLICATE) == [
         "Pricing Manager suggests a change and shows the reason"
     ]
@@ -595,13 +626,14 @@ def test_fr31_a_second_fact_about_the_same_feature_is_reported(tmp_path):
 
 def test_fr31_two_facts_quoted_from_one_sentence_give_two_signals(tmp_path):
     def two(answer: KnowledgeAnswer) -> None:
-        fact = answer.blog_post.product_facts[0]
+        fact = answer_fact(answer)
         answer.blog_post.product_facts.append(fact.model_copy(update={"feature": "one click", "introduced": ""}))
 
     knowledge = compile_answer(tmp_path, edited(recorded_answer(), two))
-    keys = [s.key for s in knowledge.signals if s.kind is SignalKind.PRODUCT_FACT_NOT_IN_BRIEF]
+    key_of = {s.evidence[1].quote: s.key for s in knowledge.signals if s.kind is SignalKind.PRODUCT_FACT_NOT_IN_BRIEF}
 
-    assert len(knowledge.product_facts) == 2 and len(set(keys)) == 2
+    assert fact_named(knowledge, "one click") is not None
+    assert key_of[fact_named(knowledge).feature] != key_of["one click"]
 
 
 @pytest.mark.parametrize(

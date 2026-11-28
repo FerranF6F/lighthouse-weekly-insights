@@ -24,6 +24,7 @@ from .answer import BriefAnswer, ProofPointAnswer
 from .verify import QUOTES, Document, Verifier, unique, unquote
 
 _QUOTED = re.compile(r"[\"“]([^\"“”]+)[\"”]")  # a text in double quotation marks
+_NOTE = re.compile(r"\s*\([^()]*\)\s*$")  # a note in brackets at the end of a word
 # Numbers as English writes them, in digits or in words, as the safety nets look for them in a qualifier or a line.
 _NUMBER = re.compile(
     r"\d+(?:[.,]\d+)*|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen"
@@ -42,8 +43,8 @@ def compile_claims(
     rules_kept = [(rule.kind, check.one(rule.text, brief, "A claim rule")) for rule in answer.forbidden]
     forbidden = sorted([(kind, text) for kind, text in rules_kept if text], key=lambda rule: brief.position(rule[1]))
     messages = sorted(check.copied(answer.key_messages, brief, "A key message"), key=brief.position)
-    brief_words = _with_quoted(check.copied(answer.avoid_words, brief, "A word to avoid"))
-    rules_words = _with_quoted(check.copied(rules_avoid_words, rules, "A word to avoid"))
+    brief_words = _with_quoted(_without_notes(check.copied(answer.avoid_words, brief, "A word to avoid")))
+    rules_words = _with_quoted(_without_notes(check.copied(rules_avoid_words, rules, "A word to avoid")))
     return ClaimsRegister(
         brief_version=version,
         audience_segment=check.one(answer.audience_segment, brief, "The audience segment"),
@@ -53,10 +54,16 @@ def compile_claims(
             n for n in check.copied(answer.competitors, brief, "A competitor name") if _is_name(n, brief, check)
         ],
         key_messages=[KeyMessage(id=f"KM{n}", text=text) for n, text in enumerate(messages, 1)],
-        use_words=check.copied(answer.use_words, brief, "A word to use"),
+        use_words=_without_notes(check.copied(answer.use_words, brief, "A word to use")),
         banned_words=[BannedWord(word=word, source=AssetRole.BRIEF) for word in brief_words]
         + [BannedWord(word=word, source=AssetRole.RULES) for word in rules_words],
     )
+
+
+def _without_notes(words: list[str]) -> list[str]:
+    """Each word without a note in brackets at its end: "AI-powered (unless Legal agrees)" becomes "AI-powered". Both
+    are verbatim, and a shorter banned word matches more sentences, so a note can only make a ban stricter."""
+    return unique([_NOTE.sub("", word).strip() or word for word in words])
 
 
 def _with_quoted(words: list[str]) -> list[str]:
