@@ -21,8 +21,9 @@ def check_draft(
     """Every check of the draft: format, references, banned words, always-red claims, product facts and numbers.
 
     `source_texts` holds everything a part can cite (FR-13): the sections of the week's documents, each with its
-    heading, the calls and the proof points. A check's id changes with any edit to its part, so an approval stops
-    covering an edited sentence.
+    heading, the kept calls and the proof points. `competitor_names` holds the names the voice-of-customer step found
+    in the calls and the competitors the brief names (FR-17); they match ignoring case. A check's id changes with any
+    edit to its part, so an approval stops covering an edited sentence.
     """
     sources = index_sources(source_texts)
     brief, owner = _brief(knowledge)

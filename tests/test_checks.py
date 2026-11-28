@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import time
 
+from app.checks import check_draft
 from app.contracts import CheckStatus
 
 from .checks_kit import (
@@ -16,6 +17,7 @@ from .checks_kit import (
     checks_of,
     example_draft,
     kit_knowledge,
+    kit_source_texts,
     run_checks,
     with_sentence,
 )
@@ -101,6 +103,15 @@ def test_fr17_other_promises_and_roadmap_phrasing_are_red():
     ):
         checks = sentence_checks("FR-17", sentence, blog(BLOG_CHECK_1))
         assert [c.status for c in checks] == [RED], sentence
+
+
+def test_fr17_competitor_names_match_ignoring_case():
+    draft, index = with_sentence("RATEWISE is slower than a spreadsheet.", blog(BLOG_CHECK_1))
+
+    result = check_draft(draft, kit_knowledge(), kit_source_texts(), ["ratewise"])
+
+    [check] = checks_of(result, "FR-17", index=index)
+    assert check.status is RED and check.span == "RATEWISE"
 
 
 def test_fr17_a_promise_or_a_competitor_in_the_greeting_is_red_too():

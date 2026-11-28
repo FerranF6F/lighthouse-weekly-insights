@@ -2,14 +2,16 @@
 
 Code finds every number in a part, in digits or in English words, and tells the two kinds apart by how English writes
 them. A number states a result when it is a percentage ("7%", "seven percent", "7-percent", or a share such as "nine
-out of ten", "1/3" or "two-thirds of"), a multiple ("3x", "x3", "three times", "twice", "in half", "double your") or a
-money amount ("$40", "40 $", "40 euros"); any other number is a count, a duration or a date. Number words start at
-"two": "one" is too common as a pronoun to count. A number written in a form code does not read ("7,5", "27/11/2026")
-is treated like a result: it is never green without a proof point.
+out of ten", "1/3" or "two-thirds of"), a multiple ("3x", "x3", "three times", "twice", "in half", "double your"), a
+money amount ("$40", "40 $", "40 euros") or a comparison ("five more nights", "two hours less a week"); any other
+number is a count, a duration or a date. Number words start at "two": "one" is too common as a pronoun to count. A
+number written in a form code does not read ("7,5", "27/11/2026") is treated like a result: it is never green without
+a proof point. And whatever its form, a number that a proof point's wording contains is checked as a result.
 
 Two numbers are the same when their kind and value are equal: "two weeks" matches "2 weeks", "3x" matches "three
 times", and "7%" never matches "17%". A number with a unit code does not read ("24h", "10k") only matches the same
-text. Then, as in the table of docs/design.md, "Step 6":
+text. Against a proof point's wording, the value alone counts ("twelve" is the "12" of "12 more nights"). Then, as in
+the table of docs/design.md, "Step 6":
 
 - a result number is checked against the numbers of each proof point's approved wording (not its qualifier). It is
   green only when the sentence keeps that wording verbatim and holds every limiting element; red, naming what is
@@ -99,6 +101,12 @@ _SHARE = re.compile(
 )
 _MULTIPLE = re.compile(r"\b(twice|half|doubled|tripled|double|triple)\b", re.IGNORECASE)
 _FREQUENCY = re.compile(r"\s+(?:a|an|per|each|every)\b", re.IGNORECASE)  # "three times a week" is a count
+# A comparative right after the number, or after one word that is not a link word: "five more nights", "two hours
+# less a week"; not "two or more nights", and not "more than 40 rooms", where the comparative comes first.
+_COMPARATIVE = re.compile(
+    r"(?:\s+(?!(?:or|and|to|of|than|the|a|an)\b)[^\W\d_]+)?\s+(?:more|less|fewer|extra|faster|higher|lower)\b",
+    re.IGNORECASE,
+)
 _DURATION = re.compile(r"\s+(?:a|an)\s+(?:minute|hour|day|night|week|month|season|year|dozen)s?\b", re.IGNORECASE)
 _PERIOD_BEFORE = re.compile(r"\b(?:first|second|last)\s+$", re.IGNORECASE)  # "the first half of the year"
 _DETERMINER = re.compile(r"\s+(?:your|their|our|the|its|his|her|my|as|of)\b", re.IGNORECASE)
@@ -110,7 +118,7 @@ class Number:
     """A number as written in a text, with what code compares it by."""
 
     span: str
-    kind: str  # "percent", "share", "multiple", "money", "unread" or "other"
+    kind: str  # "percent", "share", "multiple", "money", "comparative", "unread" or "other"
     value: str  # comparable: "7", "0.5", "2400", "9/10"; the text itself when code does not read it ("24h", "7,5")
     currency: str = ""
     start: int = 0
@@ -159,6 +167,8 @@ def _read_number(match: re.Match[str], text: str) -> Number | None:
     elif odd:
         share = _share(digits + odd)
         kind, value = ("share", share) if share else ("unread", value)
+    elif _COMPARATIVE.match(text, match.end()):
+        kind = "comparative"
     if unit and unit != "x" and unit not in ORDINAL_SUFFIXES:
         value = (digits + odd + unit).lower()  # a unit code does not read: compared as written
     return Number(match.group(0).strip(), kind, value, currency, match.start(), match.end())
@@ -270,11 +280,14 @@ def index_sources(source_texts: list[SourceText]) -> Sources:
 
 
 def check_numbers(part: Part, sources: Sources, register: ClaimsRegister, owner: str) -> list[Check]:
-    """One check per number of the part. `owner` is the brief's owner, who approves an amber claim."""
+    """One check per number of the part. `owner` is the brief's owner, who approves an amber claim. A number whose
+    value a proof point's wording holds is a result, whatever its form ("6 weeks" against "the first six months")."""
+    wordings = {pp.id: {n.value for n in find_numbers(pp.wording)} for pp in register.proof_points}
+    in_a_wording = set().union(*wordings.values())
     checks = []
     for number in find_numbers(part.text):
-        if number.states_result:
-            checks.append(_result(part, number, sources, register, owner))
+        if number.states_result or number.value in in_a_wording:
+            checks.append(_result(part, number, sources, register, wordings, owner))
         else:
             checks.append(_other(part, number, sources))
     return checks
@@ -289,8 +302,16 @@ def _keeps_wording(proof_point: ProofPoint, text: str) -> bool:
     return is_verbatim(proof_point.wording.strip().removesuffix("."), text)
 
 
-def _result(part: Part, number: Number, sources: Sources, register: ClaimsRegister, owner: str) -> Check:
-    stated = [pp for pp in register.proof_points if number.key in {n.key for n in find_numbers(pp.wording)}]
+def _result(
+    part: Part,
+    number: Number,
+    sources: Sources,
+    register: ClaimsRegister,
+    wordings: dict[str, set[str]],
+    owner: str,
+) -> Check:
+    """`wordings` holds the values of the numbers in each proof point's wording, by proof point id."""
+    stated = [pp for pp in register.proof_points if number.value in wordings[pp.id]]
     if stated:  # the one the sentence cites first, then the one it keeps best
 
         def closeness(pp: ProofPoint) -> tuple[bool, int, bool]:

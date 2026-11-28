@@ -179,7 +179,8 @@ def test_fr16_a_proof_point_stated_without_citing_it_still_needs_its_numbers_cit
     checks = {c.span: c for c in number_checks(PP1_SENTENCE, blog(BLOG_WHY))}
 
     assert checks["8%"].status is GREEN  # an approved proof point with all its limiting elements
-    assert checks["six"].status is WARNING  # in the proof point, which the sentence does not cite
+    assert checks["six"].status is GREEN  # in the proof point's wording, so checked as the proof point
+    assert checks["2025"].status is WARNING  # only in the qualifier: a count the sentence must cite
 
 
 def test_fr16_numbers_in_the_subject_preview_and_button_are_checked():
@@ -203,7 +204,10 @@ FAST_REPLIES = ProofPoint(
     limiting_elements=["Internal survey", "n=88"],
 )
 FASTER_SETUP = ProofPoint(id="PP1", wording="Setup is 3x faster.", qualifier="Survey of 40 hotels, 2% margin of error.")
-SECTION = "We counted 500 guests, 8 rooms, 5 checks, 1 owner and 3 steps; each review takes half an hour."
+SECTION = (
+    "We counted 500 guests, 8 rooms, 5 checks, 1 owner and 3 steps; each review takes half an hour. "
+    "Owners got 12 more nights."
+)
 
 
 def brief_checks(text: str, *cited: str, proof_point: ProofPoint = FAST_REPLIES, with_text: bool = True) -> list:
@@ -299,6 +303,41 @@ def test_fr16_half_is_a_duration_only_before_a_unit_or_after_first_second_or_las
     assert kinds == ["other", "other", "other", "multiple", "multiple", "multiple"]
     [hour] = brief_checks("Each review takes half an hour.", "S1")
     assert hour.status is GREEN  # a duration the cited section holds
+
+
+# ---------------------------------------------------------------- comparatives and proof point numbers (D-30)
+
+
+def test_fr16_a_number_followed_by_a_comparative_states_a_result():
+    # blog check 1 holds "two" as a count ("two weeks"): as a count, "two hours less" would be green
+    for sentence, span in (
+        ("Owners get twelve more nights a year.", "twelve"),
+        ("Pricing takes two hours less a week.", "two"),
+        ("Expect 3 fewer late changes.", "3"),
+    ):
+        [check] = number_checks(sentence, blog(BLOG_CHECK_1))
+        assert check.status is RED and check.span == span and "result" in check.reason, sentence
+
+
+def test_fr16_a_sourced_comparison_is_an_amber_claim():
+    [check] = brief_checks("Owners got twelve extra nights.", "S1")  # the section says "12 more nights"
+
+    assert check.status is AMBER and check.span == "twelve"
+
+
+def test_fr16_a_comparative_after_a_link_word_or_before_the_number_is_not_a_result():
+    [two] = number_checks("Book two or more nights.", blog(BLOG_CHECK_1))
+    rooms = number_checks(PP1_SENTENCE.replace("40+ rooms", "more than 40 rooms"), proof_point_ids=("PP1",))
+
+    assert two.status is GREEN  # a count: blog check 1 holds "two"
+    assert [c.status for c in rooms if c.span == "40"] == [GREEN]  # a count inside the qualifier, not a result
+    assert number_checks("One more thing: start with your weekends.", blog(BLOG_CHECK_1)) == []
+
+
+def test_fr16_a_proof_point_number_written_as_a_count_is_checked_as_the_proof_point():
+    [check] = number_checks("Check the next 6 weeks first.", blog(BLOG_CHECK_1))  # PP1's wording says "six months"
+
+    assert check.status is RED and "PP1" in check.reason and "n=310" in check.reason
 
 
 def test_fr16_a_currency_sign_after_the_number_is_the_same_amount():
