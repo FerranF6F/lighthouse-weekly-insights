@@ -16,6 +16,7 @@ from dataclasses import dataclass
 
 from ..contracts import Asset, Call, CallLine, IgnoredItem, IgnoredKind
 from ..text import comparable, normalise, word_count
+from .quarantine import instruction_reason, quarantined
 
 _MOST = 0.9  # share of a column's filled values that must fit, so one typo does not hide a whole column
 
@@ -31,6 +32,7 @@ _DATE_FORMS = (
 )
 _LANGUAGE_TAG = re.compile(r"[a-z]{2}(?:-[a-z]{2})?", re.IGNORECASE)  # how language tags are written: "fr", "pt-BR"
 _ID = re.compile(r"(?=\S*[^\W\d_])(?=\S*\d)\S+")  # one token with a letter and a digit: "C-17", "call7"
+_KEY = re.compile(r"\S*\d\S*")  # one token with a digit, the shape of any id: "4711", "C-17"
 # A speaker label: one to three words, the first starting with a letter, then a colon and what was said.
 _LABEL = re.compile(r"([^\W\d_][\w'.&()/-]*(?: [\w'.&()/-]+){0,2}) ?:(?:\s+(.*))?")
 # Fields in a transcript header are separated by a middle dot, a bullet or a bar: "Segment: Spa hotels · 9 rooms".
@@ -47,69 +49,82 @@ def segment_matches(segment: str, audience: str) -> bool:
 
 
 def export_calls(asset: Asset, audience: str) -> tuple[list[Call], list[IgnoredItem]]:
-    """One call per row of a call export, or nothing and the reason when its calls cannot be read reliably. A date
-    column that cannot be recognised is reported too, and the calls are kept without dates. A fully blank row is not
-    a call. Without an audience there is no segment column to find, so the segment stays with the other fields."""
+    """One call per row of a call export, or nothing and the reason when its calls cannot be read reliably. A date or
+    language column that cannot be told apart is reported too, and the calls are kept without it. A fully blank row is
+    not a call. A column whose header reads as an instruction is dropped and reported once. Without an audience there
+    is no segment column to find, so the segment stays with the other fields."""
     rows = [row for row in asset.rows if any(value.strip() for value in row.values())]
     columns = [column for column in asset.columns if any(row.get(column) for row in rows)]  # with some value
+    problems = [
+        quarantined(asset.file_name, why, "column header", column, rest="file")
+        for column in columns
+        if (why := instruction_reason(column))
+    ]
+    columns = [column for column in columns if not instruction_reason(column)]
     text = _text_column(columns, rows)
     if text is None:
-        return [], [_unreadable(asset, "no column clearly holds the text of the calls, so none was read")]
+        return [], [*problems, _unreadable(asset.file_name, "no column clearly holds the text of the calls")]
     others = [column for column in columns if column != text]
     dates = [column for column in others if _share(rows, column, _is_date) >= _MOST]
     languages = [column for column in others if _share(rows, column, _LANGUAGE_TAG.fullmatch) >= _MOST]
-    id_like = [column for column in others if all(_ID.fullmatch(row.get(column, "")) for row in rows)]
-    pieces = _pieces_of_calls(rows, text, id_like)
+    pieces = _pieces_of_calls(rows, text, [column for column in others if column not in dates])
     if pieces:
-        why = f'most rows hold one line and share their "{pieces}" value with another row, so each is a piece of a call'
-        return [], [_unreadable(asset, why)]
+        why = f'most rows hold one line and rows that share a "{pieces}" come together: each row is a piece of a call'
+        return [], [*problems, _unreadable(asset.file_name, why)]
+    id_like = [column for column in others if all(_ID.fullmatch(row.get(column, "")) for row in rows)]
     unique_ids = [column for column in id_like if len({row[column] for row in rows}) == len(rows)]
     date, language, own_id = _single(dates), _single(languages), _single(unique_ids)
     others = [column for column in others if column not in (date, language, own_id)]
     segment, why = _segment_column(others, rows, audience) if audience.strip() else (None, "")
     if why:
-        return [], [_unreadable(asset, why)]
+        return [], [*problems, _unreadable(asset.file_name, why)]
     recognised = _Columns(text=text, segment=segment, date=date, language=language, own_id=own_id)
     others = [column for column in others if column != segment]
     calls = [_row_call(asset, n, row, recognised, others) for n, row in enumerate(rows, start=1)]
     if date is None:
-        names = ", ".join(f'"{column}"' for column in dates)
-        why = f"columns {names} all hold dates and none is clearly the call date" if dates else "no column holds dates"
-        return calls, [_unreadable(asset, f"{why}, so its calls are kept without dates")]
-    return calls, []
+        found = f"columns {_names(dates)} all hold dates and none is clearly the call date" if dates else ""
+        why = f"{found or 'no column holds dates'}, so its calls are kept without dates"
+        problems.append(_unreadable(asset.file_name, why))
+    if len(languages) > 1:
+        why = f"columns {_names(languages)} all hold language codes, so its calls are kept without a language"
+        problems.append(_unreadable(asset.file_name, why))
+    return calls, problems
 
 
 def transcript_calls(asset: Asset, audience: str) -> tuple[list[Call], list[IgnoredItem]]:
     """One call per transcript of a document. The transcripts are the sections at the heading level of the
     sections that hold speaker-labelled lines, so a transcript with nothing but a note in brackets is still found.
     A header line in the middle of a conversation means transcripts are not separated by headings: the document is
-    reported, never read as one long call."""
+    reported, never read as one long call. A transcript without a date is kept and reported."""
     levels = {section.level for section in asset.sections if any(split_line(line).speaker for line in section.lines)}
     sections = [section for section in asset.sections if section.level in levels]
     if not sections:
-        return [], [_unreadable(asset, "none of its sections holds speaker-labelled lines, so no call was read")]
-    calls = []
+        return [], [_unreadable(asset.file_name, "none of its sections holds speaker-labelled lines")]
+    calls, problems = [], []
     for n, section in enumerate(sections, start=1):
-        header, talk = _split_header(section.lines, audience)
-        if any(_lists_fields(line) for line in talk):
-            where = section.heading or section.id
+        speakers = _speakers(section.lines)
+        header, talk = _split_header(section.lines, audience, speakers)
+        where = section.heading or section.id
+        if any(_starts_another_call(line, speakers) for line in talk):
             why = f'it could not be split into calls: a header line comes in the middle of a conversation ("{where}")'
-            return [], [_unreadable(asset, why)]
+            return [], [_unreadable(asset.file_name, why)]
         metadata = {"heading": section.heading}
         if header:
             metadata["header"] = "\n".join(header)
         texts = [section.heading, *header]
-        calls.append(
-            Call(
-                id=f"{asset.key}#t{n}",
-                source_file=asset.file_name,
-                date=next((day for text in texts if (day := find_date(text))), None),
-                segment=_header_segment(texts, audience),
-                metadata=metadata,
-                lines=[split_line(line) for line in talk if line.strip()],
-            )
+        call = Call(
+            id=f"{asset.key}#t{n}",
+            source_file=asset.file_name,
+            date=next((day for text in texts if (day := find_date(text))), None),
+            segment=_header_segment(texts, audience) if audience.strip() else "",  # else it stays in the header
+            metadata=metadata,
+            lines=[split_line(line) for line in talk if line.strip()],
         )
-    return calls, []
+        calls.append(call)
+        if call.date is None:
+            why = f'neither the heading nor the header of "{where}" holds a date, so the call is kept without a date'
+            problems.append(_unreadable(call.id, why))
+    return calls, problems
 
 
 def split_lines(text: str) -> list[CallLine]:
@@ -125,11 +140,6 @@ def split_line(line: str) -> CallLine:
     if match and all(word[0].isupper() or word[0] in "(0123456789" for word in match[1].split()):
         return CallLine(speaker=match[1], text=(match[2] or "").strip())
     return CallLine(speaker="", text=line)
-
-
-def line_text(line: CallLine) -> str:
-    """A line as it was written: "Rep: Hello."."""
-    return f"{line.speaker}: {line.text}" if line.speaker else line.text
 
 
 def find_date(text: str, whole: bool = False) -> dt.date | None:
@@ -160,9 +170,14 @@ def _segment_key(text: str) -> str:
     return re.sub(r"[\W_]+", "", comparable(text)).removesuffix("s")
 
 
-def _unreadable(asset: Asset, why: str) -> IgnoredItem:
-    reason = f"Its calls could not be read reliably: {why}. A person should check the file."
-    return IgnoredItem(kind=IgnoredKind.UNREADABLE, ref=asset.file_name, reason=reason)
+def _unreadable(ref: str, why: str) -> IgnoredItem:
+    """The report of a file, or of a call, that code could not read reliably; ref names which."""
+    reason = f"Not read reliably: {why}. A person should check it."
+    return IgnoredItem(kind=IgnoredKind.UNREADABLE, ref=ref, reason=reason)
+
+
+def _names(columns: list[str]) -> str:
+    return ", ".join(f'"{column}"' for column in columns)
 
 
 @dataclass(frozen=True)
@@ -202,15 +217,19 @@ def _text_column(columns: list[str], rows: list[dict[str, str]]) -> str | None:
     return best if best is not None and words[best] > sum(words.values()) - words[best] else None
 
 
-def _pieces_of_calls(rows: list[dict[str, str]], text: str, id_like: list[str]) -> str | None:
-    """An id-like column that most rows share with another row, in an export where most rows hold a single line:
-    one row per utterance, so a row is a piece of a call. A rep or account column repeats too, but its rows hold
-    whole conversations."""
+def _pieces_of_calls(rows: list[dict[str, str]], text: str, columns: list[str]) -> str | None:
+    """A column of ids (tokens with a digit) that runs in blocks, each id on adjacent rows and most rows sharing
+    theirs, in an export where most rows hold a single line: one row per utterance, so a row is a piece of a call.
+    An account or rep id repeats too, but spread across the sheet, or on rows that hold whole conversations."""
     if _share(rows, text, lambda value: len(split_lines(value)) == 1) <= 0.5:
         return None
-    for column in id_like:
-        times = Counter(row[column] for row in rows)
-        if sum(times[row[column]] > 1 for row in rows) > len(rows) / 2:
+    for column in columns:
+        values = [row.get(column, "") for row in rows]
+        if not all(_KEY.fullmatch(value) for value in values):
+            continue
+        times = Counter(values)
+        blocks = [value for n, value in enumerate(values) if n == 0 or value != values[n - 1]]
+        if len(blocks) == len(times) and sum(times[value] > 1 for value in values) > len(values) / 2:
             return column
     return None
 
@@ -228,8 +247,7 @@ def _segment_column(columns: list[str], rows: list[dict[str, str]], audience: st
     decisions = {tuple(segment_matches(row.get(column, ""), audience) for row in rows) for column in candidates}
     if len(decisions) == 1:
         return candidates[0], ""
-    names = ", ".join(f'"{column}"' for column in candidates)
-    return None, f'columns {names} all hold the audience "{audience}" but disagree on some rows'
+    return None, f'columns {_names(candidates)} all hold the audience "{audience}" but disagree on some rows'
 
 
 def _share(rows: list[dict[str, str]], column: str, fits: Callable[[str], object]) -> float:
@@ -243,15 +261,28 @@ def _single(columns: list[str]) -> str | None:
     return columns[0] if len(columns) == 1 else None
 
 
-def _split_header(lines: list[str], audience: str) -> tuple[list[str], list[str]]:
-    """A transcript's header lines and its conversation. Leading lines are header only when they list fields, name
-    the segment, hold a date or hold the audience; the conversation starts at the first line that does none of these,
-    so a customer's only line is never mistaken for a header."""
+def _speakers(lines: list[str]) -> set[str]:
+    """The speakers of a conversation: the labels used on two or more lines."""
+    used = Counter(split_line(line).speaker for line in lines)
+    return {label for label, times in used.items() if label and times > 1}
+
+
+def _split_header(lines: list[str], audience: str, speakers: set[str]) -> tuple[list[str], list[str]]:
+    """A transcript's header lines and its conversation. Leading lines are header only when they list fields or name
+    the segment, or when they hold a date or the audience and no speaker says them; the conversation starts at the
+    first line that is none of these, so a customer's only line, or "Rep: Today is ...", is never a header."""
     for n, line in enumerate(lines):
+        said = split_line(line).speaker in speakers
         holds_audience = any(segment_matches(value, audience) for _, value in _fields(line))
-        if not (_lists_fields(line) or find_date(line) or holds_audience):
+        if not (_lists_fields(line) or (not said and (find_date(line) or holds_audience))):
             return lines[:n], lines[n:]
     return lines, []
+
+
+def _starts_another_call(line: str, speakers: set[str]) -> bool:
+    """A header line in the middle of a conversation: it lists fields, names the segment, or holds a date that no
+    speaker says. It means the document's transcripts are not separated by headings."""
+    return _lists_fields(line) or (split_line(line).speaker not in speakers and find_date(line) is not None)
 
 
 def _lists_fields(line: str) -> bool:

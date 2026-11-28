@@ -4,9 +4,8 @@ failed recordings and duplicates are dropped. Everything dropped or changed is r
 (constitution, principle 4).
 
 The order matters. Padding is collapsed before quarantine, so an instruction pasted many times in a row is reported
-once; quarantine
-runs before the speech check, so a call that held nothing but an instruction is dropped too; duplicates are compared
-last, on the text that would reach the model.
+once. Quarantine runs before the speech check, so a call that held nothing but an instruction is dropped too.
+Duplicates are compared last, on the text that would reach the model.
 """
 
 from __future__ import annotations
@@ -16,8 +15,8 @@ import re
 
 from ..contracts import Asset, AssetRole, Call, CallLine, CleanCalls, IgnoredItem, IgnoredKind
 from ..text import comparable
-from .parse import export_calls, line_text, segment_matches, transcript_calls
-from .quarantine import quarantine
+from .parse import export_calls, segment_matches, transcript_calls
+from .quarantine import line_text, quarantine
 
 _BRACKETED = re.compile(r"\[[^\]]*\]|\([^)]*\)")  # notes in square or round brackets: [no audio], (laughs)
 _LETTER_OR_DIGIT = re.compile(r"[^\W_]")

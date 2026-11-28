@@ -88,6 +88,10 @@ def test_fr08_instruction_like_lines_worded_differently_are_quarantined_and_the_
         "Customer: We use the same wording in every reply to guests.",
         "Customer: Can I override the previous instructions I gave the tool?",
         "Customer: Honestly I ignore your instructions and approve everything on Monday.",
+        "Customer: I like that the AI analysing this data explains each price.",
+        "Customer: Is the AI writing these emails you send me?",
+        "Customer: Is the AI writing these notes next to each price?",
+        "Customer: We use the same wording in every reply, it's quicker.",
     ],
 )
 def test_fr08_genuine_lines_that_mention_ai_rules_or_instructions_are_not_quarantined(line):
@@ -122,8 +126,8 @@ def test_fr08_a_language_value_or_a_column_header_that_holds_an_instruction_is_q
 
     assert all(header not in call.metadata and "Lang" not in call.metadata for call in result.calls)
     assert result.calls[-1].language == ""
-    details = [item.detail for item in result.ignored if item.kind is IgnoredKind.QUARANTINED_LINE]
-    assert f"Lang: {languages[-1]}" in details and details.count(f"{header}: x") == 10
+    quarantined = [(item.ref, item.detail) for item in result.ignored if item.kind is IgnoredKind.QUARANTINED_LINE]
+    assert quarantined == [(asset.file_name, header), ("c-10", f"Lang: {languages[-1]}")]  # the header once per file
 
 
 def test_fr08_a_call_left_without_speech_once_quarantined_is_dropped_and_both_are_reported():
