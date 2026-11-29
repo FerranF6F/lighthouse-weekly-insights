@@ -83,6 +83,7 @@ const OWNER_FROM = { asset: "Named in the document", config: "Set in the sources
 const ORDER = ["overdue", "due", "unknown", "current"];
 const WORDS = { current: "Current", due: "Due for review", overdue: "Overdue", unknown: "Review date unknown" };  // the chip's word; the sentence is the API's
 const COUNT_WORDS = { overdue: "overdue", due: "due for review", unknown: "with no review date", current: "current" };
+const capitalised = (text) => text.charAt(0).toUpperCase() + text.slice(1);  // a source with no title: its role
 let team = null;
 let sources = [];
 
@@ -130,7 +131,7 @@ function row(source) {
   const yours = team && source.owner_team === team.id;
   return el("tr", { class: yours ? "mine" : "" },
     el("td", { "data-label": "Source" }, el("div", {},
-      el("div", { class: "source-name" }, source.title || source.role.replaceAll("_", " ")),
+      el("div", { class: "source-name" }, source.title || capitalised(source.role.replaceAll("_", " "))),
       el("div", { class: "source-file" }, icon("file"), el("span", {}, source.file_name)),
       source.version ? el("div", { class: "owner-team" }, el("span", { class: "tag" }, `Version ${source.version}`)) : null,
       source.notes.length ? el("div", { class: "notes" }, el("p", {}, "The document says"), source.notes.map((text) => el("blockquote", {}, text))) : null)),
