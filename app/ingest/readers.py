@@ -116,9 +116,9 @@ def _visible(paragraph: Paragraph, hidden: list[str]) -> str:
     runs = [run for item in paragraph.iter_inner_content() for run in _runs(item)]
     pieces = [(_is_hidden(run, paragraph), run.text) for run in runs]
     for is_hidden, stretch in groupby(pieces, key=lambda piece: piece[0]):
-        text = "".join(text for _, text in stretch).strip()
-        if is_hidden and text:
-            hidden.append(text)
+        written = "".join(text for _, text in stretch).strip()
+        if is_hidden and written:
+            hidden.append(written)
     return "".join(text for is_hidden, text in pieces if not is_hidden)
 
 
