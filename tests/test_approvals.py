@@ -225,8 +225,14 @@ def test_fr30_the_inbox_lists_pending_requests_oldest_first_with_their_run(setti
     second = ask(settings, "run-2")
     decided = approvals.decide(ask(settings, "run-1", sentence="Another sentence.").id, "approved", settings)
 
-    assert approvals.inbox(settings) == [("run-1", first), ("run-2", second)]
-    assert approvals.inbox(settings, include_decided=True) == [("run-1", first), ("run-2", second), ("run-1", decided)]
+    assert approvals.inbox(settings) == [first, second]
+    assert approvals.inbox(settings, include_decided=True) == [first, second, decided]
+    assert [request.run_id for request in approvals.inbox(settings, include_decided=True)] == [
+        "run-1",
+        "run-2",
+        "run-1",
+    ]
+    assert approvals.get_request(second.id, settings) == second and approvals.get_request("none", settings) is None
 
 
 def test_fr30_the_inbox_keeps_the_requests_of_an_owner_by_any_of_its_names(settings):
@@ -235,7 +241,7 @@ def test_fr30_the_inbox_keeps_the_requests_of_an_owner_by_any_of_its_names(setti
     unnamed = ask(settings, sentence="A sentence with no owner.", owner="")
 
     def listed(*owners: str) -> list[str]:
-        return [request.id for _, request in approvals.inbox(settings, owners=owners)]
+        return [request.id for request in approvals.of_owners(approvals.inbox(settings), owners)]
 
     assert listed() == [pmm.id, sales.id, unnamed.id]
     assert listed("pmm") == listed(BRIEF_OWNER) == [pmm.id]  # the name an owner contains, as in FR-29
@@ -265,6 +271,29 @@ def test_fr30_a_rejected_sentence_asked_again_word_for_word_is_refused(settings)
     assert "Rewrite it or remove it" in str(again.value)
     (stored,) = approvals.requests_for_run("run-1", settings)
     assert (stored.status, approvals.approved_check_ids("run-1", settings)) == ("rejected", frozenset())
+
+
+def test_fr30_a_rejected_sentence_moved_to_another_place_in_the_draft_is_refused(settings):
+    check = amber_claim()
+    request = approvals.request_approval(
+        "run-1", check, "The sentence.", ["s1"], requested_by="weekly_email", settings=settings
+    )
+    approvals.decide(request.id, "rejected", settings)
+    moved = check.model_copy(update={"id": "another-check-id", "index": (check.index or 0) + 1})  # same words
+
+    with pytest.raises(ValueError, match=f"^{BRIEF_OWNER} rejected this sentence on "):
+        approvals.request_approval(
+            "run-1", moved, "The sentence.", ["s1"], requested_by="weekly_email", settings=settings
+        )
+    other_run = approvals.request_approval(
+        "run-2", moved, "The sentence.", ["s1"], requested_by="weekly_email", settings=settings
+    )
+    rewritten = approvals.request_approval(
+        "run-1", moved, "The new sentence.", ["s1"], requested_by="weekly_email", settings=settings
+    )
+
+    assert [stored.status for stored in approvals.requests_for_run("run-1", settings)] == ["rejected", "pending"]
+    assert other_run.status == rewritten.status == "pending"  # another run, or other words, is another claim
 
 
 def test_fr24_asking_again_for_an_approved_claim_returns_the_approval(settings):

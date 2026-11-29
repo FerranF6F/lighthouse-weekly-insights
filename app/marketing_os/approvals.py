@@ -3,11 +3,12 @@
 only ones that stop blocking approval (FR-20).
 
 This module stores the requests, one per claim and run, in its own table of the shared state file, so they and their
-decisions survive a restart. `inbox` lists what waits on an owner; `decide` records the owner's decision once, even
-when two arrive at the same time; `approved_check_ids` is where an approval reaches the email's checks. An approval
-names one check id, and a check's id changes with any edit to its sentence, so an approved claim opens again as soon
-as its sentence is edited (`CheckResult.blocking`). A rejection stands too: the same sentence cannot be sent again,
-and a rewritten one is a new claim.
+decisions survive a restart. `inbox` lists what waits on an owner and `of_owners` keeps one owner's; `decide` records
+the owner's decision once, even when two arrive at the same time; `approved_check_ids` is where an approval reaches
+the email's checks. An approval names one check id, and a check's id changes with any edit to its sentence, so an
+approved claim opens again as soon as its sentence is edited (`CheckResult.blocking`). A rejection stands too: the
+same claim in the same sentence is never sent again in that run, even from another place in the draft; a rewritten
+sentence is a new claim. A rewrite leaves the request for the old sentence pending: nothing withdraws it.
 """
 
 from __future__ import annotations
@@ -33,12 +34,14 @@ def request_approval(
 ) -> ApprovalRequest:
     """Store a request to the check's approver to approve one exact sentence, and return it. The claim is the check's
     span. Asking again for the same claim of the same run returns the request already made, pending or approved.
-    Raises ValueError for a check that is not an amber claim, because only an amber claim waits on its owner, and for
-    a claim its owner rejected: asking again never reopens a rejection; a rewritten sentence is a new claim."""
+    Raises ValueError for a check that is not an amber claim, because only an amber claim waits on its owner, and when
+    the owner already rejected the same claim in the same sentence in this run, wherever the sentence now stands in
+    the draft: asking again never reopens a rejection; a rewritten sentence is a new claim."""
     if check.status is not CheckStatus.AMBER:
         raise ValueError("Only a claim waiting on its owner (amber) can be sent for approval.")
     request = ApprovalRequest(
         id=hashlib.sha256(f"{run_id}\x1f{check.id}".encode()).hexdigest()[:16],
+        run_id=run_id,
         check_id=check.id,
         claim=check.span or sentence,
         sentence=sentence,
@@ -49,23 +52,28 @@ def request_approval(
     )
     with closing(connect(settings)) as connection, connection:
         _create_table(connection)
-        connection.execute(
-            f"INSERT OR IGNORE INTO {TABLE} ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                request.id,
-                run_id,
-                request.check_id,
-                request.claim,
-                request.sentence,
-                json.dumps(request.source_ids),
-                request.owner_team,
-                request.requested_by,
-                request.status,
-                request.created_at.isoformat(),
-                None,
-            ),
-        )
-        row = connection.execute(f"SELECT {_COLUMNS} FROM {TABLE} WHERE id = ?", (request.id,)).fetchone()
+        rejected = connection.execute(  # the same words, maybe from another place in the draft (another check id)
+            f"SELECT {_COLUMNS} FROM {TABLE} WHERE run_id = ? AND claim = ? AND sentence = ? AND status = 'rejected'",
+            (run_id, request.claim, request.sentence),
+        ).fetchone()
+        if rejected is None:
+            connection.execute(
+                f"INSERT OR IGNORE INTO {TABLE} ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    request.id,
+                    request.run_id,
+                    request.check_id,
+                    request.claim,
+                    request.sentence,
+                    json.dumps(request.source_ids),
+                    request.owner_team,
+                    request.requested_by,
+                    request.status,
+                    request.created_at.isoformat(),
+                    None,
+                ),
+            )
+        row = rejected or connection.execute(f"SELECT {_COLUMNS} FROM {TABLE} WHERE id = ?", (request.id,)).fetchone()
     stored = _request(row)
     if stored.status == "rejected":
         raise ValueError(
@@ -100,25 +108,34 @@ def decide(request_id: str, status: Literal["approved", "rejected"], settings: S
     return request
 
 
-def inbox(
-    settings: Settings, *, owners: Sequence[str] = (), include_decided: bool = False
-) -> list[tuple[str, ApprovalRequest]]:
-    """The requests waiting on their owner's decision, oldest first, each with the id of the run that asked; with
-    `include_decided`, the decided ones too, after them. With `owners`, only the requests whose owner contains one of
-    these names, ignoring case: the rule by which an owner named in an asset maps to a team (FR-29), so "PMM" keeps
-    the requests for "PMM Nordics". An empty name keeps everything."""
-    names = [name.strip().casefold() for name in owners if name.strip()]
+def inbox(settings: Settings, *, include_decided: bool = False) -> list[ApprovalRequest]:
+    """The requests waiting on their owner's decision, oldest first; with `include_decided`, the decided ones too,
+    after them."""
     pending_only = "" if include_decided else "WHERE status = 'pending'"
     with closing(connect(settings)) as connection, connection:
         _create_table(connection)
         rows = connection.execute(  # rowid: the order they were asked in, when two share a time
             f"SELECT {_COLUMNS} FROM {TABLE} {pending_only} ORDER BY status != 'pending', created_at, rowid"
         ).fetchall()
-    return [
-        (row["run_id"], _request(row))
-        for row in rows
-        if not names or any(name in row["owner_team"].casefold() for name in names)
-    ]
+    return [_request(row) for row in rows]
+
+
+def of_owners(requests: list[ApprovalRequest], owners: Sequence[str]) -> list[ApprovalRequest]:
+    """The requests whose owner contains one of these names, ignoring case: the rule by which an owner named in an
+    asset maps to a team (FR-29), so "PMM" keeps the requests for "PMM Nordics". No name, or only empty ones, keeps
+    every request."""
+    names = [name.strip().casefold() for name in owners if name.strip()]
+    if not names:
+        return list(requests)
+    return [request for request in requests if any(name in request.owner_team.casefold() for name in names)]
+
+
+def get_request(request_id: str, settings: Settings) -> ApprovalRequest | None:
+    """One request, or None when there is no request with this id."""
+    with closing(connect(settings)) as connection, connection:
+        _create_table(connection)
+        row = connection.execute(f"SELECT {_COLUMNS} FROM {TABLE} WHERE id = ?", (request_id,)).fetchone()
+    return _request(row) if row else None
 
 
 def requests_for_run(run_id: str, settings: Settings) -> list[ApprovalRequest]:
@@ -176,6 +193,7 @@ def _create_table(connection: sqlite3.Connection) -> None:
 def _request(row: sqlite3.Row) -> ApprovalRequest:
     return ApprovalRequest(
         id=row["id"],
+        run_id=row["run_id"],
         check_id=row["check_id"],
         claim=row["claim"],
         sentence=row["sentence"],
