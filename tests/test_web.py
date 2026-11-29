@@ -830,6 +830,23 @@ def test_fr30_asking_again_after_a_rejection_reopens_nothing(client, settings):
     assert inbox(client)["requests"] == []
 
 
+def test_fr30_a_rejected_sentence_moved_in_the_draft_shows_as_rejected_at_once(client):
+    screen = start(client)
+    request = ask_owner(client, "run-1", amber_id(screen["checks"]))
+    decide(client, request["id"], "rejected")
+    body = texts()["body"]
+    moved = APPROVAL_MODE_INDEX - 1  # swap the rejected sentence with the one before it
+    body[moved], body[APPROVAL_MODE_INDEX] = body[APPROVAL_MODE_INDEX], body[moved]
+
+    checks = client.post("/api/runs/run-1/check", json=texts(body=dict(enumerate(body)))).json()
+
+    claim = next(check for check in checks["checks"] if check["requirement"] == "FR-18")
+    assert (claim["index"], claim["id"] != request["check_id"]) == (moved, True)  # another place, another check id
+    assert (claim["status_words"], claim["can_ask"], claim["blocks"]) == ("Rejected by its owner", False, True)
+    assert claim["request"]["words"].startswith(f"{BRIEF_OWNER} rejected this sentence on ")
+    assert checks["approve_label"] == f"Approve and export: blocked, 1 claim rejected by {BRIEF_OWNER}: rewrite it"
+
+
 def test_fr30_a_rewritten_sentence_is_a_new_claim_and_the_rejected_words_stay_rejected(client):
     screen = start(client)
     request = ask_owner(client, "run-1", amber_id(screen["checks"]))
@@ -875,7 +892,7 @@ def test_fr30_a_request_of_a_run_approved_without_it_is_closed(client, backend, 
     assert waiting == [] and closed["status"] == "closed"
     assert closed["decided"] == "Closed: the run was approved without this sentence, so nothing waits on this decision."
     assert answer.status_code == 409 and answer.json()["detail"].startswith("Closed: the run was approved without")
-    assert approvals.get_request(request["id"], settings).status == "pending"  # nothing was decided
+    assert [stored.status for stored in approvals.requests_for_run("run-1", settings)] == ["pending"]  # not decided
 
 
 def test_fr30_a_request_whose_run_is_gone_says_so_once(client, backend):
@@ -967,6 +984,20 @@ def test_fr30_the_review_page_opens_the_inbox_in_another_tab(client):
 
     assert link.get("target") == "_blank"  # the review tab, with the owner's edits, stays open
     assert "noopener" in (link.get("rel") or "").split()
+
+
+def test_fr30_the_review_tab_checks_again_when_shown_and_keeps_edits_by_run_and_draft(client):
+    """A static guard for the page's half of the round trip, which only a browser can run: the tab re-checks when it
+    is shown again, and the kept edits are keyed by both the run and the draft."""
+    script = client.get("/").text.split("<script>", 1)[1]
+    key = re.search(r"function editsKey\(runId, draftKey\) \{ return `([^`]*)`; \}", script)
+
+    assert re.search(r'document\.addEventListener\("visibilitychange", [^\n]*\n[^\n]*recheck\(\)', script)
+    assert key and "${runId}" in key.group(1) and "${draftKey}" in key.group(1)
+    assert (
+        "editsKey(state.pack.run_id, state.texts.draft_key)" in script
+        and "editsKey(pack.run_id, pack.draft.key)" in script
+    )
 
 
 def test_fr30_a_request_and_its_decision_survive_a_restart(settings):
