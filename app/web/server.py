@@ -15,6 +15,7 @@ import datetime as dt
 import json
 from pathlib import Path
 from typing import Annotated, Any
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
@@ -98,6 +99,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if files and folder:
             raise HTTPException(400, "Upload the week's files or pick a sample folder, not both.")
         try:
+            link, owner_roles = _link(cta_url), _roles(roles)  # checked before any file is written
             if files:
                 # one byte over the limit is enough to know a file is too large
                 uploaded = [(upload.filename or "", upload.file.read(folders.MAX_FILE_BYTES + 1)) for upload in files]
@@ -106,7 +108,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 raise ValueError("Upload the week's files or pick a sample folder.")
             path = folders.resolve(folder, settings)
             pack = pipeline.run_week(
-                path, settings=settings, audience=audience.strip(), roles=_roles(roles) or None, cta_url=cta_url.strip()
+                path, settings=settings, audience=audience.strip(), roles=owner_roles or None, cta_url=link
             )
         except folders.UploadTooLargeError as error:
             raise HTTPException(413, str(error)) from error
@@ -191,6 +193,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     return api
+
+
+def _link(text: str) -> str:
+    """The button's link the owner gave, or "" for the configured one (FR-21). Raises ValueError for anything but a
+    web address, so the button can never run a script or open a file."""
+    link = text.strip()
+    parts = urlsplit(link)
+    if link and (parts.scheme.lower() not in {"http", "https"} or not parts.netloc):
+        raise ValueError(
+            "The button's link must be a web address that starts with http:// or https://, "
+            "for example https://example.com/blog/this-week."
+        )
+    return link
 
 
 def _roles(text: str) -> dict[str, AssetRole]:
