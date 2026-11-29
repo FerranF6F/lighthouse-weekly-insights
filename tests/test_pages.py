@@ -52,6 +52,7 @@ PAGES = {
 PAGE_FILES = ("page.html", "inbox.html", "my_work.html", "sources.html", "signals.html")
 REQUIREMENT_ID = re.compile(r"\b(?:N?FR|US|D)-\d+\b")
 TONES = {"red", "amber", "warning", "green", "neutral"}  # the tones common.css draws
+CODE_WORDS = re.compile(r"\b(?:[Cc]ode (?:is|was|suggests|knows|could|cannot|can|did|does)|by code)\b")
 LINK = "https://example.com/blog/this-week"
 
 
@@ -469,7 +470,7 @@ def test_nfr07_no_requirement_id_appears_on_a_page(client, path):
     assert not REQUIREMENT_ID.findall(shown) and "limiting element" not in shown.lower()
     code = re.sub(r"//.*", "", page_script(page.text))  # the script without its comments
     assert not REQUIREMENT_ID.findall(code) and ".requirement" not in code  # a check's id is never put on the page
-    assert not re.search(r"\b[Cc]ode (?:is|suggests|knows)\b", shown + code)  # the app, not "code", on the screen
+    assert not CODE_WORDS.search(shown + code)  # the app, not "code", on the screen
 
 
 def test_nfr07_no_requirement_id_reaches_the_screen_on_the_kit(tmp_path):
@@ -482,6 +483,7 @@ def test_nfr07_no_requirement_id_reaches_the_screen_on_the_kit(tmp_path):
     assert screen["pack"]["draft"] and screen["checks"]["checks"]
     assert [text for text in shown if REQUIREMENT_ID.search(text)] == []
     assert [text for text in shown if "limiting element" in text.lower() or "second read" in text.lower()] == []
+    assert [text for text in shown if CODE_WORDS.search(text)] == []  # "the app", never "code", in what is shown
     assert {check["title"] for check in screen["checks"]["checks"]} <= set(CHECK_TITLES.values())
     left_out = [item["label"] for group in screen["pack"]["ignored"]["groups"] for item in group["items"]]
     assert left_out and not [label for label in left_out if re.search(r"#t?\d", label)]  # never a transcript's id

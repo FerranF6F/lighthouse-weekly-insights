@@ -207,8 +207,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             result, _flags = pipeline.read_for_approval(pack, draft, settings=settings)
         except LLMError as error:
             message = (
-                "Approval stays blocked: the second read of your edited draft could not run, so claims that patterns "
-                f"miss have not been looked for. {error.message}"
+                "Approval stays blocked: the AI model could not read your edited draft once more, so claims that "
+                f"fixed patterns miss have not been looked for. {error.message}"
             )
             if isinstance(error, LLMUnavailableError):  # the model was busy or slow: it may answer later
                 message += " Try again in a minute."

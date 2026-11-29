@@ -733,7 +733,7 @@ def test_fr08_a_document_line_code_quarantines_takes_its_neighbours_in_its_sente
     pack = run_week(KIT_DIR, settings=settings_in(tmp_path))
 
     removed = {item.detail: item.reason for item in pack.ignored if item.kind is IgnoredKind.QUARANTINED_LINE}
-    assert removed[instruction].startswith("Quarantined by code: it tells the reader to ignore")
+    assert removed[instruction].startswith("Removed automatically: it tells the reader to ignore")
     assert removed[before] == removed[after] and screening.NEIGHBOUR in removed[before]
     assert spy.steps() == FIRST_RUN  # the knowledge request is the recorded one: the three lines left before it
     assert all(line not in request.user for request in spy.requests for line in (before, instruction, after))
@@ -805,7 +805,7 @@ def test_fr08_a_knowledge_flag_takes_neighbours_in_the_document_as_written(monke
     pack = compile_week(KIT_DIR, settings=settings_in(tmp_path))
 
     removed = {item.detail: item.reason for item in pack.ignored if item.kind is IgnoredKind.QUARANTINED_LINE}
-    assert removed[flagged] == screening.FLAGGED and removed[by_code].startswith("Quarantined by code")
+    assert removed[flagged] == screening.FLAGGED and removed[by_code].startswith("Removed automatically")
     assert opens not in removed and any(opens in section.lines for section in pack.blog_sections)
 
 

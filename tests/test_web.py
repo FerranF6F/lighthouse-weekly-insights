@@ -1137,7 +1137,9 @@ def test_fr33_a_second_read_that_cannot_run_keeps_the_draft_blocked(client, back
     response = client.post(f"/api/runs/{run_id}/approve", json=texts(body={9: "A short habit adds up."}))
 
     assert response.status_code == 503 and response.json()["approved"] is False
-    assert response.json()["message"].startswith("Approval stays blocked: the second read of your edited draft")
+    assert response.json()["message"].startswith(
+        "Approval stays blocked: the AI model could not read your edited draft"
+    )
     assert response.json()["message"].endswith("neither did the fallback model. Try again in a minute.")
     assert backend.approvals == []
 
@@ -1323,7 +1325,9 @@ def test_fr33_an_edited_kit_draft_cannot_be_read_offline_so_approval_stays_block
     response = client.post(f"/api/runs/{run_id}/approve", json=edited)
 
     assert response.status_code == 503 and response.json()["approved"] is False
-    assert response.json()["message"].startswith("Approval stays blocked: the second read of your edited draft")
+    assert response.json()["message"].startswith(
+        "Approval stays blocked: the AI model could not read your edited draft"
+    )
     assert "Try again" not in response.json()["message"]  # waiting does not give the offline model a recording
     assert runs.load_pack(run_id, settings).run.approved_at is None
 

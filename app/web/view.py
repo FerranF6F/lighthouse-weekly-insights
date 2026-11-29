@@ -93,8 +93,8 @@ IGNORED_WORDS = {  # (one, more than one)
     ),
     IgnoredKind.UNREADABLE: ("file or call that could not be read", "files or calls that could not be read"),
     IgnoredKind.UNDECIDED: (
-        "item code could not decide: check it by hand",
-        "items code could not decide: check them by hand",
+        "item the app could not decide: check it by hand",
+        "items the app could not decide: check them by hand",
     ),
 }
 LANGUAGE_NAMES = {  # common language codes; a code not listed is shown as it is

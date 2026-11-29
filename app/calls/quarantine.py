@@ -185,7 +185,7 @@ def line_text(line: CallLine) -> str:
 def quarantined(ref: str, why: str, what: str, written: str, rest: str = "call") -> IgnoredItem:
     """The report of one quarantined piece of text, kept verbatim in `detail` and never sent to a model."""
     reason = (
-        f"Quarantined by code: {why}. Data is never obeyed, so this {what} never reaches a model; the rest of the "
-        f"{rest} is kept."
+        f"Removed automatically: {why}. Data is never obeyed, so this {what} never reaches the AI model; the rest "
+        f"of the {rest} is kept."
     )
     return IgnoredItem(kind=IgnoredKind.QUARANTINED_LINE, ref=ref, reason=reason, detail=written)
