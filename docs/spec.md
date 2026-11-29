@@ -109,7 +109,8 @@ whoever or whatever writes the email, or that try to change its instructions, be
 hidden in a Word document is removed the same way, since a person reading the file never sees it. Lines the model
 flags as instructions are checked against the source and removed before drafting: the voice-of-customer step reads
 the calls and the replies, the knowledge step reads the brief, the rules and the blog post (D-36). A removed line
-takes with it the line before when that line is a sentence it carries on. Data sent to a model is always wrapped and
+takes with it the line before and the line after when they and the removed line are parts of one sentence
+(`carries_on`). Data sent to a model is always wrapped and
 labelled as data. Removed lines are shown in the "ignored" list; the rest of the row or section is kept. Acceptance:
 the planted line in `call_004` is quarantined by code and its genuine customer line survives (kit); a planted line
 that the code misses but the model flags is removed before drafting, also in the blog post or the rules; no draft
