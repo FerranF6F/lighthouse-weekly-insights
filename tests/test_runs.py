@@ -8,7 +8,7 @@ import datetime as dt
 import pytest
 
 from app.contracts import ModelCall, OwnerEdit, ReviewPack, RunRecord
-from app.marketing_os.runs import load_pack, record_approval, save_pack
+from app.marketing_os.runs import load_pack, recent_packs, record_approval, save_pack
 
 from .conftest import KIT_AS_OF, fast_settings
 
@@ -75,3 +75,17 @@ def test_fr34_approving_a_run_without_a_draft_records_no_minutes(tmp_path):
 def test_fr34_approving_an_unknown_run_raises_key_error(tmp_path):
     with pytest.raises(KeyError):
         record_approval("no such run", [], READY, fast_settings(data_dir=tmp_path))
+
+
+def test_fr34_recent_packs_come_newest_first_and_stop_at_the_limit(tmp_path):
+    settings = fast_settings(data_dir=tmp_path)
+    for run_id, hours in [("old", 0), ("new", 2), ("middle", 1)]:  # saved out of order
+        started = READY + dt.timedelta(hours=hours)
+        save_pack(
+            pack(run_id).model_copy(update={"run": pack(run_id).run.model_copy(update={"started_at": started})}),
+            settings,
+        )
+
+    assert [p.run.run_id for p in recent_packs(settings)] == ["new", "middle", "old"]
+    assert [p.run.run_id for p in recent_packs(settings, limit=1)] == ["new"]
+    assert recent_packs(fast_settings(data_dir=tmp_path / "empty")) == []

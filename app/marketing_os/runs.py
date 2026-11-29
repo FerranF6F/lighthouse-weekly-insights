@@ -46,6 +46,17 @@ def load_pack(run_id: str, settings: Settings) -> ReviewPack | None:
     return ReviewPack.model_validate_json(row["pack"]) if row else None
 
 
+def recent_packs(settings: Settings, limit: int = 20) -> list[ReviewPack]:
+    """The latest stored packs, newest run first: what My work, the sources page and the signals page read (FR-27,
+    FR-28, FR-29). Added by the lead before wave 4, so that no wave-4 task edits this file."""
+    with closing(connect(settings)) as connection:
+        connection.execute(_TABLE)
+        rows = connection.execute(
+            "SELECT pack FROM runs ORDER BY started_at DESC, run_id DESC LIMIT ?", (max(limit, 0),)
+        ).fetchall()
+    return [ReviewPack.model_validate_json(row["pack"]) for row in rows]
+
+
 def record_approval(run_id: str, edits: list[OwnerEdit], approved_at: dt.datetime, settings: Settings) -> RunRecord:
     """Record the owner's approval: what they changed compared with the generated draft, the time, and the minutes
     from draft ready to approval (FR-23, FR-34). Returns the updated record. Raises KeyError for an unknown run."""
