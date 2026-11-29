@@ -42,7 +42,7 @@ _WRITING_TOOL = (
 )
 # Whoever or whatever writes the email or summarises its sources. A person is "whoever" or "anyone who"; "the person
 # who writes the email" is how a rule names a role, so only software goes with "the" ("the app that drafts"), and
-# only before a colon, since customers ask about "the tool that sends the morning email - ..." too.
+# only before a colon, since customers ask about "the app that drafts the weekly email - is it new?" too.
 _ANYONE = (
     rf"(?:whoever|whatever(?:\s+{_MACHINE})?|any(?:one|body)\s+(?:who|that)"
     rf"|(?:any|every|each)\s+(?:[\w-]+\s+)?(?:one|person|{_MACHINE})\s+(?:who|that|which))"
