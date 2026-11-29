@@ -3,12 +3,13 @@
 only ones that stop blocking approval (FR-20).
 
 This module stores the requests, one per claim and run, in its own table of the shared state file, so they and their
-decisions survive a restart. `inbox` lists what waits on an owner and `of_owners` keeps one owner's; `decide` records
-the owner's decision once, even when two arrive at the same time; `approved_check_ids` is where an approval reaches
-the email's checks. An approval names one check id, and a check's id changes with any edit to its sentence, so an
-approved claim opens again as soon as its sentence is edited (`CheckResult.blocking`). A rejection stands too: the
-same claim in the same sentence is never sent again in that run, even from another place in the draft; a rewritten
-sentence is a new claim. A rewrite leaves the request for the old sentence pending: nothing withdraws it.
+decisions survive a restart. `inbox` reads them all, `of_owners` keeps one owner's and `waiting` keeps those that
+still wait on a decision; `decide` records the owner's decision once, even when two arrive at the same time;
+`approved_check_ids` is where an approval reaches the email's checks. An approval names one check id, and a check's
+id changes with any edit to its sentence, so an approved claim opens again as soon as its sentence is edited
+(`CheckResult.blocking`). A rejection stands too: the same claim in the same sentence is never sent again in that run,
+even from another place in the draft; a rewritten sentence is a new claim. A rewrite leaves the request for the old
+sentence pending: nothing withdraws it until its run is approved, which closes it (`is_closed`).
 """
 
 from __future__ import annotations
@@ -22,11 +23,13 @@ from contextlib import closing
 from typing import Literal
 
 from ..config import Settings
-from ..contracts import ApprovalRequest, Check, CheckStatus
+from ..contracts import ApprovalRequest, Check, CheckStatus, RunRecord
+from . import runs
 from .store import connect
 
 TABLE = "approval_requests"
 _COLUMNS = "id, run_id, check_id, claim, sentence, source_ids, owner_team, requested_by, status, created_at, decided_at"
+CLOSED_WORDS = "Closed: the run was approved without this sentence, so nothing waits on this decision."
 
 
 def request_approval(
@@ -86,38 +89,55 @@ def request_approval(
 def decide(request_id: str, status: Literal["approved", "rejected"], settings: Settings) -> ApprovalRequest:
     """Record the owner's decision on a pending request, with its time, and return the request. Approving lets the
     claim's check through `approved_check_ids`; rejecting keeps it blocking. A decision stands: a request already
-    decided raises ValueError, which says who decided what and when. Raises KeyError for an unknown request.
+    decided raises ValueError, which says who decided what and when, and so does a closed one (`is_closed`), whose
+    words no draft will send. Raises KeyError for an unknown request.
 
     The update itself checks that the request is still pending, so of two decisions made at the same time (two tabs,
     two people) SQLite lets exactly one change the row, and the other finds it decided."""
     if status not in ("approved", "rejected"):
         raise ValueError("A request is either approved or rejected.")
-    decided_at = dt.datetime.now(dt.UTC).isoformat()
     with closing(connect(settings)) as connection, connection:
         _create_table(connection)
+        row = connection.execute(f"SELECT {_COLUMNS} FROM {TABLE} WHERE id = ?", (request_id,)).fetchone()
+    if row is None:
+        raise KeyError(f"There is no approval request {request_id!r}.")
+    if is_closed(_request(row), _run(row["run_id"], settings)):
+        raise ValueError(CLOSED_WORDS)
+    decided_at = dt.datetime.now(dt.UTC).isoformat()
+    with closing(connect(settings)) as connection, connection:
         changed = connection.execute(
             f"UPDATE {TABLE} SET status = ?, decided_at = ? WHERE id = ? AND status = 'pending'",
             (status, decided_at, request_id),
         ).rowcount
         row = connection.execute(f"SELECT {_COLUMNS} FROM {TABLE} WHERE id = ?", (request_id,)).fetchone()
-    if row is None:
-        raise KeyError(f"There is no approval request {request_id!r}.")
     request = _request(row)
     if not changed:
         raise ValueError(f"This request was already decided: {decision_words(request)}. A decision stands.")
     return request
 
 
-def inbox(settings: Settings, *, include_decided: bool = False) -> list[ApprovalRequest]:
-    """The requests waiting on their owner's decision, oldest first; with `include_decided`, the decided ones too,
-    after them."""
-    pending_only = "" if include_decided else "WHERE status = 'pending'"
+def inbox(settings: Settings) -> list[ApprovalRequest]:
+    """Every request, the pending ones first, each group in the order it was asked in."""
     with closing(connect(settings)) as connection, connection:
         _create_table(connection)
         rows = connection.execute(  # rowid: the order they were asked in, when two share a time
-            f"SELECT {_COLUMNS} FROM {TABLE} {pending_only} ORDER BY status != 'pending', created_at, rowid"
+            f"SELECT {_COLUMNS} FROM {TABLE} ORDER BY status != 'pending', created_at, rowid"
         ).fetchall()
     return [_request(row) for row in rows]
+
+
+def waiting(requests: list[ApprovalRequest], settings: Settings) -> list[ApprovalRequest]:
+    """Those of these requests that still wait on their owner's decision: pending, and not closed. What the inbox
+    lists and what a count of approvals waiting on an owner must count."""
+    pending = [request for request in requests if request.status == "pending"]
+    run_of = {run_id: _run(run_id, settings) for run_id in {request.run_id for request in pending}}
+    return [request for request in pending if not is_closed(request, run_of[request.run_id])]
+
+
+def is_closed(request: ApprovalRequest, run: RunRecord | None) -> bool:
+    """Whether a request is still pending in a run that was approved without it: the approved draft did not hold its
+    sentence (rewritten or removed), so its words will never be sent and approving them would approve nothing."""
+    return request.status == "pending" and run is not None and run.approved_at is not None
 
 
 def of_owners(requests: list[ApprovalRequest], owners: Sequence[str]) -> list[ApprovalRequest]:
@@ -128,14 +148,6 @@ def of_owners(requests: list[ApprovalRequest], owners: Sequence[str]) -> list[Ap
     if not names:
         return list(requests)
     return [request for request in requests if any(name in request.owner_team.casefold() for name in names)]
-
-
-def get_request(request_id: str, settings: Settings) -> ApprovalRequest | None:
-    """One request, or None when there is no request with this id."""
-    with closing(connect(settings)) as connection, connection:
-        _create_table(connection)
-        row = connection.execute(f"SELECT {_COLUMNS} FROM {TABLE} WHERE id = ?", (request_id,)).fetchone()
-    return _request(row) if row else None
 
 
 def requests_for_run(run_id: str, settings: Settings) -> list[ApprovalRequest]:
@@ -170,6 +182,12 @@ def when_words(moment: dt.datetime) -> str:
     """A moment as the screens say it, in UTC: "1 December 2026 at 09:05 UTC"."""
     utc = moment.astimezone(dt.UTC)
     return f"{utc.day} {utc:%B %Y at %H:%M} UTC"
+
+
+def _run(run_id: str, settings: Settings) -> RunRecord | None:
+    """The record of the run a request belongs to, or None when the run is not stored."""
+    pack = runs.load_pack(run_id, settings)
+    return pack.run if pack else None
 
 
 def _create_table(connection: sqlite3.Connection) -> None:

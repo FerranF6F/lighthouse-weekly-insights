@@ -86,15 +86,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "Start a new run to send another version.",
             )
 
-    def checks_for(run_id: str, result: CheckResult | None) -> dict[str, Any]:
+    def checks_for(run_id: str, result: CheckResult | None, draft: Draft | None) -> dict[str, Any]:
+        """The screen's checks of `draft`, with where each claim's approval request stands."""
         requests = approvals.requests_for_run(run_id, settings)  # read once, for the checks and their requests
-        return checks_view(result or CheckResult(), requests, approvals.approved_ids(requests))
+        return checks_view(result or CheckResult(), requests, approvals.approved_ids(requests), draft)
 
     def screen(pack: ReviewPack) -> dict[str, Any]:
         """The whole screen for a stored pack. Its draft is checked again rather than shown with the checks it was
         generated with, so a claim a second read flagged at approval is listed too (FR-33, principle 5)."""
         checks = pipeline.recheck(pack, pack.draft) if pack.draft else pack.checks
-        return {"pack": pack_view(pack), "checks": checks_for(pack.run.run_id, checks)}
+        return {"pack": pack_view(pack), "checks": checks_for(pack.run.run_id, checks, pack.draft)}
 
     @api.get("/", include_in_schema=False)
     def page() -> FileResponse:
@@ -170,7 +171,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """The checks of the owner's edited draft, by code alone (FR-20). The stored pack holds every claim the second
         read flagged, at approval too, so a flag stays while its sentence is unchanged (FR-33)."""
         pack = stored_pack(run_id)
-        return checks_for(run_id, pipeline.recheck(pack, owners_draft(pack, texts)))
+        draft = owners_draft(pack, texts)
+        return checks_for(run_id, pipeline.recheck(pack, draft), draft)
 
     @api.post("/api/runs/{run_id}/ask")
     def ask_owner(run_id: str, ask: AskOwner) -> dict[str, Any]:
@@ -189,7 +191,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
-        return {"request": request.model_dump(mode="json"), "checks": checks_for(run_id, result)}
+        return {"request": request.model_dump(mode="json"), "checks": checks_for(run_id, result, draft)}
 
     @api.post("/api/runs/{run_id}/approve")
     def approve(run_id: str, texts: DraftTexts) -> Any:
@@ -208,12 +210,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             if isinstance(error, LLMUnavailableError):  # the model was busy or slow: it may answer later
                 message += " Try again in a minute."
-            checks = checks_for(run_id, pipeline.recheck(stored_pack(run_id), draft))
+            checks = checks_for(run_id, pipeline.recheck(stored_pack(run_id), draft), draft)
             return JSONResponse({"approved": False, "message": message, "checks": checks}, status_code=503)
         current = stored_pack(run_id)  # another tab may have drafted another angle, or approved, during the read
         refuse_if_approved(current)
         owners_draft(current, texts)  # the texts must still belong to the stored draft
-        checks = checks_for(run_id, result)
+        checks = checks_for(run_id, result, draft)
         if checks["blocked"]:
             return JSONResponse(
                 {"approved": False, "message": checks["approve_label"], "checks": checks}, status_code=409
