@@ -146,7 +146,7 @@ def test_fr29_a_second_run_on_the_same_assets_raises_counts_not_new_signals(kit)
     first = {item.signal.key: item for item in kit["after_first"]}
     second = {item.signal.key: item for item in kit["after_second"]}
 
-    assert set(second) == set(first) and len(first) == len(kit["first"].signals) == 17
+    assert set(second) == set(first) and len(first) == len(kit["first"].signals) == 18  # D-41: the rules
     assert {item.signal.count for item in first.values()} == {1}
     assert {item.signal.count for item in second.values()} == {2}
     assert {item.run_id for item in second.values()} == {kit["second"].run.run_id}
@@ -162,7 +162,7 @@ def test_fr29_a_team_sees_its_own_signals_first_then_for_information_those_about
     demand = signals_of(kit, DEMAND)["signals"]
     flags = [item["for_information"] for item in demand]
 
-    assert flags == sorted(flags) and flags.count(False) == 2  # its own two, then the rest of the email's sources
+    assert flags == sorted(flags) and flags.count(False) == 3  # its own three, then the rest of the email's sources
     shown = next(item for item in demand if item["kind"] == "source_overdue" and item["owner_team"] == PMM)
     assert shown["for_information"] and shown["source_file"] == FILES[AssetRole.BRIEF]
     assert not any(item["for_information"] for item in signals_of(kit, PMM)["signals"])  # PMM sees no app that reads
