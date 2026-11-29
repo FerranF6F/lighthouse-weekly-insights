@@ -283,7 +283,7 @@ ISO 8601. Every list is ordered as the page shows it.
   "status_words", "next_review", "notes", "used_by": [app names], "run_id"}]}`. One entry per source of the latest
   run of each app; `owner_team` is "" when the owner matches no team.
 - `GET /api/signals?team=` (W4.2): `{"signals": [{"key", "kind", "kind_words", "title", "severity", "owner_team",
-  "owner_team_name", "for_information": bool, "note", "evidence": [{"ref", "quote", "source_file"}], "source_file",
+  "owner_team_name", "for_information": bool, "note", "evidence": [{"ref", "label", "quote", "source_file"}], "source_file",
   "count", "first_seen", "last_seen", "run_id"}], "counts": {"<team id>": n}}`. A team's own signals first, then
   those it sees for information (signals about the sources its apps use).
 
