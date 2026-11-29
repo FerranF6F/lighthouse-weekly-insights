@@ -13,6 +13,7 @@ chooses: with LLM_PROVIDER=fake it does not, and each check shows the code resul
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -33,9 +34,10 @@ def main() -> None:
     if args.cases:
         files = [DRAFTS / f"{case}.json" for case in args.cases]
     for draft in files:
-        command = [sys.executable, "-m", "app.cli", "check-draft", "--run", args.run_id, str(draft)]
+        shown = ["python", "-m", "app.cli", "check-draft", "--run", args.run_id, os.path.relpath(draft)]
+        command = [sys.executable, *shown[1:]]
         done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
-        report = f"$ {' '.join(command[1:])}\nexit code: {done.returncode}\n{done.stdout}{done.stderr}"
+        report = f"$ {' '.join(shown)}\nexit code: {done.returncode}\n{done.stdout}{done.stderr}"
         (out / f"{draft.stem}.txt").write_text(report, encoding="utf-8")
         print(f"{draft.stem}: exit {done.returncode}")
 
