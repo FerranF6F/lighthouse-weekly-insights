@@ -319,7 +319,7 @@ def test_nfr07_no_requirement_id_reaches_the_screen_on_the_kit(tmp_path):
     shown = strings_shown(screen)
     assert screen["pack"]["draft"] and screen["checks"]["checks"]
     assert [text for text in shown if REQUIREMENT_ID.search(text)] == []
-    assert [text for text in shown if "limiting element" in text.lower()] == []
+    assert [text for text in shown if "limiting element" in text.lower() or "second read" in text.lower()] == []
     assert {check["title"] for check in screen["checks"]["checks"]} <= set(CHECK_TITLES.values())
 
 

@@ -486,6 +486,7 @@ def test_fr33_a_paraphrased_promise_flagged_by_the_second_read_becomes_amber():
     [amber] = [c for c in on_promise if c.requirement == "FR-33"]
     assert (amber.status, amber.span, amber.approver) == (CheckStatus.AMBER, "Your bookings will go up", BRIEF_OWNER)
     assert BRIEF_OWNER in amber.next_step and "It promises more bookings." in amber.reason
+    assert amber.reason.startswith("This sentence states a promise the brief does not cover:")  # plain words
     assert amber in result.checks.blocking()  # it blocks approval until the brief's owner approves it
     [claim] = result.claim_flags
     assert (claim.part, claim.index, claim.kind) == ("body", LAST, "promise")
@@ -498,6 +499,7 @@ def test_fr33_a_flag_that_points_to_no_sentence_of_the_draft_is_ignored_and_logg
     assert checks == [] and flags == []
     [item] = ignored
     assert (item.kind, item.detail) == (IgnoredKind.UNVERIFIED_FLAG, "Start your free trial today.")
+    assert "second read" not in item.reason  # the screen shows it: no internal term
 
 
 def test_fr33_quotes_or_a_final_period_the_model_adds_do_not_hide_a_flag():

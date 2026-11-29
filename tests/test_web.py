@@ -211,7 +211,7 @@ class Backend:
 
 
 def second_read_check(part, sentence: str) -> Check:
-    reason = "The second read found a promise the brief does not cover."
+    reason = "This sentence states a promise the brief does not cover."
     next_step = f"Ask {BRIEF_OWNER} to approve this sentence, or rewrite it."
     return make_check(part, "FR-33", "second read", CheckStatus.AMBER, sentence, reason, next_step, BRIEF_OWNER)
 

@@ -86,7 +86,7 @@ def second_read(
         for sentence in pieces or [text]:
             places = [part for part in parts if is_verbatim(sentence, part.text)]
             if not places:
-                reason = "The second read flagged a sentence that is not in the draft, so the flag was not used."
+                reason = "The model pointed to a sentence that is not in the draft, so its flag was not used."
                 detail = flagged.sentence if sentence == text else sentence
                 ignored.append(IgnoredItem(kind=IgnoredKind.UNVERIFIED_FLAG, ref=STEP, reason=reason, detail=detail))
             for part in places:
@@ -104,7 +104,7 @@ def claim_check(part: Part, flag: ClaimFlag, knowledge: Knowledge) -> Check:
     """The amber claim a flag makes on the part that holds its sentence, for the brief's owner to approve (FR-20,
     FR-33). Its id follows the part's text, so an edit anywhere in the part asks for the approval again."""
     owner = brief_name_and_owner(knowledge)[1]
-    reason = f"The second read found a {KIND_NAMES[flag.kind]} the brief does not cover: {flag.reason}"
+    reason = f"This sentence states a {KIND_NAMES[flag.kind]} the brief does not cover: {flag.reason}"
     next_step = (
         f"Ask {owner or 'the owner of the brief'} to approve this sentence, or rewrite it so that it claims only what "
         "the brief approves."
