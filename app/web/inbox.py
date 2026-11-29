@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict
 
 from ..config import Settings
-from ..contracts import ApprovalRequest, ReviewPack
+from ..contracts import ApprovalRequest, CheckResult, ReviewPack
 from ..marketing_os import approvals, runs
 from ..weekly_email import pipeline
 from .view import source_view
@@ -78,10 +78,15 @@ def routes(settings: Settings) -> APIRouter:
 
 
 def reasons_of(pack: ReviewPack | None) -> dict[str, str]:
-    """The reason of each check of the run's draft, by check id: why a claim asked for approval."""
+    """The reason of each check of the run's draft, by check id: why a claim asked for approval. A run with no
+    compiled week cannot be checked again; its stored checks are used instead."""
     if pack is None or pack.draft is None:
         return {}
-    return {check.id: check.reason for check in pipeline.recheck(pack, pack.draft).checks}
+    try:
+        result = pipeline.recheck(pack, pack.draft)
+    except ValueError:  # no compiled week to check against
+        result = pack.checks or CheckResult()
+    return {check.id: check.reason for check in result.checks}
 
 
 def request_view(
