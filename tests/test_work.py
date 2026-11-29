@@ -7,7 +7,9 @@ not depend on the recorded kit draft. One test runs the kit itself, from the run
 from __future__ import annotations
 
 import datetime as dt
+import logging
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -79,9 +81,18 @@ def ask(settings, owner: str, run_id: str = "run-1", claim: str = "Approval mode
 
 
 def my_work(client: TestClient, team: str | None = None) -> dict[str, Any]:
-    response = client.get("/api/my-work", params={"team": team} if team else {})
+    response = client.get("/api/my-work", params={"team": team} if team is not None else {})
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def opened_by(client: TestClient, link: str) -> list[dict[str, Any]]:
+    """The requests the inbox lists when its page is opened on this link: `/inbox#owner=PMM` asks the inbox's API
+    for that owner's requests, as the page does."""
+    owners = parse_qs(urlsplit(link).fragment).get("owner", [])
+    response = client.get("/api/approvals", params={"owner": owners})
+    assert response.status_code == 200, response.text
+    return response.json()["requests"]
 
 
 # ---------------------------------------------------------------- teams and "View as"
@@ -108,14 +119,18 @@ def test_fr27_the_teams_come_in_the_configuration_order_with_the_email_owner_as_
     assert answer["default_team"] == "demand_generation"
 
 
-def test_fr27_a_teams_configuration_that_cannot_be_read_is_said_in_plain_words(tmp_path):
+def test_fr27_a_teams_configuration_that_cannot_be_read_is_said_in_plain_words(tmp_path, caplog):
     missing = fast_settings(data_dir=tmp_path / "data", teams_config=tmp_path / "nowhere.toml")
     client = TestClient(create_app(missing))
 
     for route in ("/api/teams", "/api/my-work"):
-        response = client.get(route)
+        with caplog.at_level(logging.ERROR):
+            response = client.get(route)
+        detail = response.json()["detail"]
         assert response.status_code == 500
-        assert response.json()["detail"].startswith("The teams configuration could not be read")
+        assert detail.startswith("The teams configuration could not be read")
+        assert "nowhere.toml" not in detail and str(tmp_path) not in detail  # the server's folders stay in its log
+    assert "nowhere.toml" in caplog.text
 
 
 # ---------------------------------------------------------------- My work: the items
@@ -244,17 +259,31 @@ def test_fr27_pmm_sees_the_claims_to_approve_with_a_link_to_its_inbox(client, se
     ]
 
 
-def test_fr27_each_owner_name_gets_its_own_link_because_the_inbox_filters_by_name(client, settings):
+def test_fr27_each_for_you_count_is_what_its_link_opens_in_the_inbox(client, settings):
     store_run(settings)
     ask(settings, BRIEF_OWNER, claim="Approval mode")
-    ask(settings, "Product Marketing (Guesthouses)", claim="Rate alerts")
+    ask(settings, "PMM", claim="Rate alerts")  # "PMM Independents" contains it: the inbox's PMM link lists both
+    ask(settings, "pmm independents", claim="Night audit")  # the same name in other case
+    ask(settings, "  PMM Independents ", claim="Group rates")  # and with spaces around it
+    ask(settings, "Product Marketing (Guesthouses)", claim="Channel mix")  # contains no other name: its own link
 
     for_you = my_work(client, "product_marketing")["for_you"]
 
     assert [(entry["count"], entry["link"]) for entry in for_you] == [
-        (1, "/inbox#owner=PMM%20Independents"),
+        (4, "/inbox#owner=PMM"),
         (1, "/inbox#owner=Product%20Marketing%20%28Guesthouses%29"),
     ]
+    assert [len(opened_by(client, entry["link"])) for entry in for_you] == [4, 1]
+    assert sum(entry["count"] for entry in for_you) == 5  # no claim counted twice
+
+
+def test_fr27_an_unmatched_owner_waits_on_the_email_owner_team_not_on_pmm(client, settings):
+    store_run(settings)
+    ask(settings, "Lifecycle Marketing", claim="Approval mode")
+    ask(settings, "", claim="Rate alerts")
+
+    assert my_work(client, "product_marketing")["for_you"] == []
+    assert [entry["count"] for entry in my_work(client, "demand_generation")["for_you"]] == [1, 1]
 
 
 def test_fr27_requests_of_every_run_wait_on_the_owner(client, settings):
@@ -290,15 +319,36 @@ def test_fr27_an_owner_that_matches_no_team_goes_to_the_email_owner_team_with_a_
             "count": 1,
         },
     ]
-    assert work["for_you"] == [
-        {
-            "kind": "approval",
-            "count": 1,
-            "words": "1 claim to approve for Lifecycle Marketing (no team matches this owner)",
-            "link": "/inbox#owner=Lifecycle%20Marketing",
-        },
-        {"kind": "approval", "count": 1, "words": "1 claim to approve (no owner is named)", "link": "/inbox"},
+    unmatched, unnamed = work["for_you"]
+    assert unmatched == {
+        "kind": "approval",
+        "count": 1,
+        "words": "1 claim to approve for Lifecycle Marketing (no team matches this owner)",
+        "link": "/inbox#owner=Lifecycle%20Marketing",
+    }
+    assert [request["claim"] for request in opened_by(client, unmatched["link"])] == ["Approval mode"]
+    assert unnamed == {
+        "kind": "approval",
+        "count": 1,
+        "words": "1 claim to approve (no owner is named): the inbox shows it among every owner's requests",
+        "link": "/inbox",
+    }
+    assert "Rate alerts" in [request["claim"] for request in opened_by(client, unnamed["link"])]
+
+
+def test_fr27_the_same_unmatched_owner_in_other_case_waits_once(client, settings):
+    store_run(settings)
+    ask(settings, "Lifecycle Marketing", claim="Approval mode")
+    ask(settings, " lifecycle marketing", claim="Rate alerts")
+
+    work = my_work(client)
+    (item,) = work["items"]
+    (entry,) = work["for_you"]
+
+    assert [(wait["what"], wait["count"]) for wait in item["waiting_on"]] == [
+        ("2 approvals for Lifecycle Marketing (no team matches this owner)", 2)
     ]
+    assert (entry["count"], len(opened_by(client, entry["link"]))) == (2, 2)
 
 
 # ---------------------------------------------------------------- the selected team
@@ -308,6 +358,16 @@ def test_fr27_without_a_team_the_email_owner_team_is_used(client, settings):
     store_run(settings)
 
     work = my_work(client)
+
+    assert work["team"] == {"id": "demand_generation", "name": "Demand Generation"}
+    assert [item["run_id"] for item in work["items"]] == ["run-1"]
+
+
+@pytest.mark.parametrize("team", ["", "   "])
+def test_fr27_an_empty_or_blank_team_falls_back_to_the_email_owner_team(client, settings, team):
+    store_run(settings)
+
+    work = my_work(client, team)
 
     assert work["team"] == {"id": "demand_generation", "name": "Demand Generation"}
     assert [item["run_id"] for item in work["items"]] == ["run-1"]
