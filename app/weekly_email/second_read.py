@@ -6,7 +6,8 @@ promise, compare, state a result or a product fact the register does not cover, 
 that code does not check. Code keeps a flag only when its sentence is verbatim in the draft, and turns each one into
 an amber claim for the brief's owner. A line label copied from the email, quotes or a final punctuation mark do not
 hide a flag, and a flag that joins sentences or lines counts for each one the draft holds. The second read can only
-add checks: it never sees or removes the checker's.
+add checks: it never sees or removes the checker's. `claim_check` builds a flag's amber claim, here and wherever a
+flag is kept after an edit.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..checks import brief_name_and_owner, find_span, make_check, reading_order
+from ..checks.parts import Part
 from ..contracts import Check, CheckStatus, ClaimFlag, Draft, IgnoredItem, IgnoredKind, Knowledge
 from ..llm import LLMClient, LLMRequest
 from ..llm.data import DATA_RULE
@@ -24,6 +26,7 @@ from ..text import is_verbatim, normalise
 from . import render
 
 STEP = "second_read"
+RULE = "second read"  # the rule its checks are made with: part of every check id (app.checks.make_check)
 KIND_NAMES = {"promise": "promise", "comparison": "comparison", "result": "result", "product_fact": "product fact"}
 # Where a flag that joins several sentences or lines may be cut: after a sentence end, at a line break, before a label.
 PIECES = re.compile(rf"(?<=[.!?])\s+|\s*\n\s*|\s+(?={render.LABELS})", re.IGNORECASE)
@@ -72,11 +75,6 @@ def second_read(
     not in the draft. A sentence found in two parts is flagged in both."""
     data = "\n\n".join([render.register(knowledge.claims), render.email(draft)])
     answer = client.ask(LLMRequest(STEP, INSTRUCTIONS, data, SecondReadAnswer)).value
-    owner = brief_name_and_owner(knowledge)[1]
-    next_step = (
-        f"Ask {owner or 'the owner of the brief'} to approve this sentence, or rewrite it so that it claims only what "
-        "the brief approves."
-    )
     parts = reading_order(draft)
     checks: dict[str, Check] = {}
     flags: list[ClaimFlag] = []
@@ -93,15 +91,25 @@ def second_read(
                 ignored.append(IgnoredItem(kind=IgnoredKind.UNVERIFIED_FLAG, ref=STEP, reason=reason, detail=detail))
             for part in places:
                 span = find_span(sentence, part.text)
-                flags.append(
-                    ClaimFlag(part=part.name, index=part.index, sentence=span, kind=flagged.kind, reason=flagged.reason)
+                flag = ClaimFlag(
+                    part=part.name, index=part.index, sentence=span, kind=flagged.kind, reason=flagged.reason
                 )
-                reason = (
-                    f"The second read found a {KIND_NAMES[flagged.kind]} the brief does not cover: {flagged.reason}"
-                )
-                check = make_check(part, "FR-33", "second read", CheckStatus.AMBER, span, reason, next_step, owner)
+                flags.append(flag)
+                check = claim_check(part, flag, knowledge)
                 checks.setdefault(check.id, check)  # the same sentence flagged twice is one claim to approve
     return list(checks.values()), flags, ignored
+
+
+def claim_check(part: Part, flag: ClaimFlag, knowledge: Knowledge) -> Check:
+    """The amber claim a flag makes on the part that holds its sentence, for the brief's owner to approve (FR-20,
+    FR-33). Its id follows the part's text, so an edit anywhere in the part asks for the approval again."""
+    owner = brief_name_and_owner(knowledge)[1]
+    reason = f"The second read found a {KIND_NAMES[flag.kind]} the brief does not cover: {flag.reason}"
+    next_step = (
+        f"Ask {owner or 'the owner of the brief'} to approve this sentence, or rewrite it so that it claims only what "
+        "the brief approves."
+    )
+    return make_check(part, "FR-33", RULE, CheckStatus.AMBER, flag.sentence, reason, next_step, owner)
 
 
 def _clean(flagged: str) -> str:

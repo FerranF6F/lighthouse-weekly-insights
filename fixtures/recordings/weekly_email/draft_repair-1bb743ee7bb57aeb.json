@@ -1,0 +1,48 @@
+{
+  "subject": {
+    "text": "Control your rates with confidence",
+    "source_ids": ["d7ec50d4#5", "call_005"]
+  },
+  "preview": {
+    "text": "Review rate changes before they go live on your property system.",
+    "source_ids": ["d7ec50d4#5", "call_045"]
+  },
+  "body": [
+    {
+      "text": "Managing daily rates manually takes time away from operating your hotel.",
+      "source_ids": ["d7ec50d4#1", "c62fb517#5"]
+    },
+    {
+      "text": "Many owner-managers want full clarity over their room prices before making updates.",
+      "source_ids": ["call_005", "call_045", "c62fb517#5"]
+    },
+    {
+      "text": "Approval mode suggests rate changes alongside clear reasons, so you review and approve each update before it goes live.",
+      "source_ids": ["d7ec50d4#5"]
+    },
+    {
+      "text": "Setting minimum and maximum rate guardrails ensures your system never moves outside your defined limits.",
+      "source_ids": ["d7ec50d4#5"]
+    },
+    {
+      "text": "Hotels using Pricing Manager see an average 8% RevPAR uplift in the first six months, according to a 2025 customer study of hotels with 40+ rooms (n=310).",
+      "source_ids": ["PP1"]
+    },
+    {
+      "text": "With automatic night updates, pricing stops eating your week and puts valuable time back in your day.",
+      "source_ids": ["c62fb517#5", "c62fb517#6"]
+    },
+    {
+      "text": "This simple approach keeps your pricing decisions entirely hands-off while giving you complete peace of mind.",
+      "source_ids": ["c62fb517#5"]
+    },
+    {
+      "text": "You gain total control through a clear process built specifically for independent hotel owners.",
+      "source_ids": ["c62fb517#5"]
+    }
+  ],
+  "cta": {
+    "text": "Book a 20-minute walkthrough",
+    "source_ids": ["d7ec50d4#7"]
+  }
+}

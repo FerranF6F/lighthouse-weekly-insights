@@ -1,0 +1,44 @@
+{
+  "subject": {
+    "text": "Simplify your weekly rate updates 🏨",
+    "source_ids": ["d7ec50d4#1"]
+  },
+  "preview": {
+    "text": "Get time back with automatic, simple pricing routines for your independent hotel.",
+    "source_ids": ["d7ec50d4#1", "c62fb517#5"]
+  },
+  "body": [
+    {
+      "text": "Managing your room rates does not need to consume your entire week.",
+      "source_ids": ["d7ec50d4#1", "c62fb517#5"]
+    },
+    {
+      "text": "Many hotel owner-managers want to complete initial setup once and remain completely hands-off while keeping daily operations fully smooth.",
+      "source_ids": ["call_001", "call_011", "call_027", "call_030", "call_042", "c62fb517#5"]
+    },
+    {
+      "text": "Establishing a routine of quick weekly checks ensures you catch major local demand shifts in just a few simple minutes.",
+      "source_ids": ["d7ec50d4#1"]
+    },
+    {
+      "text": "Rates update automatically every night so that pricing stops eating your week.",
+      "source_ids": ["c62fb517#5"]
+    },
+    {
+      "text": "With automatic system updates, intuitive tools work quietly behind the scenes to streamline every decision.",
+      "source_ids": ["c62fb517#5"]
+    },
+    {
+      "text": "This straightforward routine helps independent operators protect room revenue while giving owner-managers important time back every single morning.",
+      "source_ids": ["d7ec50d4#1", "c62fb517#5"]
+    },
+    {
+      "text": "Hotels using Pricing Manager see an average 8% RevPAR uplift in the first six months, based on a 2025 customer study of hotels with 40+ rooms (n=310).",
+      "source_ids": ["PP1"]
+    }
+  ],
+  "cta": {
+    "text": "Book a 20-minute walkthrough",
+    "source_ids": ["d7ec50d4#7"]
+  }
+}

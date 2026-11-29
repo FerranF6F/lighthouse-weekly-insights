@@ -1,0 +1,93 @@
+{
+  "angles": [
+    {
+      "title": "Review rate suggestions and reasons with approval mode",
+      "rationale": "Connects weekly checking habits and approval mode features directly to high customer demand for knowing why price suggestions change before going live.",
+      "blog_section_id": "d7ec50d4#5",
+      "theme_id": "TH1"
+    },
+    {
+      "title": "Simplify hotel rate management with hands-off automation",
+      "rationale": "Matches the blog's practical routine advice with owners seeking simple, automated pricing tools that give them time back.",
+      "blog_section_id": "d7ec50d4#1",
+      "theme_id": "TH2"
+    },
+    {
+      "title": "Align weekend rates automatically around local events",
+      "rationale": "Combines weekly event checks with customer interest in built-in local demand data to catch local revenue opportunities.",
+      "blog_section_id": "d7ec50d4#4",
+      "theme_id": "TH8"
+    }
+  ],
+  "draft": {
+    "subject": {
+      "text": "Control your hotel rates",
+      "source_ids": [
+        "d7ec50d4#5"
+      ]
+    },
+    "preview": {
+      "text": "Review suggested price moves and see the reasons clearly before they go live.",
+      "source_ids": [
+        "d7ec50d4#5",
+        "5e8d0e7a#t2",
+        "call_005"
+      ]
+    },
+    "body": [
+      {
+        "text": "Checking your hotel pricing regularly keeps your property competitive as local demand changes.",
+        "source_ids": [
+          "d7ec50d4#1"
+        ]
+      },
+      {
+        "text": "Many independent owner-managers want to know the exact reasons behind price updates before any changes happen.",
+        "source_ids": [
+          "5e8d0e7a#t2",
+          "call_005",
+          "call_018"
+        ]
+      },
+      {
+        "text": "With approval mode, Pricing Manager suggests a price change and shows the clear reason so you approve it with one click before it goes live.",
+        "source_ids": [
+          "d7ec50d4#5",
+          "call_005"
+        ]
+      },
+      {
+        "text": "This simple workflow gives you full confidence, keeping your rates dynamic while returning valuable time back to your busy schedule.",
+        "source_ids": [
+          "d7ec50d4#1",
+          "d7ec50d4#5"
+        ]
+      },
+      {
+        "text": "You can also establish minimum and maximum price guardrails so automatic updates stay safely within your comfort zone.",
+        "source_ids": [
+          "d7ec50d4#5"
+        ]
+      },
+      {
+        "text": "According to a 2025 customer study of hotels with 40+ rooms (n=310), hotels using Pricing Manager see an average 8% RevPAR uplift in the first six months.",
+        "source_ids": [
+          "PP1"
+        ]
+      },
+      {
+        "text": "A quick routine each week ensures you never miss key booking windows or major town events.",
+        "source_ids": [
+          "d7ec50d4#1",
+          "d7ec50d4#4"
+        ]
+      }
+    ],
+    "cta": {
+      "text": "Book a walkthrough",
+      "source_ids": [
+        "d7ec50d4#7"
+      ]
+    }
+  }
+}
