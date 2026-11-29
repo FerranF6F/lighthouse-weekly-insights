@@ -76,7 +76,12 @@ def _parser() -> argparse.ArgumentParser:
     check = commands.add_parser("check-draft", help="check a draft given as a file, the same way as at approval")
     check.add_argument("folder", nargs="?", help="the folder of the week's files, compiled first")
     check.add_argument("draft_file", help="the draft, as JSON")
-    check.add_argument("--run", default="", metavar="RUN_ID", help="check against this stored run, not a folder")
+    check.add_argument(
+        "--run",
+        default="",
+        metavar="RUN_ID",
+        help="check against this stored run, not a folder; the run records the check's request and any new flags",
+    )
     check.set_defaults(command=_check_draft)
     for command in (run, check):
         command.add_argument("--audience", default="", help="the email's segment (default: the one the brief names)")

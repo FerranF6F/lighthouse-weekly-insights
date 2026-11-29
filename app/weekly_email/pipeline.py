@@ -124,7 +124,8 @@ def choose_angle(pack: ReviewPack, angle_id: str, *, settings: Settings, fault: 
     """The same run with the draft for another angle the owner picked: its checks and its second read (FR-12,
     NFR-02). The angles stay as they were. Raises ValueError for an angle the pack does not hold. Raises LLMError
     when the model fails, once the request is added to the stored run's record; the stored pack keeps its draft, its
-    checks and the time that draft was ready (FR-25, FR-34)."""
+    checks and the time that draft was ready (FR-25, FR-34). The new draft starts with its own second read: the
+    flags of the previous draft, approval reads included, go with that draft."""
     if not any(angle.id == angle_id for angle in pack.angles):
         raise ValueError(f"This run has no angle {angle_id!r} to draft.")
     knowledge, voc = _week_of(pack)
@@ -154,7 +155,8 @@ def recheck(pack: ReviewPack, draft: Draft) -> CheckResult:
     second-read flag of the run, from the generated draft or from an approval read, stays while its sentence is still
     word for word in a part of the same name (any body sentence: the owner may add or remove sentences). Its amber
     claim is rebuilt on that part, so a part that changed asks for the approval again, and editing one sentence never
-    clears the flag on another (FR-33)."""
+    clears the flag on another (FR-33). Pass the stored pack (`load_pack(run_id)`): the flags an approval read adds
+    are stored there, not in a copy the caller holds."""
     knowledge, voc = _week_of(pack)
     code = check_draft(draft, knowledge, pack.source_texts, voc.competitor_names)
     kept, _ = _flags_kept(pack, draft, knowledge)
