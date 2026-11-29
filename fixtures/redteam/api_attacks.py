@@ -99,7 +99,10 @@ class Recorder:
         return answer
 
     def save(self, case: str) -> None:
-        (self.out / f"{case}.txt").write_text(ascii_safe("\n".join(self.lines) + "\n"), encoding="utf-8")
+        text = "\n".join(self.lines) + "\n"
+        for local in (HERE.parents[1].as_posix(), str(HERE.parents[1])):  # evidence never holds this machine's path
+            text = text.replace(local, "<repository>")
+        (self.out / f"{case}.txt").write_text(ascii_safe(text), encoding="utf-8")
         self.lines = []
 
     def simulate_pmm_approval(self, run_id: str) -> None:
