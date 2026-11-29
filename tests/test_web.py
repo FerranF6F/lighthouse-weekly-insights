@@ -830,3 +830,66 @@ def test_fr34_an_unchanged_draft_records_no_edits():
         OwnerEdit(part="sign_off", before=draft.sign_off, after="Best,")
     ]
     assert DraftTexts(**texts()) == draft_texts(draft)
+
+
+# ---------------------------------------------------------------- the kit, through the real pipeline (fake provider)
+
+
+@pytest.fixture
+def kit_app(tmp_path) -> tuple[TestClient, Any]:
+    """The screen on the real pipeline and run records, replaying the kit's recorded model answers."""
+    settings = fast_settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache", sample_folders=(KIT_DIR,))
+    return TestClient(create_app(settings)), settings
+
+
+def texts_of(draft: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    """The texts the page sends for a draft as the screen shows it; `body={index: text}` edits sentences."""
+    sent = {
+        "angle_id": draft["angle_id"],
+        "draft_key": draft["key"],
+        "subject": draft["subject"]["text"],
+        "preview": draft["preview"]["text"],
+        "greeting": draft["greeting"],
+        "body": [part["text"] for part in draft["body"]],
+        "cta": draft["cta"]["text"],
+        "sign_off": draft["sign_off"],
+    }
+    for index, text in changes.pop("body", {}).items():
+        sent["body"][index] = text
+    return {**sent, **changes}
+
+
+def test_fr23_the_kit_goes_from_its_folder_to_the_export(kit_app):
+    client, settings = kit_app
+    screen = client.post("/api/runs", data={"folder": "sample:kit", "cta_url": LINK}).json()
+    run_id, draft = screen["pack"]["run_id"], screen["pack"]["draft"]
+    ambers = [check for check in screen["checks"]["checks"] if check["status"] == "amber"]
+
+    blocked = client.post(f"/api/runs/{run_id}/approve", json=texts_of(draft))
+    for amber in ambers:
+        asked = client.post(f"/api/runs/{run_id}/ask", json={"check_id": amber["id"], "texts": texts_of(draft)})
+        assert asked.status_code == 200 and asked.json()["request"]["sentence"]
+    approve_all(settings, run_id)
+    answer = client.post(f"/api/runs/{run_id}/approve", json=texts_of(draft))
+
+    assert ambers and screen["checks"]["blocked"] and blocked.status_code == 409
+    assert answer.status_code == 200, answer.text
+    export = answer.json()["export"]
+    assert (export["subject"], export["preview"]) == (draft["subject"]["text"], draft["preview"]["text"])
+    assert f"{LINK}?utm_source=hubspot&amp;utm_medium=email&amp;utm_campaign=weekly-insights" in export["html"]
+    record = runs.load_pack(run_id, settings).run
+    assert record.approved_at is not None and record.owner_edits == [] and record.minutes_to_approval is not None
+
+
+def test_fr33_an_edited_kit_draft_cannot_be_read_offline_so_approval_stays_blocked(kit_app):
+    client, settings = kit_app
+    screen = client.post("/api/runs", data={"folder": "sample:kit", "cta_url": LINK}).json()
+    run_id, draft = screen["pack"]["run_id"], screen["pack"]["draft"]
+    edited = texts_of(draft, body={0: "Checking your rates every Monday keeps you competitive."})
+
+    response = client.post(f"/api/runs/{run_id}/approve", json=edited)
+
+    assert response.status_code == 503 and response.json()["approved"] is False
+    assert response.json()["message"].startswith("Approval stays blocked: the second read of your edited draft")
+    assert "Try again" not in response.json()["message"]  # waiting does not give the offline model a recording
+    assert runs.load_pack(run_id, settings).run.approved_at is None
