@@ -78,6 +78,27 @@ IGNORED_WORDS = {  # (one, more than one)
         "items code could not decide: check them by hand",
     ),
 }
+LANGUAGE_NAMES = {  # common language codes; a code not listed is shown as it is
+    "ar": "Arabic",
+    "cs": "Czech",
+    "da": "Danish",
+    "de": "German",
+    "el": "Greek",
+    "en": "English",
+    "es": "Spanish",
+    "fi": "Finnish",
+    "fr": "French",
+    "it": "Italian",
+    "ja": "Japanese",
+    "nb": "Norwegian",
+    "nl": "Dutch",
+    "no": "Norwegian",
+    "pl": "Polish",
+    "pt": "Portuguese",
+    "sv": "Swedish",
+    "tr": "Turkish",
+    "zh": "Chinese",
+}
 EXCERPT = 600  # characters of a source shown under a part
 TRANSCRIPT = re.compile(r"#t(\d+)$")  # a call from a transcript document: "<asset key>#t<n>" (contracts.Call)
 DETAIL = 300  # characters of an ignored item's detail
@@ -141,7 +162,10 @@ def evidence_words(angle: Angle) -> str:
     """The customer evidence behind an angle, counted by code (FR-09, FR-12)."""
     if not angle.evidence_calls:
         return "No customer calls behind it: it relies on the blog post alone."
-    by_count = sorted(angle.evidence_by_language.items(), key=lambda item: (-item[1], item[0]))
+    named = [
+        (LANGUAGE_NAMES.get(code.strip().lower(), code), count) for code, count in angle.evidence_by_language.items()
+    ]
+    by_count = sorted(named, key=lambda item: (-item[1], item[0]))
     languages = ", ".join(f"{count} in {language}" for language, count in by_count)
     calls = _count(angle.evidence_calls, "call", "calls")
     return f"{calls} ask about this" + (f" ({languages})" if languages else "") + "."

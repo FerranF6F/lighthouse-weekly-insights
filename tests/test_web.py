@@ -45,6 +45,7 @@ from app.web import folders
 from app.web.edits import DraftTexts, draft_texts, owner_edits
 from app.web.export import hubspot_export
 from app.web.server import create_app
+from app.web.view import evidence_words
 from app.weekly_email import pipeline
 
 from .checks_kit import (
@@ -287,7 +288,7 @@ def test_fr22_a_run_on_a_sample_folder_shows_the_whole_pack(client, backend, set
     labels = [source["label"] for source in pack["draft"]["body"][6]["sources"]]
     assert labels == ["call_005 (call export)", "call_018 (call export)"]
     assert pack["why_angle"]["title"] == "See changes before they go live"
-    assert pack["why_angle"]["evidence"] == "2 calls ask about this (1 in en, 1 in nl)."
+    assert pack["why_angle"]["evidence"] == "2 calls ask about this (1 in Dutch, 1 in English)."
     assert pack["why_angle"]["quotes"][0]["english"] == "I want to see it."
     assert pack["ignored"]["summary"] == [
         "2 calls from other segments (the audience is Independents)",
@@ -301,6 +302,15 @@ def test_fr22_a_run_on_a_sample_folder_shows_the_whole_pack(client, backend, set
     assert pack["banners"] == ["The brief is overdue for its quarterly review."]
     assert "Overdue for its quarterly review" in pack["sources"][0]["note"]
     assert checks["counts"]["amber"] == 1 and checks["blocked"]
+
+
+def test_fr22_the_evidence_names_languages_and_keeps_a_code_it_does_not_know():
+    angle = Angle(id="A1", title="t", rationale="r", blog_section_id="s", evidence_calls=4)
+
+    words = evidence_words(angle.model_copy(update={"evidence_by_language": {"NL": 2, "xx": 1, "de": 1}}))
+
+    assert words == "4 calls ask about this (2 in Dutch, 1 in German, 1 in xx)."
+    assert evidence_words(angle.model_copy(update={"evidence_calls": 0})).endswith("on the blog post alone.")
 
 
 def test_fr22_every_red_and_amber_says_what_is_wrong_and_what_to_do(client):
