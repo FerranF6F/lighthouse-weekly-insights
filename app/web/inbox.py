@@ -25,7 +25,7 @@ from ..config import Settings
 from ..contracts import ApprovalRequest, CheckResult, ReviewPack
 from ..marketing_os import approvals, runs
 from ..weekly_email import pipeline
-from .view import source_view
+from .view import claim_places, source_view
 
 PAGE = Path(__file__).with_name("inbox.html")
 APP_NAMES = {"weekly_email": "Weekly Insights"}  # the apps that ask for approval, by their id
@@ -98,6 +98,7 @@ def request_view(
     closed = approvals.is_closed(request, pack.run if pack else None)
     status = "closed" if closed else request.status
     texts = {text.id: text for text in pack.source_texts} if pack else {}
+    places = claim_places(pack)
     if status == "closed":
         decided = approvals.CLOSED_WORDS
     elif status == "pending":
@@ -110,7 +111,9 @@ def request_view(
         "claim": request.claim,
         "reason": (reasons or {}).get(request.check_id, ""),
         "sentence": request.sentence,
-        "sources": [source_view(source_id, texts.get(source_id)) for source_id in request.source_ids] if pack else [],
+        "sources": [source_view(source_id, texts.get(source_id), places) for source_id in request.source_ids]
+        if pack
+        else [],
         "owner": request.owner_team or "the brief's owner",
         "asked_by": APP_NAMES.get(request.requested_by, request.requested_by),
         "asked": approvals.when_words(request.created_at),

@@ -13,7 +13,7 @@ import unicodedata
 
 from ..contracts import Check, CheckStatus, Draft, FormatRules, ProofPoint
 from ..text import is_verbatim, normalise, word_count
-from .parts import Part, cited_parts, make_check, traced, visible, whole_draft
+from .parts import Part, cited_parts, claim_name, make_check, traced, visible, whole_draft
 
 GREEN, WARNING, RED = CheckStatus.GREEN, CheckStatus.WARNING, CheckStatus.RED
 EN_DASH = chr(0x2013)
@@ -145,17 +145,17 @@ def _proof_points(draft: Draft, required: int | None, proof_points: list[ProofPo
         return []
     parts = cited_parts(draft)
     used = [
-        pp.id
-        for pp in proof_points
+        claim_name(place)  # the brief's proof point 1, by its place, never by its id
+        for place, pp in enumerate(proof_points, 1)
         if any(is_verbatim(pp.wording.strip().removesuffix("."), part.text) for part in parts)
     ]
     count, span = len(used), ", ".join(used)
     whole = whole_draft(draft)
     plural = "proof point" if count == 1 else "proof points"
     if count == required:
-        reason = f"{count} {plural} ({span}), as the rules ask." if span else "No proof point, as the rules ask."
+        reason = f"{count} {plural}, as the rules ask: {span}." if span else "No proof point, as the rules ask."
         return [make_check(whole, "FR-15", "proof points", GREEN, span, reason)]
-    reason = f"The draft uses {count} {plural}" + (f" ({span})" if span else "") + f"; the rules ask for {required}."
+    reason = f"The draft uses {count} {plural}" + (f": {span}" if span else "") + f"; the rules ask for {required}."
     next_step = "Keep only the strongest proof point." if count > required else "Add an approved proof point."
     return [make_check(whole, "FR-15", "proof points", RED, span, reason, next_step)]
 

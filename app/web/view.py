@@ -152,7 +152,7 @@ def pack_view(pack: ReviewPack) -> dict[str, Any]:
         ],
         "angles": [_angle(angle, pack) for angle in pack.angles],
         "why_angle": _why_angle(pack),
-        "draft": _draft(pack.draft, pack.source_texts) if pack.draft else None,
+        "draft": _draft(pack.draft, pack.source_texts, claim_places(pack)) if pack.draft else None,
         "limits": {
             "subject": rules.subject_max_chars if rules else None,
             "preview": rules.preview_max_chars if rules else None,
@@ -225,7 +225,7 @@ def _why_angle(pack: ReviewPack) -> dict[str, Any] | None:
     }
 
 
-def _draft(draft: Draft, source_texts: list[SourceText]) -> dict[str, Any]:
+def _draft(draft: Draft, source_texts: list[SourceText], places: dict[str, str]) -> dict[str, Any]:
     """Every part of the draft with the sources it cites, each with a label and the text it holds."""
     sources = {text.id: text for text in source_texts}
 
@@ -233,7 +233,7 @@ def _draft(draft: Draft, source_texts: list[SourceText]) -> dict[str, Any]:
         cited = dict.fromkeys([*draft_part.source_ids, *draft_part.proof_point_ids])
         return {
             "text": draft_part.text,
-            "sources": [source_view(source_id, sources.get(source_id)) for source_id in cited],
+            "sources": [source_view(source_id, sources.get(source_id), places) for source_id in cited],
         }
 
     return {
@@ -249,12 +249,24 @@ def _draft(draft: Draft, source_texts: list[SourceText]) -> dict[str, Any]:
     }
 
 
-def source_view(source_id: str, text: SourceText | None) -> dict[str, str]:
-    """A source a part cites, with a label a person reads and the start of its text (also shown in the inbox)."""
+def claim_places(pack: ReviewPack | None) -> dict[str, str]:
+    """Each proof point and key message of the brief, by id, as a person names it: by its place in the brief
+    ("positioning brief: proof point 1"), never by the id code gave it (NFR-07)."""
+    claims = pack.knowledge.claims if pack and pack.knowledge else None
+    if claims is None:
+        return {}
+    brief = ROLE_NAMES[AssetRole.BRIEF]
+    places = {item.id: f"{brief}: proof point {n}" for n, item in enumerate(claims.proof_points, 1)}
+    return places | {item.id: f"{brief}: key message {n}" for n, item in enumerate(claims.key_messages, 1)}
+
+
+def source_view(source_id: str, text: SourceText | None, places: dict[str, str] | None = None) -> dict[str, str]:
+    """A source a part cites, with a label a person reads and the start of its text (also shown in the inbox).
+    `places` names the brief's claims (`claim_places`)."""
     if text is None:
         return {"id": source_id, "label": f"{source_id} (not in this week's documents)", "text": ""}
     if text.kind == "proof_point":
-        label = f"proof point {source_id}"
+        label = (places or {}).get(source_id, f"{ROLE_NAMES[AssetRole.BRIEF]}: proof point {source_id}")
     elif text.kind == "call":
         number = TRANSCRIPT.search(source_id) if text.role is AssetRole.CALL_TRANSCRIPTS else None
         if number:
@@ -273,14 +285,9 @@ def evidence_label(ref: str, pack: ReviewPack | None, file_name: str = "") -> st
     sentence can cite as the review screen names it ("blog post: 4. Use…", "call transcript 3"); a role by its name;
     a section of another document by its file and its number; anything else by its file. `file_name` is the file the
     signal store found for the ref, "" when it found none. The review screen names what a run left out the same way."""
-    claims = pack.knowledge.claims if pack and pack.knowledge else None
-    for kind, items in (
-        ("proof point", claims.proof_points if claims else []),
-        ("key message", claims.key_messages if claims else []),
-    ):
-        place = next((number for number, item in enumerate(items, 1) if item.id == ref), None)
-        if place is not None:
-            return f"{ROLE_NAMES[AssetRole.BRIEF]}: {kind} {place}"
+    places = claim_places(pack)
+    if ref in places:
+        return places[ref]
     texts = {text.id: text for text in pack.source_texts} if pack else {}
     if ref in texts:
         return source_view(ref, texts[ref])["label"]

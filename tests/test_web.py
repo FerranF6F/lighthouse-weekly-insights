@@ -300,7 +300,11 @@ def test_fr22_a_run_on_a_sample_folder_shows_the_whole_pack(client, backend, set
     assert backend.run_calls[0]["folder"] == settings.sample_folders[0] and screen["folder"] == "sample:week"
     assert pack["draft"]["body"][APPROVAL_MODE_INDEX]["sources"][0]["label"].startswith("blog post: 4.")
     assert pack["draft"]["body"][PP1_INDEX]["sources"] == [
-        {"id": "PP1", "label": "proof point PP1", "text": next(t.text for t in kit_source_texts() if t.id == "PP1")}
+        {
+            "id": "PP1",
+            "label": "positioning brief: proof point 1",
+            "text": next(t.text for t in kit_source_texts() if t.id == "PP1"),
+        }
     ]
     labels = [source["label"] for source in pack["draft"]["body"][6]["sources"]]
     assert labels == ["call_005 (call export)", "call_018 (call export)"]

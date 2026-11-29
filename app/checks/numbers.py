@@ -33,13 +33,13 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from fractions import Fraction
 
 from ..contracts import AssetRole, Check, CheckStatus, ClaimsRegister, ProofPoint, SourceText
 from ..text import comparable, is_verbatim
-from .parts import Part, make_check, occurrences, traced, visible
+from .parts import Part, claim_name, make_check, occurrences, traced, visible
 
 GREEN, WARNING, AMBER, RED = CheckStatus.GREEN, CheckStatus.WARNING, CheckStatus.AMBER, CheckStatus.RED
 
@@ -285,17 +285,24 @@ class Sources:
 
     texts: dict[str, SourceText]
     numbers: dict[str, set[tuple[str, str, str]]]
+    places: dict[str, int] = field(default_factory=dict)  # each proof point's place in the brief, from 1
 
     def label(self, source_id: str) -> str:
-        """How a reason names a source, in plain words: a section by its document and its first line (its heading)."""
+        """How a reason names a source, in plain words: a section by its document and its first line (its heading),
+        a proof point by its place in the brief."""
         text = self.texts[source_id]
         if _is_proof_point(text):
-            return f"proof point {source_id}"
+            return self.name(source_id)
         if text.kind == "call":
             return f"call {source_id}"
         document = ROLE_NAMES.get(text.role, "a document")
         lines = text.text.strip().splitlines()
         return f'{document} ("{lines[0][:60]}")' if lines else document
+
+    def name(self, proof_point_id: str) -> str:
+        """A proof point as a reason names it: "the brief's proof point 1"."""
+        place = self.places.get(proof_point_id)
+        return claim_name(place) if place else f"the brief's proof point {proof_point_id}"
 
     def holding(self, number: Number, ids: Iterable[str]) -> list[str]:
         """The ids, among the given ones, of the sources that hold the number."""
@@ -312,10 +319,12 @@ class Sources:
         return text is not None and text.kind == "call"
 
 
-def index_sources(source_texts: list[SourceText]) -> Sources:
+def index_sources(source_texts: list[SourceText], proof_points: list[ProofPoint] = ()) -> Sources:
+    """The week's citable texts and their numbers; `proof_points`, in the brief's order, give each its place."""
     return Sources(
         texts={text.id: text for text in source_texts},
         numbers={text.id: {n.key for n in find_numbers(text.text)} for text in source_texts},
+        places={point.id: place for place, point in enumerate(proof_points, 1)},
     )
 
 
@@ -397,11 +406,11 @@ def _against_proof_point(
     missing = _missing(proof_point, part.text)
     wording, approver = f'"{proof_point.wording}"', owner or "the owner of the brief"
     if kept_at:
-        claim, rephrase = f'"{span}" is proof point {proof_point.id}', ""
+        claim, rephrase = f'"{span}" is {sources.name(proof_point.id)}', ""
     elif number.states_result:
-        claim, rephrase = f'"{span}" matches proof point {proof_point.id}', ""
+        claim, rephrase = f'"{span}" matches {sources.name(proof_point.id)}', ""
     else:  # a count or a duration that only reads like the proof point's number
-        claim = f'"{span}" reads like proof point {proof_point.id}\'s "{match.phrase}"'
+        claim = f'"{span}" reads like the "{match.phrase}" of {sources.name(proof_point.id)}'
         rephrase = "If this is not that result, rephrase it; if it is, "
     if missing:
         listed = ", ".join(f'"{element}"' for element in missing)
@@ -428,7 +437,7 @@ def _unapproved(part: Part, number: Number, sources: Sources, owner: str, rule: 
     if number.kind == "unread":
         claim = f'"{span}" is written in a form code cannot read, so no proof point approves it'
     elif outside:
-        claim = f'"{span}" states a result, but it is not the one in proof point {outside}\'s approved wording here'
+        claim = f'"{span}" states a result, but not the one in the approved wording of {sources.name(outside)} here'
     else:
         claim = f'"{span}" states a result that no proof point approves'
     cited = sources.holding(number, part.cited)
