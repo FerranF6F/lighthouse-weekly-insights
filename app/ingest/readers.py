@@ -8,10 +8,14 @@ and one record per non-empty row, every value as text and dates as YYYY-MM-DD.
 Text that Word hides, with the "hidden" font property set on the text itself or through its style, is kept out of
 the sections and listed in the asset's `hidden`, as written: a person reading the file never sees it, so it cannot be
 a genuine part of the email's sources, and the reviewer is shown it (FR-08). A hidden paragraph mark hides no text (it
-only joins the paragraph to the next one), so it is not looked at. Not covered: text made invisible in other ways,
-such as white text, a tiny font or text behind an image, which reads as visible text and goes through the same
-screen as any other line. Headers, footers, footnotes, comments, text boxes and tracked changes are not read at all,
-hidden or not.
+only joins the paragraph to the next one), so it is not looked at. Not covered:
+- "hidden" set in the document's defaults or in a table style: such text reads as visible;
+- Word's toggle rule, by which "hidden" set in both the character style and the paragraph style cancels out: code
+  treats such text as hidden, which fails safe (it is shown to the reviewer instead of reaching a model);
+- text made invisible in other ways, such as white text, a tiny font or text behind an image: it reads as visible
+  text and goes through the same screen as any other line;
+- headers, footers, footnotes, comments, text boxes, content controls and tracked changes, which are not read at
+  all, hidden or not.
 
 A file that cannot be read, because of its type or because it is damaged, does not stop the run: it comes back as
 not an email asset, with the reason in plain words, so the reviewer sees it (constitution, principle 4).
@@ -128,13 +132,16 @@ def _runs(item: Run | Hyperlink) -> list[Run]:
 
 def _is_hidden(run: Run, paragraph: Paragraph) -> bool:
     """Whether Word hides the run: its own formatting says so or, when it says nothing, its character style or the
-    paragraph's style does, or a style either one is based on."""
+    paragraph's style does, or a style either one is based on. A file can base a style on itself, or two styles on
+    each other, so each chain stops at a style it has already seen instead of going round for ever."""
     if run.font.hidden is not None:
         return run.font.hidden
     for style in (run.style, paragraph.style):
-        while style is not None:
+        seen: set[str] = set()
+        while style is not None and style.style_id not in seen:
             if style.font.hidden is not None:
                 return style.font.hidden
+            seen.add(style.style_id)
             style = style.base_style
     return False
 

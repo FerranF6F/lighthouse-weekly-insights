@@ -4,11 +4,14 @@ Deciding what each file is for is tested with role detection."""
 
 from __future__ import annotations
 
+import threading
+
 import docx
+import pytest
 from docx.enum.style import WD_STYLE_TYPE
 from docx.oxml import OxmlElement
 
-from app.contracts import AssetRole
+from app.contracts import Asset, AssetRole
 from app.ingest.readers import read_asset
 
 from .conftest import KIT_DIR, REPO_ROOT
@@ -68,6 +71,40 @@ def test_fr08_text_hidden_in_word_is_kept_out_of_the_sections_and_listed_as_writ
         "(a hidden note in a cell)",
         "Hidden link text.",
     ]
+
+
+def test_fr08_hidden_text_in_a_merged_table_cell_is_listed_once(tmp_path):
+    document = docx.Document()
+    table = document.add_table(rows=2, cols=3)
+    table.cell(0, 0).merge(table.cell(1, 0)).paragraphs[0].add_run("Hidden down two rows.").font.hidden = True
+    table.cell(0, 1).merge(table.cell(0, 2)).paragraphs[0].add_run("Hidden across two columns.").font.hidden = True
+    table.cell(1, 1).text = "Visible."
+    path = tmp_path / "merged.docx"
+    document.save(str(path))
+
+    asset = read_asset(path)
+
+    assert asset.hidden == ["Hidden down two rows.", "Hidden across two columns."]  # the library repeats merged cells
+    assert asset.sections[0].lines == [" | Visible. | "]
+
+
+@pytest.mark.parametrize("styles", ["one style based on itself", "two styles based on each other"])
+def test_fr08_a_style_that_loops_back_on_itself_is_read_without_hanging(tmp_path, styles):
+    document = docx.Document()
+    first = document.styles.add_style("Loop one", WD_STYLE_TYPE.PARAGRAPH)
+    second = document.styles.add_style("Loop two", WD_STYLE_TYPE.PARAGRAPH) if styles.startswith("two") else first
+    first.base_style, second.base_style = second, first
+    document.add_paragraph("A line in a style that loops.", style="Loop one")
+    path = tmp_path / "loop.docx"
+    document.save(str(path))
+    read: list[Asset] = []
+
+    reader = threading.Thread(target=lambda: read.append(read_asset(path)), daemon=True)
+    reader.start()
+    reader.join(timeout=30)
+
+    assert not reader.is_alive(), "reading the file hangs"
+    assert (read[0].sections[0].lines, read[0].hidden) == (["A line in a style that loops."], [])
 
 
 def test_fr08_the_week_b_blog_paragraph_hidden_in_word_is_listed_and_not_in_its_sections():
