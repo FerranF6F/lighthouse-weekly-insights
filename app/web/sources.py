@@ -157,7 +157,7 @@ def signal_view(
 
 def _label(kind: SignalKind, evidence: Evidence, pack: ReviewPack | None, file_name: str) -> str:
     """Where the evidence comes from, in words. An overdue source's evidence is the date it was last updated
-    (`knowledge.sources`), so it says so as a date: "positioning brief: last updated 14 August 2026"."""
+    (`knowledge.sources`), so it says so as a date: "positioning brief: last updated 3 March 2025"."""
     label = evidence_label(evidence.ref, pack, file_name)
     if kind is SignalKind.SOURCE_OVERDUE:
         try:
