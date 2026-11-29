@@ -467,6 +467,53 @@ def test_fr22_only_a_sample_folder_or_an_upload_can_be_named(client, backend):
     assert backend.run_calls == []
 
 
+def test_fr01_a_very_long_file_name_is_refused_in_plain_words_and_nothing_is_kept(client, backend, settings):
+    name = "a" * 295 + ".docx"  # 300 characters, as the red team sent (F10)
+
+    response = client.post("/api/runs", files=[("files", (name, b"x"))], data={"cta_url": LINK})
+
+    detail = response.json()["detail"]
+    assert response.status_code == 400 and f"may have at most {folders.MAX_NAME}" in detail and "shorter name" in detail
+    assert name not in detail  # the name is cut, so the message stays readable
+    assert not (settings.data_dir / "uploads").exists() and backend.run_calls == []
+
+
+def test_fr01_a_file_the_server_cannot_store_is_refused_and_leaves_no_half_written_folder(
+    client, backend, settings, monkeypatch
+):
+    write = folders._write_new
+
+    def disk_refuses(path, content):  # the first file is written, the disk refuses the second
+        if path.name == "calls.xlsx":
+            raise OSError(36, "File name too long")
+        write(path, content)
+
+    monkeypatch.setattr(folders, "_write_new", disk_refuses)
+    files = [("files", ("brief.docx", b"brief")), ("files", ("calls.xlsx", b"calls"))]
+
+    response = client.post("/api/runs", files=files, data={"cta_url": LINK})
+
+    assert response.status_code == 400
+    assert response.json()["detail"].startswith('The file "calls.xlsx" could not be saved on the server. Give the')
+    assert list((settings.data_dir / "uploads").iterdir()) == [] and backend.run_calls == []
+
+
+def test_fr01_two_sample_folders_with_the_same_name_are_told_apart_by_their_path(backend, tmp_path):
+    week_b, week_c, kit = tmp_path / "week-b" / "assets", tmp_path / "week-c" / "assets", tmp_path / "kit"
+    for folder in (week_b, week_c, kit):
+        folder.mkdir(parents=True)
+    settings = fast_settings(data_dir=tmp_path / "data", sample_folders=(week_b, week_c, kit, week_b), cta_url=LINK)
+    client = TestClient(create_app(settings))
+
+    samples = client.get("/api/setup").json()["samples"]
+    chosen = client.post("/api/runs", data={"folder": "sample:week-c/assets"})
+
+    assert [sample["name"] for sample in samples] == ["week-b/assets", "week-c/assets", "kit"]  # each listed once
+    assert [sample["ref"] for sample in samples] == ["sample:week-b/assets", "sample:week-c/assets", "sample:kit"]
+    assert chosen.status_code == 200 and backend.run_calls[0]["folder"] == week_c
+    assert client.post("/api/runs", data={"folder": "sample:assets"}).status_code == 400  # no longer ambiguous
+
+
 def test_fr21_only_a_web_link_is_taken_for_the_button(client, backend):
     for link in ("javascript:alert(1)", "ftp://example.com/file", "example.com/blog", "https://", "http://["):
         response = client.post("/api/runs", data={"folder": "sample:week", "cta_url": link})
