@@ -1,0 +1,202 @@
+<!doctype html>
+<!--
+  The Marketing OS · the approvals inbox (FR-24, FR-30).
+  One page, plain JavaScript, apart from the review screen. It lists what an app asked a claim's owner to approve and
+  sends back only the owner's decision; the server records it once. Every text of a request is inserted as text
+  (textContent), never as HTML, because a claim, its sentence and its sources come from the week's files.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Approvals inbox</title>
+<style>
+  :root {
+    --ink: #1d2433; --muted: #5b6475; --line: #d9dee7; --paper: #ffffff; --page: #f4f6f9;
+    --red: #b42318; --red-bg: #fef3f2; --amber: #b54708; --amber-bg: #fffaeb;
+    --green: #067647; --green-bg: #ecfdf3; --accent: #1f4e8c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--page); }
+  header { background: var(--ink); color: #fff; padding: 12px 20px; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; }
+  header span { color: #c7cdd8; font-size: 13px; }
+  header a { color: #fff; font-size: 13px; margin-left: auto; }
+  main { max-width: 900px; margin: 0 auto; padding: 16px 20px 80px; }
+  section { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; }
+  label { font-weight: 600; }
+  select { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); min-width: 220px; }
+  button { font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: #fff; color: var(--accent); }
+  button:disabled { background: #98a2b3; border-color: #98a2b3; color: #fff; cursor: not-allowed; }
+  .filters { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; }
+  .filters > div { display: flex; gap: 8px; align-items: center; }
+  .status-line { margin-top: 10px; color: var(--muted); min-height: 1.4em; }
+  .status-line.error { color: var(--red); }
+  .request { border-left: 4px solid var(--amber); }
+  .request.approved { border-left-color: var(--green); }
+  .request.rejected { border-left-color: var(--red); }
+  .what { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .what b { color: var(--ink); }
+  .claim { font-size: 16px; margin-bottom: 6px; }
+  .small-head { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-top: 8px; }
+  blockquote { margin: 4px 0 8px; padding: 6px 12px; border-left: 3px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .sentence { background: var(--amber-bg); }
+  details.sources { font-size: 13px; color: var(--muted); }
+  details.sources blockquote { color: var(--ink); }
+  .muted { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .actions { display: flex; gap: 10px; margin-top: 10px; }
+  .decision { font-weight: 600; margin: 8px 0 0; }
+  .request.approved .decision { color: var(--green); }
+  .request.rejected .decision { color: var(--red); }
+</style>
+</head>
+<body>
+<header><h1>Marketing OS · Approvals inbox</h1><span>Claims that wait on their owner before an email can go out</span><a href="/">Weekly Insights review</a></header>
+<main>
+  <section>
+    <div class="filters">
+      <div><label for="owner">Requests for</label><select id="owner"></select></div>
+      <div><input type="checkbox" id="decided"><label for="decided">Show decided requests too</label></div>
+    </div>
+    <div class="status-line" id="status"></div>
+  </section>
+  <div id="requests"></div>
+</main>
+
+<script>
+"use strict";
+
+const state = { owner: "", decided: false };
+const $ = (id) => document.getElementById(id);
+const STATUS_WORDS = { pending: "Waiting for a decision", approved: "Approved", rejected: "Rejected" };
+
+// Build an element; strings become text nodes, so nothing from a request is ever read as HTML. Children may be
+// nested lists (a list of [label, text] pairs), so they are flattened to any depth.
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "class") node.className = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (value === true) node.setAttribute(key, "");
+    else if (value !== false && value !== null && value !== undefined) node.setAttribute(key, value);
+  }
+  for (const child of children.flat(Infinity)) {
+    if (child !== null && child !== undefined && child !== false) node.append(child);
+  }
+  return node;
+}
+
+async function api(method, url, body) {
+  const options = { method };
+  if (body !== undefined) { options.body = JSON.stringify(body); options.headers = { "Content-Type": "application/json" }; }
+  const response = await fetch(url, options);
+  let data = {};
+  try { data = await response.json(); } catch { data = {}; }
+  if (!response.ok) {
+    const message = typeof data.detail === "string" ? data.detail : "The server could not do this. Try again.";
+    throw Object.assign(new Error(message), { status: response.status, data });
+  }
+  return data;
+}
+
+function setStatus(text, isError = false) {
+  $("status").textContent = text;
+  $("status").classList.toggle("error", isError);
+}
+
+// The filter lives in the address, so a link can open the inbox for one owner: /inbox#owner=PMM
+function readAddress() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  state.owner = params.get("owner") || "";
+  state.decided = params.get("decided") === "1";
+}
+
+function writeAddress() {
+  const params = new URLSearchParams();
+  if (state.owner) params.set("owner", state.owner);
+  if (state.decided) params.set("decided", "1");
+  history.replaceState(null, "", params.toString() ? `#${params}` : location.pathname);
+}
+
+async function load() {
+  const params = new URLSearchParams();
+  if (state.owner) params.set("owner", state.owner);
+  if (state.decided) params.set("decided", "true");
+  try {
+    const data = await api("GET", `/api/approvals?${params}`);
+    renderFilters(data.owners);
+    renderRequests(data.requests);
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+}
+
+function renderFilters(owners) {
+  const names = !state.owner || owners.includes(state.owner) ? owners : [...owners, state.owner];
+  $("owner").replaceChildren(el("option", { value: "" }, "Every owner"), ...names.map((name) => el("option", { value: name }, name)));
+  $("owner").value = state.owner;
+  $("decided").checked = state.decided;
+}
+
+function renderRequests(requests) {
+  if (!requests.length) {
+    const none = state.decided ? "No claim has been sent for approval yet." : "Nothing waits for a decision.";
+    $("requests").replaceChildren(el("section", { class: "muted" }, none));
+    return;
+  }
+  $("requests").replaceChildren(...requests.map(requestCard));
+}
+
+function requestCard(request) {
+  const run = request.run;
+  const card = el("section", { class: `request ${request.status}` },
+    el("div", { class: "what" }, el("b", {}, STATUS_WORDS[request.status] || request.status), el("span", {}, `For ${request.owner}`)),
+    el("div", { class: "claim" }, "Claim: ", el("b", {}, `“${request.claim}”`)),
+    el("div", { class: "small-head" }, "In this exact sentence"),
+    el("blockquote", { class: "sentence" }, request.sentence),
+    el("div", { class: "small-head" }, "Its sources"),
+    sourceList(request.sources),
+    el("p", { class: "muted" }, `Asked by ${request.asked_by} on ${request.asked} · run `,
+      el("a", { href: run.link }, run.id), run.as_of ? ` (as of ${run.as_of})` : "",
+      run.subject ? ` · subject “${run.subject}”` : ""));
+  if (request.status === "pending") {
+    card.append(el("div", { class: "actions" },
+      el("button", { type: "button", onclick: () => decide(request, "approved") }, "Approve this sentence"),
+      el("button", { type: "button", class: "secondary", onclick: () => decide(request, "rejected") }, "Reject it")));
+  } else {
+    card.append(el("p", { class: "decision" }, `${request.decided}.`));
+  }
+  return card;
+}
+
+function sourceList(sources) {
+  if (!sources.length) return el("p", { class: "muted" }, "The sentence cites no source.");
+  return el("details", { class: "sources", open: true }, el("summary", {}, sources.map((source) => source.label).join(" · ")),
+    sources.map((source) => [el("div", {}, el("b", {}, source.label)), source.text ? el("blockquote", {}, source.text) : null]));
+}
+
+async function decide(request, status) {
+  const question = status === "approved"
+    ? "Approve this exact sentence? The email can then go out with it. A decision cannot be undone."
+    : "Reject this sentence? The email's owner will have to rewrite or remove it. A decision cannot be undone.";
+  if (!confirm(question)) return;
+  document.querySelectorAll("#requests button").forEach((button) => { button.disabled = true; });
+  try {
+    await api("POST", `/api/approvals/${encodeURIComponent(request.id)}/decision`, { status });
+    setStatus(status === "approved"
+      ? "Approved. The email's owner sees the claim green when they reload the review."
+      : "Rejected. The email's owner sees that the sentence must be rewritten when they reload the review.");
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+  await load();
+}
+
+$("owner").addEventListener("change", () => { state.owner = $("owner").value; writeAddress(); setStatus(""); load(); });
+$("decided").addEventListener("change", () => { state.decided = $("decided").checked; writeAddress(); setStatus(""); load(); });
+readAddress();
+load();
+</script>
+</body>
+</html>

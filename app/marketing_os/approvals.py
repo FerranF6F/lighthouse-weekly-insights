@@ -106,7 +106,7 @@ def inbox(
     """The requests waiting on their owner's decision, oldest first, each with the id of the run that asked; with
     `include_decided`, the decided ones too, after them. With `owners`, only the requests whose owner contains one of
     these names, ignoring case: the rule by which an owner named in an asset maps to a team (FR-29), so "PMM" keeps
-    the requests for "PMM Independents". An empty name keeps everything."""
+    the requests for "PMM Nordics". An empty name keeps everything."""
     names = [name.strip().casefold() for name in owners if name.strip()]
     pending_only = "" if include_decided else "WHERE status = 'pending'"
     with closing(connect(settings)) as connection, connection:
