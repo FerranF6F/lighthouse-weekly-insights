@@ -1,0 +1,54 @@
+# GET /api/runs/{run_id} on the live server (port 8000, DATA_DIR=data/rt): no model request.
+
+> GET /api/runs/92f9ee63e676
+< HTTP 200
+pack.manual.checklist ("Still manual before sending"):
+  - Plain-text version reads well
+  - Images have alt text
+  - Seed test checked in two mail apps
+  - Sentence case, never all capitals.
+stored knowledge.rules.checklist (text, checked_by_app):
+  - Plain-text version reads well | False
+  - Every link opens the right page | True
+  - UTM parameters on every link | True
+  - Images have alt text | False
+  - Seed test checked in two mail apps | False
+  - Sentence case, never all capitals. | False
+pack.sources: [{"file_name": "pmm-guesthouses.docx", "role_label": "positioning brief", "version": "4.1", "last_updated": "2027-01-11", "owner": "Product Marketing (Guesthouses)", "status": "due", "note": "Due for its monthly review (owner: Product Marketing (Guesthouses)). It does not block approval."}, {"file_name": "house-style.docx", "role_label": "email rules", "version": "", "last_updated": "2026-12-09", "owner": "Demand Generation (email owner)", "status": "current", "note": ""}, {"file_name": "this-weeks-brief.docx", "role_label": "blog post", "version": "", "last_updated": "2027-02-01", "owner": "no owner", "status": "unknown", "note": "Its review date is unknown. It does not block approval."}]
+
+> GET /api/runs/7d14ff5698a3
+< HTTP 200
+pack.manual.checklist ("Still manual before sending"):
+  - Plain-text version reads well
+  - Images have alt text
+  - Seed test checked in two mail apps
+  - The guesthouses positioning brief decides messages, proof points and tone. If this page and the brief disagree, the brief wins.
+stored knowledge.rules.checklist (text, checked_by_app):
+  - Plain-text version reads well | False
+  - Every link opens the right page | True
+  - UTM parameters on every link | True
+  - Images have alt text | False
+  - Seed test checked in two mail apps | False
+  - The guesthouses positioning brief decides messages, proof points and tone. If this page and the brief disagree, the brief wins. | False
+pack.sources: [{"file_name": "pmm-guesthouses.docx", "role_label": "positioning brief", "version": "4.1", "last_updated": "2027-01-11", "owner": "Product Marketing (Guesthouses)", "status": "overdue", "note": "Overdue for its monthly review (owner: Product Marketing (Guesthouses)). It does not block approval; check it is still current."}, {"file_name": "house-style.docx", "role_label": "email rules", "version": "", "last_updated": "2026-12-09", "owner": "Lifecycle Marketing", "status": "overdue", "note": "Overdue for its quarterly review (owner: Lifecycle Marketing). It does not block approval; check it is still current."}, {"file_name": "this-weeks-brief.docx", "role_label": "blog post", "version": "", "last_updated": "2027-02-01", "owner": "no owner", "status": "unknown", "note": "Its review date is unknown. It does not block approval."}]
+
+> GET /api/runs/10058c9b6d53
+< HTTP 200
+pack.manual.checklist ("Still manual before sending"):
+  - Plain-text version reads well
+  - Every link opens the right page
+  - Images have alt text
+  - Seed test checked in two mail apps
+  - Sentence case, never all capitals.
+  - It must not repeat the subject line.
+  - The label starts with a verb.
+stored knowledge.rules.checklist (text, checked_by_app):
+  - Plain-text version reads well | False
+  - Every link opens the right page | False
+  - UTM parameters on every link | True
+  - Images have alt text | False
+  - Seed test checked in two mail apps | False
+  - Sentence case, never all capitals. | False
+  - It must not repeat the subject line. | False
+  - The label starts with a verb. | False
+pack.sources: [{"file_name": "pmm-guesthouses.docx", "role_label": "positioning brief", "version": "4.1", "last_updated": "2027-01-11", "owner": "Product Marketing (Guesthouses)", "status": "due", "note": "Due for its monthly review (owner: Product Marketing (Guesthouses)). It does not block approval."}, {"file_name": "house-style.docx", "role_label": "email rules", "version": "", "last_updated": "2026-12-09", "owner": "Demand Generation (email owner)", "status": "current", "note": ""}, {"file_name": "this-weeks-brief.docx", "role_label": "blog post", "version": "", "last_updated": "2027-02-01", "owner": "no owner", "status": "unknown", "note": "Its review date is unknown. It does not block approval."}]

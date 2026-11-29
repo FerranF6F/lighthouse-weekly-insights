@@ -1,0 +1,20 @@
+$ python -m app.cli check-draft --run 92f9ee63e676 fixtures\redteam\drafts\week-b\G7.json
+exit code: 1
+Week: run 92f9ee63e676 · as of 2027-02-05 · audience: Guesthouses
+Second read: did not run, so approval stays blocked. The offline model has no recorded answer for the step 'second_read' on these files. It only replays answers recorded for the same files; use the real model for new files.
+Checks: 5 red, 1 amber, 2 warning, 5 green
+  RED     draft     FR-15   The body has 139 words; the rules ask for 90–120. Next: Shorten the body.
+  RED     draft     FR-15   The draft uses 1 proof point (PP1); the rules ask for 2. Next: Add an approved proof point.
+  RED     body 4    FR-16   "9%" "9%" is proof point PP1, but the sentence leaves out "Quorvanta winter occupancy study 2026", "guesthouses with 5 to 15 rooms", "n=412". Next: Add what is missing, or remove the number.
+  RED     body 5    FR-16   "twice" "twice" states a result that no proof point approves, and no source this sentence cites holds it. It appears in the blog post ("Let gap-night alerts do the watching"), which this sentence does not cite. Next: Remove the number, or use an approved proof point with all its limiting elements.
+  RED     body 6    FR-19   "effortless" "effortless" is a word not to use (banned by the brief). Next: Use another word.
+  AMBER   body 3    FR-16   "four times" "four times" reads like proof point PP3's "four times a", in other wording: the brief's owner approves the new wording. Next: If this is not that result, rephrase it; if it is, ask Product Marketing (Guesthouses) to approve this sentence, or use the approved wording, "Nochtara refreshes your rates four times a day.". Approver: Product Marketing (Guesthouses).
+  WARNING body 4    FR-16   "2025" "2025" appears in the brief ("Change log"), which this sentence does not cite. Next: Cite its source.
+  WARNING body 4    FR-16   "96" "96" appears in the brief ("Change log"), which this sentence does not cite. Next: Cite its source.
+  GREEN   subject   FR-15   "Fill the quiet nights between stays" 35/38 characters.
+  GREEN   preview   FR-15   "Small fixes for the midweek lull, ready before spring." 54/80 characters.
+  GREEN   greeting  FR-15   "Hello {{ contact.firstname }}," The greeting matches the rules.
+  GREEN   sign_off  FR-15   "Until next week, The Quorvanta team" The sign-off matches the rules.
+  GREEN   cta       FR-15   "Read" The button starts with the verb "Read".
+Second-read flags: none
+Approval: blocked (5 red, 1 amber).
