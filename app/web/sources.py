@@ -33,6 +33,7 @@ KIND_WORDS = {
     SignalKind.REP_ISSUE: "A rep said something not allowed or wrong",
     SignalKind.OUTDATED_ANSWERS: "Rep answers are out of date",
     SignalKind.ACTION_REQUEST: "A reply asks for an action",
+    SignalKind.SOURCE_WITHOUT_OWNER: "A source names no owner",
 }
 
 
