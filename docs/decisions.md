@@ -317,3 +317,17 @@ A source is due in the 14 days before its next review, or in the last half of it
 3 days for a weekly source, so a weekly source is current for most of its week. Why: with a fixed 14-day window, a
 weekly source (D-39) was due from the day it was updated and could never show as current, which W4.2 found while
 building FR-04 for every source. Quarterly, monthly and yearly sources keep the 14-day window.
+
+**D-41 · Four changes from the phase-2 case review, approved by the user.**
+The case review of the Marketing OS layer (W4.4, 2026-11-29) found every function on a screen with real data, and two
+phrases of the case only half shown. The user approved, on the condition that each change follows the case and none
+goes against it. (1) FR-27: the teams that approve an app's claims or own a source it reads see its runs read-only in
+My work; the case's third OS function is "teams hear about work when it is planned, not when it is published", and
+before this change PMM's My work said "nothing in progress" beside three claims to approve. (2) FR-04 and D-39: the
+blog post is owned by the content team, a stated assumption in `config/sources.toml`, since the case has the email
+owner agree the blog with "the content team"; it has no review rhythm, because a post is published once. (3) FR-29:
+a source that names no owner is a signal to the email's owner team; the case says "each source has an owner", and
+its audit found "static copies of briefs and style guides", which is what the kit's rules document is. (4) FR-29:
+every signal says what to do next, as every check of the draft already does; the case's fourth function is "flags
+what needs action". Signal titles and source labels also use the brief's own words ("key message 2", "proof point
+1"), never the ids code gives them (NFR-07).

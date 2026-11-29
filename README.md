@@ -5,7 +5,9 @@ previous email). The app writes the Weekly Insights draft and hands it over with
 owner can trust it and send it. A thin Marketing OS layer around it shows sources with owners, signals routed to their
 owners, and the PMM approval hand-off.
 
-Status: wave 0 (foundations). How it works: `docs/design.md`. What it must do: `docs/spec.md`.
+Status: the email app and the Marketing OS layer are built (waves 0 to 4); the full README comes with the memo.
+How it works: `docs/design.md`. What it must do: `docs/spec.md`. The "View as" team selector stands in for single
+sign-on: it is not access control.
 
 ## Set up
 

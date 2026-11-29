@@ -282,7 +282,9 @@ fallback appears in it.
 ## Thin Marketing OS
 
 **FR-27 · View as a team, and My work.** A selector switches team; which apps each team sees comes from a
-configuration file. My work shows the selected team's items in progress and what waits on whom. Acceptance: Field
+configuration file. My work shows the selected team's items in progress and what waits on whom. It also shows,
+read-only, the week's runs of an app to the teams that approve its claims or own a source it reads, so they hear
+about the work while it is planned, not when it is sent (D-41). Acceptance: Field
 Marketing does not see the email app; after an Ask PMM, Demand Generation sees the Weekly Insights draft with "1
 approval waiting on Product Marketing" (the team's configured name).
 
@@ -300,10 +302,12 @@ evidence. Routing comes from the teams configuration, which follows this table:
 | A rep statement that is not allowed or wrong | FR-11 | Sales enablement |
 | Rep answers made outdated by a product fact | FR-10 | Sales enablement |
 | A reply to the previous email that asks for an action | FR-32 | the email's owner |
+| A source that names no owner, in its document or the sources configuration (D-41) | FR-04 | the email's owner |
 
 An owner named in an asset maps to a team when it contains one of that team's names in the teams configuration ("PMM
 Independents" maps to the team named "PMM"); an owner that matches no team goes to the email's owner team, with a note.
-A team also sees, for information, the signals about the sources its apps use. Signals are stored: a signal seen again
+A team also sees, for information, the signals about the sources its apps use. Each signal says, in plain words,
+what its owner should do next (D-41). Signals are stored: a signal seen again
 in a later run updates its count and last-seen date instead of being duplicated. Acceptance (kit): PMM gets the
 contradicted PMS claim, the contested "only … local event demand data" message, approval mode missing from the brief and
 the overdue brief; Sales enablement gets the rep guarantees, the roadmap statement, the guardrails mix-up and the
