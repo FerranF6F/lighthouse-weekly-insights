@@ -791,6 +791,11 @@ $("sample").addEventListener("change", () => { $("source-sample").checked = true
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && state.texts && !state.busy) recheck();
 });
+// Another run named in the address (a link to it, or the address typed): open it, as a page load would.
+window.addEventListener("hashchange", () => {
+  const runId = hashParams().get("run");
+  if (runId && (!state.pack || runId !== state.pack.run_id)) reopen();
+});
 loadSetup().catch((error) => setStatus("status", error.message, true)).then(reopen);
 </script>
 </body>

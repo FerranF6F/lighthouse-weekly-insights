@@ -236,9 +236,12 @@ function teamQuery() { return shell.team ? `?team=${encodeURIComponent(shell.tea
 function rememberTeam(id) { try { localStorage.setItem(TEAM_KEY, id); } catch { /* no storage: the address keeps it */ } }
 function rememberedTeam() { try { return localStorage.getItem(TEAM_KEY) || ""; } catch { return ""; } }
 
-// The run this tab has open, so that "Weekly Insights" in the sidebar brings the owner back to it.
+// The run this tab has open, so that "Weekly Insights" in the sidebar brings the owner back to it, from any page and
+// from the review screen itself (where a link that only kept the team would drop the run from the address).
 function rememberRun(runId, folder) {
   try { sessionStorage.setItem(RUN_KEY, new URLSearchParams({ run: runId, folder }).toString()); } catch { /* the link opens the start */ }
+  const link = $("nav-weekly_email");
+  if (link) link.href = withTeam(`/#${new URLSearchParams({ run: runId, folder })}`);
 }
 function rememberedRun() { try { return sessionStorage.getItem(RUN_KEY) || ""; } catch { return ""; } }
 
@@ -320,7 +323,7 @@ function appName(id) { return shell.names[id] || (APPS.find((app) => app.id === 
 function drawApps(team) {
   const shown = APPS.filter((app) => !team || team.apps.includes(app.id));
   const href = (app) => {
-    const run = app.id === "weekly_email" && shell.app !== "weekly_email" ? rememberedRun() : "";
+    const run = app.id === "weekly_email" ? rememberedRun() : "";
     const path = run ? `/#${run}` : app.href;
     return team ? withTeam(path) : path;
   };
