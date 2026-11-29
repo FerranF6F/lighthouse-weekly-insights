@@ -364,7 +364,7 @@ function partRow(name, index, label, part) {
   const text = typeof part === "string" ? part : part.text;
   const key = partKey(name, index);
   const limit = state.pack.limits[name];
-  const counter = limit ? el("span", { id: `count-${key}` }, `${text.length}/${limit} characters`) : null;
+  const counter = limit ? el("span", { id: `count-${key}` }, `${[...text].length}/${limit} characters`) : null;
   const input = el("textarea", { id: `text-${key}`, rows: 1, "aria-label": label, oninput: (event) => edited(name, index, event.target) });
   input.value = text;
   const sources = typeof part === "string" ? null : sourceList(part.sources);
@@ -385,7 +385,7 @@ function edited(name, index, textarea) {
   if (name === "body") state.texts.body[index] = textarea.value; else state.texts[name] = textarea.value;
   const counter = $(`count-${partKey(name, index)}`);
   const limit = state.pack.limits[name];
-  if (counter) counter.textContent = `${textarea.value.length}/${limit} characters`;
+  if (counter) counter.textContent = `${[...textarea.value].length}/${limit} characters`;
   $("export").hidden = true;
   clearTimeout(state.timer);
   state.timer = setTimeout(recheck, 250);
@@ -403,13 +403,12 @@ async function recheck() {
 
 // ------------------------------------------------------------------ checks, Ask PMM and approval
 
-const STATUS_NAMES = { red: "red", amber: "amber", warning: "warning", green: "green" };
 const STATUS_RANK = { red: 0, amber: 1, warning: 2, green: 3 };
 
 function renderChecks(checks) {
   state.checks = checks;
   $("counts").replaceChildren(...Object.entries(checks.counts).map(([status, count]) =>
-    el("span", {}, el("span", { class: `dot ${status}` }), `${count} ${STATUS_NAMES[status]}`)));
+    el("span", {}, el("span", { class: `dot ${status}` }), `${count} ${status}`)));
   const shown = checks.checks.filter((check) => check.status !== "green");
   const passed = checks.checks.filter((check) => check.status === "green");
   const items = shown.map(checkCard);
@@ -490,7 +489,8 @@ function showExport(data) {
   $("export-preview").value = data.export.preview;
   $("export-html").value = data.export.html;
   $("export-preview-frame").srcdoc = data.export.html;
-  $("download").href = URL.createObjectURL(new Blob([data.export.html], { type: "text/html" }));
+  const file = `<!doctype html>\n<meta charset="utf-8">\n${data.export.html}`;  // a file opened alone needs its encoding
+  $("download").href = URL.createObjectURL(new Blob([file], { type: "text/html;charset=utf-8" }));
   const edits = data.edits.length === 1 ? "1 part edited" : `${data.edits.length} parts edited`;
   const minutes = data.minutes_to_approval === null ? "" : `, ${data.minutes_to_approval.toFixed(1)} minutes from draft to approval`;
   $("export-record").textContent = `Recorded: ${edits}${minutes}.`;

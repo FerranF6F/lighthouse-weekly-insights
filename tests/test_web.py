@@ -280,6 +280,14 @@ def test_fr22_the_page_holds_every_part_of_the_review_screen(client):
     assert "innerHTML" not in page  # the run's texts are inserted as text, never as HTML
 
 
+def test_fr22_the_page_counts_like_the_checker_and_the_download_declares_its_encoding(client):
+    script = client.get("/").text.split("<script>", 1)[1]
+
+    assert "[...text].length" in script and "[...textarea.value].length" in script  # characters, not UTF-16 units
+    assert ".value.length" not in script and "text.length" not in script.replace("[...text].length", "")
+    assert '<meta charset="utf-8">' in script  # the downloaded HTML file says it is UTF-8
+
+
 def test_fr22_a_run_on_a_sample_folder_shows_the_whole_pack(client, backend, settings):
     screen = start(client)
     pack, checks = screen["pack"], screen["checks"]
