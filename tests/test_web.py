@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -44,7 +45,6 @@ from app.marketing_os import approvals, runs
 from app.web import folders
 from app.web.edits import DraftTexts, draft_texts, owner_edits
 from app.web.export import hubspot_export
-from app.web.inbox import BAD_DECISION
 from app.web.server import create_app
 from app.web.view import evidence_words
 from app.weekly_email import pipeline
@@ -748,6 +748,8 @@ def test_fr30_the_inbox_says_who_asked_for_which_run_and_when(client):
     )
     assert item["run"] == {
         "id": "run-1",
+        "found": True,
+        "note": "",
         "as_of": KIT_AS_OF.isoformat(),
         "subject": example_draft().subject.text,
         "link": "/#run=run-1",
@@ -844,6 +846,49 @@ def test_fr30_a_rewritten_sentence_is_a_new_claim_and_the_rejected_words_stay_re
     assert written_back["blocked"]
 
 
+def test_fr30_an_approval_for_an_edited_sentence_shows_when_the_owner_checks_again(client, backend):
+    start(client)
+    sentence = example_draft().body[APPROVAL_MODE_INDEX].text
+    edited = texts(body={APPROVAL_MODE_INDEX: sentence.replace("one click", "a single click")})
+    checks = client.post("/api/runs/run-1/check", json=edited).json()
+    new_claim = next(check for check in checks["checks"] if check["requirement"] == "FR-18")
+    request = ask_owner(client, "run-1", new_claim["id"], edited)
+
+    decide(client, request["id"], "approved")
+    back = client.post("/api/runs/run-1/check", json=edited).json()  # what the review tab does when shown again
+    answer = client.post("/api/runs/run-1/approve", json=edited)
+
+    assert (request["run_id"], request["sentence"]) == ("run-1", edited["body"][APPROVAL_MODE_INDEX])
+    assert claim_of(back, new_claim["id"])["status"] == "green" and not back["blocked"]
+    assert answer.status_code == 200 and [edit.part for edit in backend.approvals[0][1]] == ["body"]
+
+
+def test_fr30_a_request_of_a_run_approved_without_it_is_closed(client, backend, settings):
+    screen = start(client)
+    request = ask_owner(client, "run-1", amber_id(screen["checks"]))
+    backend.record_approval("run-1", [], dt.datetime.now(dt.UTC), settings)  # for example, the sentence was removed
+
+    waiting = inbox(client)["requests"]
+    (closed,) = inbox(client, decided="true")["requests"]
+    answer = decide(client, request["id"], "approved")
+
+    assert waiting == [] and closed["status"] == "closed"
+    assert closed["decided"] == "Closed: the run was approved without this sentence, so nothing waits on this decision."
+    assert answer.status_code == 409 and answer.json()["detail"].startswith("Closed: the run was approved without")
+    assert approvals.get_request(request["id"], settings).status == "pending"  # nothing was decided
+
+
+def test_fr30_a_request_whose_run_is_gone_says_so_once(client, backend):
+    screen = start(client)
+    ask_owner(client, "run-1", amber_id(screen["checks"]))
+    del backend.packs["run-1"]
+
+    (item,) = inbox(client)["requests"]
+
+    assert (item["status"], item["sources"], item["run"]["found"]) == ("pending", [], False)
+    assert item["run"]["note"] == "The run that asked for this approval was not found, so its sources cannot be shown."
+
+
 def test_fr30_a_decision_on_an_unknown_decided_or_malformed_request_is_refused_in_plain_words(client):
     screen = start(client)
     request = ask_owner(client, "run-1", amber_id(screen["checks"]))
@@ -859,26 +904,69 @@ def test_fr30_a_decision_on_an_unknown_decided_or_malformed_request_is_refused_i
 
     assert unknown.status_code == 404 and unknown.json()["detail"].startswith("There is no approval request")
     assert [response.status_code for response in malformed] == [422] * 5
-    assert {response.json()["detail"] for response in malformed} == {BAD_DECISION}
+    details = [response.json()["detail"] for response in malformed]
+    assert all(detail.startswith("The server could not read what was sent (") for detail in details), details
+    assert "status: Input should be 'approved' or 'rejected'" in details[0] and "by: " in details[1]
     assert first.status_code == 200 and second.status_code == 409
     assert second.json()["detail"].startswith(f"This request was already decided: {BRIEF_OWNER} approved this")
 
 
+def test_fr30_input_no_route_can_read_is_refused_in_plain_words(client):
+    start(client)
+
+    extra = client.post("/api/runs/run-1/check", json={**texts(), "source_ids": ["PP1"]})
+    not_json = client.post("/api/runs/run-1/check", content=b"{oops", headers={"Content-Type": "application/json"})
+    not_a_flag = client.get("/api/approvals", params={"decided": "maybe"})
+
+    for response in (extra, not_json, not_a_flag):
+        assert response.status_code == 422 and isinstance(response.json()["detail"], str)
+        assert response.json()["detail"].endswith("Reload the page and try again.")
+    assert "source_ids: Extra inputs are not permitted" in extra.json()["detail"]
+    assert "it is not valid JSON" in not_json.json()["detail"] and "decided: " in not_a_flag.json()["detail"]
+
+
 def test_fr30_the_inbox_page_shows_every_text_from_a_request_as_text(client):
     page = client.get("/inbox")
+    common = client.get("/assets/common.js")
 
     assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
     for part in ("owner", "decided", "requests", "status"):
         assert f'id="{part}"' in page.text
     for markup in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "srcdoc"):
-        assert markup not in page.text  # a claim and its sentence come from the week's files
+        assert markup not in page.text and markup not in common.text  # claims and sentences come from the files
     script = page.text.split("<script>", 1)[1]
     assert "/api/approvals" in script and "/decision" in script
-    assert "children.flat(Infinity)" in script  # a list of [label, text] pairs is shown as elements, not "[object …]"
 
 
-def test_fr30_the_review_page_links_to_the_inbox(client):
-    assert 'href="/inbox"' in client.get("/").text
+def test_fr30_both_pages_share_one_script_and_one_style_sheet(client):
+    script, style = client.get("/assets/common.js"), client.get("/assets/common.css")
+
+    assert script.status_code == 200 and script.headers["content-type"].startswith("text/javascript")
+    assert style.status_code == 200 and style.headers["content-type"].startswith("text/css")
+    for page in (client.get("/").text, client.get("/inbox").text):
+        assert '<script src="/assets/common.js"></script>' in page and 'href="/assets/common.css"' in page
+    for name in ("page.html", "inbox.py", "..%2Fserver.py", "common.jsx"):
+        assert client.get(f"/assets/{name}").status_code == 404  # only the shared files are served
+
+
+class Links(HTMLParser):
+    """The links of a page, with their attributes."""
+
+    def __init__(self, page: str) -> None:
+        super().__init__()
+        self.links: list[dict[str, str | None]] = []
+        self.feed(page)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "a":
+            self.links.append(dict(attrs))
+
+
+def test_fr30_the_review_page_opens_the_inbox_in_another_tab(client):
+    (link,) = [link for link in Links(client.get("/").text).links if link.get("href") == "/inbox"]
+
+    assert link.get("target") == "_blank"  # the review tab, with the owner's edits, stays open
+    assert "noopener" in (link.get("rel") or "").split()
 
 
 def test_fr30_a_request_and_its_decision_survive_a_restart(settings):
@@ -1097,20 +1185,27 @@ def texts_of(draft: dict[str, Any], **changes: Any) -> dict[str, Any]:
 
 
 def test_fr23_the_kit_goes_from_its_folder_to_the_export(kit_app):
+    """The demo, through the real pipeline: every amber claim of the kit's draft, however many the recording gives,
+    goes to its owner with Ask PMM and is approved in the inbox (FR-24, FR-30); the reloaded review is green, and the
+    draft exports with tracked links (FR-23)."""
     client, settings = kit_app
     screen = client.post("/api/runs", data={"folder": "sample:kit", "cta_url": LINK}).json()
     run_id, draft = screen["pack"]["run_id"], screen["pack"]["draft"]
-    ambers = [check for check in screen["checks"]["checks"] if check["status"] == "amber"]
+    ambers = [check["id"] for check in screen["checks"]["checks"] if check["status"] == "amber"]
 
     blocked = client.post(f"/api/runs/{run_id}/approve", json=texts_of(draft))
-    for amber in ambers:
-        asked = client.post(f"/api/runs/{run_id}/ask", json={"check_id": amber["id"], "texts": texts_of(draft)})
-        assert asked.status_code == 200 and asked.json()["request"]["sentence"]
-    approve_all(settings, run_id)
+    asked = [ask_owner(client, run_id, check_id, texts_of(draft)) for check_id in ambers]
+    waiting = inbox(client)["requests"]
+    decisions = [decide(client, item["id"], "approved").status_code for item in waiting]
+    reloaded = client.get(f"/api/runs/{run_id}").json()["checks"]
     answer = client.post(f"/api/runs/{run_id}/approve", json=texts_of(draft))
 
     assert ambers and screen["checks"]["blocked"] and blocked.status_code == 409
-    assert answer.status_code == 200, answer.text
+    assert {item["id"] for item in waiting} == {request["id"] for request in asked}
+    assert all(item["claim"] and item["sentence"] and item["run"]["id"] == run_id for item in waiting)
+    assert decisions == [200] * len(ambers)
+    assert [claim_of(reloaded, check_id)["status"] for check_id in ambers] == ["green"] * len(ambers)
+    assert not reloaded["blocked"] and answer.status_code == 200, answer.text
     export = answer.json()["export"]
     assert (export["subject"], export["preview"]) == (draft["subject"]["text"], draft["preview"]["text"])
     assert f"{LINK}?utm_source=hubspot&amp;utm_medium=email&amp;utm_campaign=weekly-insights" in export["html"]
@@ -1130,26 +1225,3 @@ def test_fr33_an_edited_kit_draft_cannot_be_read_offline_so_approval_stays_block
     assert response.json()["message"].startswith("Approval stays blocked: the second read of your edited draft")
     assert "Try again" not in response.json()["message"]  # waiting does not give the offline model a recording
     assert runs.load_pack(run_id, settings).run.approved_at is None
-
-
-def test_fr30_the_kit_goes_from_ask_pmm_through_the_inbox_to_the_export(kit_app):
-    """The demo: every amber claim of the kit's draft, whatever the recording drafts, goes to its owner, who
-    approves it in the inbox; the reloaded review is green and the draft exports."""
-    client, settings = kit_app
-    screen = client.post("/api/runs", data={"folder": "sample:kit", "cta_url": LINK}).json()
-    run_id, draft = screen["pack"]["run_id"], screen["pack"]["draft"]
-    ambers = [check["id"] for check in screen["checks"]["checks"] if check["status"] == "amber"]
-    for check_id in ambers:
-        ask_owner(client, run_id, check_id, texts_of(draft))
-
-    waiting = inbox(client)["requests"]
-    decisions = [decide(client, item["id"], "approved").status_code for item in waiting]
-    reloaded = client.get(f"/api/runs/{run_id}").json()["checks"]
-    answer = client.post(f"/api/runs/{run_id}/approve", json=texts_of(draft))
-
-    assert ambers and len(waiting) == len(ambers) and {item["run"]["id"] for item in waiting} == {run_id}
-    assert all(item["claim"] and item["sentence"] for item in waiting)
-    assert decisions == [200] * len(ambers)
-    assert [claim_of(reloaded, check_id)["status"] for check_id in ambers] == ["green"] * len(ambers)
-    assert not reloaded["blocked"] and answer.status_code == 200, answer.text
-    assert answer.json()["export"]["html"] and runs.load_pack(run_id, settings).run.approved_at is not None
