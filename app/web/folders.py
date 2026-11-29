@@ -15,8 +15,14 @@ from pathlib import Path, PureWindowsPath
 from ..config import Settings
 
 UPLOADS = "uploads"
+MAX_FILES = 30  # files in one upload
+MAX_FILE_BYTES = 20 * 1024 * 1024  # 20 MB for each file
 _UPLOAD = re.compile(r"upload:([0-9a-f]{32})")
 _NOT_IN_A_NAME = re.compile(r'[:*?"<>|\x00-\x1f]')  # what Windows does not allow in a file name; ":" names a drive
+
+
+class UploadTooLargeError(ValueError):
+    """An upload over the limits: too many files, or a file too large."""
 
 
 def sample_folders(settings: Settings) -> list[dict[str, str]]:
@@ -30,7 +36,15 @@ def save_upload(files: list[tuple[str, bytes]], settings: Settings) -> str:
     reference. Only the last part of each name is kept, and a name Windows could read as another place (a drive, a
     character it does not allow) is refused, so no file lands outside that folder. Two files with the same name are
     refused too, as one would silently replace the other. Every name is checked before anything is written. Raises
-    ValueError, in plain words, for a name that is refused."""
+    ValueError, in plain words, for a name that is refused, and UploadTooLargeError for an upload over the limits."""
+    if len(files) > MAX_FILES:
+        raise UploadTooLargeError(f"You uploaded {len(files)} files; upload at most {MAX_FILES} files at once.")
+    for name, content in files:
+        if len(content) > MAX_FILE_BYTES:
+            raise UploadTooLargeError(
+                f'The file "{name}" is larger than {MAX_FILE_BYTES / 1024 / 1024:g} MB, the most one file may be. '
+                "Upload a smaller copy of it."
+            )
     folder_id = uuid.uuid4().hex
     folder = settings.data_dir / UPLOADS / folder_id
     names = [_file_name(name, folder) for name, _ in files]

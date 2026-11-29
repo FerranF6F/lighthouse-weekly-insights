@@ -97,7 +97,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(400, "Upload the week's files or pick a sample folder, not both.")
         try:
             if files:
-                uploaded = [(upload.filename or "", upload.file.read()) for upload in files]
+                # one byte over the limit is enough to know a file is too large
+                uploaded = [(upload.filename or "", upload.file.read(folders.MAX_FILE_BYTES + 1)) for upload in files]
                 folder = folders.save_upload(uploaded, settings)
             if not folder:
                 raise ValueError("Upload the week's files or pick a sample folder.")
@@ -105,6 +106,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             pack = pipeline.run_week(
                 path, settings=settings, audience=audience.strip(), roles=_roles(roles) or None, cta_url=cta_url.strip()
             )
+        except folders.UploadTooLargeError as error:
+            raise HTTPException(413, str(error)) from error
         except ValueError as error:  # also a role the pipeline refuses, for a file that is not in the folder
             raise HTTPException(400, str(error)) from error
         return {"folder": folder, **screen(pack)}

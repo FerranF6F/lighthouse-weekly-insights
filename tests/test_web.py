@@ -41,6 +41,7 @@ from app.ingest.readers import read_asset
 from app.llm.errors import LLMUnavailableError
 from app.marketing_os import approvals, runs
 from app.marketing_os.store import connect
+from app.web import folders
 from app.web.edits import DraftTexts, draft_texts, owner_edits
 from app.web.export import hubspot_export
 from app.web.server import create_app
@@ -361,6 +362,23 @@ def test_fr22_two_uploaded_files_with_the_same_name_are_refused_by_name(client, 
 
     assert response.status_code == 400 and '"Brief.docx"' in response.json()["detail"]
     assert not (settings.data_dir / "uploads").exists() and backend.run_calls == []
+
+
+def test_fr22_an_upload_over_the_limits_is_refused_with_413(client, backend, settings, monkeypatch):
+    too_many = [("files", (f"file{number}.docx", b"x")) for number in range(folders.MAX_FILES + 1)]
+    monkeypatch.setattr(folders, "MAX_FILE_BYTES", 10)  # the real limit is 20 MB
+    too_big = [("files", ("calls.xlsx", b"x" * 11))]
+
+    many = client.post("/api/runs", files=too_many, data={"cta_url": LINK})
+    big = client.post("/api/runs", files=too_big, data={"cta_url": LINK})
+
+    assert many.status_code == 413 and "at most 30 files" in many.json()["detail"]
+    assert big.status_code == 413 and '"calls.xlsx"' in big.json()["detail"]
+    assert not (settings.data_dir / "uploads").exists() and backend.run_calls == []
+
+
+def test_fr22_the_upload_limits_are_thirty_files_of_twenty_megabytes():
+    assert (folders.MAX_FILES, folders.MAX_FILE_BYTES) == (30, 20 * 1024 * 1024)
 
 
 def test_fr22_only_a_sample_folder_or_an_upload_can_be_named(client, backend):
