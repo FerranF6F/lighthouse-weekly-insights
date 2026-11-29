@@ -244,15 +244,17 @@ page. A change to a shape below goes through the lead.
 The screens should feel like the company's own tool. The brand comes from `config/brand.toml` and `config/brand/`
 (name, logo, colours, fonts), never from code, so another company is a change of that file (D-38).
 
-- **One shell for every page.** A header bar carries the logo, the product name ("Marketing OS"), the navigation
-  (My work, Weekly Insights, Approvals, Sources, Signals: only the apps the selected team sees) and the "View as"
-  selector. The selected team is kept in the address (`#team=…`) and remembered by the browser.
+- **One shell for every page.** A left sidebar carries the logo, the product name ("Marketing OS"), the "View as"
+  team selector at its top, and the apps the selected team sees (My work, Weekly Insights, Approvals, Sources,
+  Signals), each with its icon and a count of what waits. Under 1024 px it folds to icons. The selected team is
+  kept in the address (`#team=…`) and remembered by the browser.
 - **One job per screen, one primary action.** The review screen leads to "Approve and export"; the inbox to a
   decision; My work to the next thing to do. Secondary actions look secondary.
 - **Plain words.** No requirement ids, no internal terms ("limiting elements", "FR-18") on any screen: each check
   says what is wrong and what to do next, in the owner's words. Ids stay in the JSON and the command line.
 - **Status is never colour alone.** Red, amber, warning and green each have a colour, an icon and a word, and pass
-  WCAG 2.1 AA contrast. Status colours are distinct from the brand's orange, which marks the primary action.
+  WCAG 2.1 AA contrast. Status is shown as a pill (a soft tint of its colour, its icon and its word) everywhere it
+  appears, so it reads at a glance; pills are kept for status only. Status colours are distinct from the brand's orange, which marks the primary action.
 - **Every state is designed.** Loading, empty, error and "the model is unavailable" have their own message and next
   step; nothing shows a blank area or a raw error.
 - **Usable by keyboard and at tablet width.** Visible focus, labelled controls, headings in order, no horizontal
