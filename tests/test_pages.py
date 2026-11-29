@@ -592,6 +592,14 @@ def test_fr27_my_work_is_a_task_list_from_its_api(client):
     assert 'chip("work", item.status)' in script  # the status from the shared table
 
 
+def test_fr27_my_work_names_the_app_once_and_says_whom_a_run_waits_on_first(client):
+    script = page_script(client.get("/my-work").text)
+
+    assert "item.title.startsWith(`${name} · `) ? item.title.slice(name.length + 3)" in script  # "Independents"
+    assert "`${wait.team_name}: ${wait.what}`" in script  # "Product Marketing: 3 approvals", under "Waiting on"
+    assert "run.run_id" not in script  # an earlier run is named by when it was updated, also for a screen reader
+
+
 def test_fr27_my_work_items_give_the_week_they_are_for(tmp_path):
     settings = fast_settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache", sample_folders=(KIT_DIR,))
     client = TestClient(create_app(settings))

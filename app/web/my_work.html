@@ -98,8 +98,15 @@ function standing(item) {
     el("details", { class: "disclosure failed" }, el("summary", {}, "Details"), el("p", { class: "disclosure-body" }, FAILED, " ", reason)));
 }
 
+// Under "Waiting on": the team first, then what waits on it ("Product Marketing: 3 approvals").
 function waits(item) {
-  return item.waiting_on.length ? item.waiting_on.map((wait) => el("div", {}, `${wait.what} on ${wait.team_name}`)) : el("span", { class: "muted" }, "Nobody");
+  return item.waiting_on.length ? item.waiting_on.map((wait) => el("div", {}, `${wait.team_name}: ${wait.what}`)) : el("span", { class: "muted" }, "Nobody");
+}
+
+// What tells this item apart under the app's name: its title without the app's name ("Independents").
+function subtitle(item) {
+  const name = appName(item.app);
+  return item.title.startsWith(`${name} · `) ? item.title.slice(name.length + 3) : item.title === name ? "" : item.title;
 }
 
 function actionFor(item) {
@@ -109,13 +116,13 @@ function actionFor(item) {
 
 function weekRows({ latest: item, earlier }) {
   const week = el("time", { datetime: item.as_of || "" }, item.as_of ? formatDate(item.as_of, true) : "");
-  const cells = [el("div", { class: "muted small" }, item.title), week, standing(item), waits(item), actionFor(item)];
+  const cells = [subtitle(item) ? el("div", { class: "muted small" }, subtitle(item)) : null, week, standing(item), waits(item), actionFor(item)];
   if (!earlier.length) return [el("tr", {}, el("td", {}, el("b", {}, appName(item.app)), cells[0]), cells.slice(1).map((cell) => el("td", {}, cell)))];
   return rowThatOpens(appName(item.app), cells,
     el("div", {}, el("p", { class: "small muted" }, counted(earlier.length, "earlier run", "earlier runs")),
       el("ul", { class: "earlier" }, earlier.map((run) => el("li", {}, chip("work", run.status),
         el("span", { class: "small muted" }, `${run.title} · updated ${formatTime(run.updated_at)}`),
-        el("a", { class: "action small", href: withTeam(run.link) }, "Open", el("span", { class: "visually-hidden" }, ` run ${run.run_id}`)))))), 5);
+        el("a", { class: "action small", href: withTeam(run.link) }, "Open", el("span", { class: "visually-hidden" }, ` the run updated ${formatTime(run.updated_at)}`)))))), 5);
 }
 
 function emptyWeek() {
