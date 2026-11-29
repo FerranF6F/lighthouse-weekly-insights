@@ -5,6 +5,11 @@ otherwise there is no owner: the app never guesses one. A document states its ow
 right before the name ("Owner: …", "Maintained by …"); a byline is not one. The next review is the last update plus
 one rhythm period; a source is due in the 14 days before that date and overdue after it, on the configured "as of"
 date. An overdue source becomes a signal to its owner.
+
+The brief, the rules and the blog post are read with the model's help (`compile_source`). The call files and the
+previous email are sources too, built by code alone after that step (`with_every_source`), so the model's request
+does not change: their owner and rhythm come from the sources configuration only, since "Owner:" in a call is a
+speaker, and their last update from the file itself.
 """
 
 from __future__ import annotations
@@ -15,7 +20,19 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-from ..contracts import AssetRole, Evidence, Freshness, IgnoredKind, Signal, SignalKind, SourceInfo
+from ..config import Settings
+from ..contracts import (
+    Asset,
+    AssetRole,
+    Call,
+    Evidence,
+    Freshness,
+    IgnoredKind,
+    Knowledge,
+    Signal,
+    SignalKind,
+    SourceInfo,
+)
 from ..text import comparable
 from .answer import DocumentFacts
 from .dates import DUE_DAYS, next_review, read_date, read_rhythm, spoken
@@ -80,6 +97,61 @@ def compile_source(
         notes=check.copied(about.notes, document, "A note"),
     )
     return info, _overdue_signal(info)
+
+
+def with_every_source(
+    knowledge: Knowledge,
+    calls: list[Call],
+    call_assets: list[Asset],
+    previous_email: Asset | None,
+    app: str,
+    settings: Settings,
+) -> Knowledge:
+    """The knowledge with a source for each call file and for the previous email, the overdue signal of each, and
+    every source marked as read by the app (FR-04, FR-28, FR-29).
+
+    `calls` are the calls code read from the call files, whatever their segment: a source is shared by every app
+    (D-05), so its freshness cannot depend on one email's audience. A call file was last updated on its newest call;
+    the previous email on the first full date it states, since an email says when it was sent at its top. Without a
+    date the freshness is unknown."""
+    config = read_sources_config(settings.sources_config)
+    added = [_from_file(asset, _newest_call(asset, calls), config, settings.as_of) for asset in call_assets]
+    if previous_email is not None:
+        added.append(_from_file(previous_email, _first_date(previous_email), config, settings.as_of))
+    sources = [
+        source.model_copy(update={"used_by": list(dict.fromkeys([*source.used_by, app]))})
+        for source in [*knowledge.sources, *added]
+    ]
+    signals = [signal for source in added for signal in _overdue_signal(source)]
+    return knowledge.model_copy(update={"sources": sources, "signals": [*knowledge.signals, *signals]})
+
+
+def _newest_call(asset: Asset, calls: list[Call]) -> date | None:
+    """The date of the newest call read from the file, or None when none of its calls has a date."""
+    return max((call.date for call in calls if call.source_file == asset.file_name and call.date), default=None)
+
+
+def _from_file(asset: Asset, last_updated: date | None, config: dict[str, Any], as_of: date) -> SourceInfo:
+    """A source read by code alone: its owner and rhythm from the sources configuration, never from the file."""
+    configured = config.get(asset.role.value, {})
+    owner = str(configured.get("owner", "")).strip()
+    rhythm = read_rhythm(str(configured.get("review", "")))
+    return SourceInfo(
+        role=asset.role,
+        file_name=asset.file_name,
+        title=asset.title,
+        last_updated=last_updated,
+        owner=owner,
+        owner_from="config" if owner else "none",
+        review_rhythm=rhythm,
+        status=freshness(last_updated, rhythm, as_of),
+    )
+
+
+def _first_date(asset: Asset) -> date | None:
+    """The first full date a document states, in reading order: its title, then each heading and its lines."""
+    texts = [asset.title, *(text for section in asset.sections for text in (section.heading, *section.lines))]
+    return next((day for text in texts if (day := read_date(text))), None)
 
 
 def _labelled(owner: str, document: Document) -> bool:

@@ -60,8 +60,10 @@ from ..ingest import AssetsNotReadyError, ignored_assets, override_role, read_as
 from ..ingest.assets import ONE_PER_RUN
 from ..knowledge import compile_knowledge, knowledge_provenance
 from ..knowledge.answer import STEP as KNOWLEDGE_STEP
+from ..knowledge.sources import with_every_source
 from ..llm import LLMClient, LLMError, build_client
 from ..marketing_os.runs import load_pack, save_pack
+from ..marketing_os.signals import remember_signals
 from ..text import is_verbatim
 from ..voc import voice_of_customer
 from ..voc.request import STEP as VOC_STEP
@@ -80,6 +82,7 @@ from .screening import screened as screen
 from .second_read import STEP as SECOND_READ_STEP
 from .second_read import claim_check, second_read
 
+APP_ID = "weekly_email"  # this app's id in the teams configuration: it reads the run's sources and raises its signals
 CALL_ROLES = (AssetRole.CALL_EXPORT, AssetRole.CALL_TRANSCRIPTS)
 DOCUMENTS = (AssetRole.BRIEF, AssetRole.RULES, AssetRole.BLOG_POST, AssetRole.PREVIOUS_EMAIL)  # they reach a model
 USED = (*DOCUMENTS, *CALL_ROLES)  # the files a run reads: text hidden in them is shown (FR-08)
@@ -304,6 +307,10 @@ def _compile(
         error = _failed(exc)
         return _evidence(pack, call_assets, audience, settings, citable, error=error), client
     model_calls = _from_cache(brief, rules, blog, client, settings)  # asked with the documents the model read
+    # FR-04: the call files and the previous email are sources too, dated by code from every call, whatever its segment
+    knowledge = with_every_source(
+        knowledge, clean_calls(call_assets, "").calls, call_assets, previous, APP_ID, settings
+    )
     flagged = {(flag.ref, flag.line) for flag in knowledge.instruction_flags}
     (brief, out_of_brief), (_, out_of_rules), (blog, out_of_blog) = (
         without_lines(document, flagged, FLAGGED, source=source, by_section=False)
@@ -629,6 +636,7 @@ def _saved(pack: ReviewPack, client: LLMClient | None, settings: Settings, fault
     )
     pack = pack.model_copy(update={"run": record})
     save_pack(pack, settings)
+    remember_signals(pack, APP_ID, settings)  # FR-29: counted once per run, however often the run is stored
     return pack
 
 

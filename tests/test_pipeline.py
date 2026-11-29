@@ -154,7 +154,8 @@ def test_fr34_the_kit_run_is_recorded_with_every_model_request_and_the_checks_by
     assert [call.step for call in record.model_calls] == FIRST_RUN
     for call in record.model_calls:
         assert call.answered_by and call.attempts == 1 and not call.fallback_used and not call.error
-    assert record.checks_by_status == {"green": 13, "warning": 1, "amber": 3, "red": 0}  # the brief is overdue
+    assert record.checks_by_status == {"green": 13, "warning": 4, "amber": 3, "red": 0}  # overdue: the brief, the
+    # call export, the transcripts and the previous email (FR-04)
     assert set(record.asset_files) == {path.name for path in KIT_DIR.iterdir() if path.is_file()}
     assert all(len(digest) == 64 for digest in record.asset_files.values())
     assert record.draft_ready_at is not None and record.draft_ready_at >= record.started_at
@@ -420,7 +421,7 @@ def test_fr12_picking_another_angle_drafts_it_and_adds_its_requests_to_the_run(k
     assert chosen.draft.angle_id == "A2" and chosen.draft.body != kit.draft.body
     added = [call.step for call in chosen.run.model_calls[len(kit.run.model_calls) :]]
     assert added == ANOTHER_ANGLE  # NFR-02: at most draft, one repair and the second read
-    assert chosen.run.checks_by_status == {"green": 16, "warning": 1, "amber": 3, "red": 0}
+    assert chosen.run.checks_by_status == {"green": 16, "warning": 4, "amber": 3, "red": 0}
     assert load_pack(kit.run.run_id, settings) == chosen
 
 

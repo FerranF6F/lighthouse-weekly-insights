@@ -118,7 +118,7 @@ def quiet_second_read(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_fr34_run_on_the_kit_writes_the_review_pack_and_records_the_run(tmp_path, capsys):
     code, pack, summary = run(tmp_path, str(KIT_DIR))
     assert code == 0 and pack.draft is not None
-    assert "Checks: 0 red, 3 amber, 1 warning, 13 green" in summary and summary in capsys.readouterr().out
+    assert "Checks: 0 red, 3 amber, 4 warning, 13 green" in summary and summary in capsys.readouterr().out
     assert "Model requests (5)" in summary and "What a draft may cite" in summary
     stored = load_pack(pack.run.run_id, fast_settings(data_dir=tmp_path / "data"))
     assert stored == pack
@@ -183,7 +183,7 @@ def test_fr26_check_draft_against_a_review_pack_runs_the_code_checks_and_the_sec
 
     out = capsys.readouterr().out
     assert code == 0 and "Second read: ran" in out and "Approval: nothing blocks it." in out
-    assert "Checks: 0 red, 0 amber, 1 warning, 13 green" in out  # the warning: the kit's brief is overdue
+    assert "Checks: 0 red, 0 amber, 4 warning, 13 green" in out  # overdue: the brief, both call files, the email
     assert "Model requests of this check (1), in no run's record\n  second_read: " in out
 
 
