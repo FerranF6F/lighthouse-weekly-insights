@@ -375,6 +375,45 @@ def test_fr22_an_upload_name_windows_could_place_elsewhere_is_refused(
     assert not (settings.data_dir / "uploads").exists() and backend.run_calls == []
 
 
+@pytest.mark.parametrize("name", ["NUL", "con.docx", "Lpt1.xlsx", "aux .txt", "...", " "])
+def test_fr22_an_upload_name_windows_would_change_is_refused(client, backend, settings, tmp_path, monkeypatch, name):
+    monkeypatch.chdir(tmp_path)
+
+    response = client.post("/api/runs", files=[("files", (name, b"x"))], data={"cta_url": LINK})
+
+    assert response.status_code == 400 and f'"{name}"' in response.json()["detail"]
+    assert not (settings.data_dir / "uploads").exists() and backend.run_calls == []
+
+
+@pytest.mark.parametrize("twin", ["brief.docx.", "brief.docx ", "brief.docx. ."])
+def test_fr22_a_name_windows_writes_as_another_is_a_repeated_name(client, backend, settings, twin):
+    files = [("files", ("brief.docx", b"one")), ("files", (twin, b"two"))]
+
+    response = client.post("/api/runs", files=files, data={"cta_url": LINK})
+
+    assert response.status_code == 400 and '"brief.docx"' in response.json()["detail"]
+    assert not (settings.data_dir / "uploads").exists() and backend.run_calls == []
+
+
+def test_fr22_a_file_already_written_is_never_replaced(tmp_path, settings, monkeypatch):
+    existing = tmp_path / "brief.docx"
+    existing.write_bytes(b"first")
+
+    with pytest.raises(ValueError, match='"brief.docx"'):
+        folders._write_new(existing, b"second")
+    assert existing.read_bytes() == b"first"
+
+    def collide(path, content):  # as if Windows read the second name as the first file
+        if path.name == "notes.docx":
+            raise ValueError('Two of the uploaded files would be saved as "brief.docx".')
+        path.write_bytes(content)
+
+    monkeypatch.setattr(folders, "_write_new", collide)
+    with pytest.raises(ValueError):
+        folders.save_upload([("brief.docx", b"one"), ("notes.docx", b"two")], settings)
+    assert list((settings.data_dir / "uploads").iterdir()) == []  # the half-written upload is removed
+
+
 def test_fr22_two_uploaded_files_with_the_same_name_are_refused_by_name(client, backend, settings):
     files = [
         ("files", ("brief.docx", b"one")),
