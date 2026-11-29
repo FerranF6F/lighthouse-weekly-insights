@@ -1,7 +1,17 @@
 # Owner and review rhythm for sources whose document does not state them (FR-04).
 # A source left out here, and with no owner in its document, is shown as "no owner": the app never guesses one.
 # Keys are asset roles: brief, blog_post, rules, call_export, call_transcripts, previous_email.
-#
-# [rules]
-# owner = "Demand Generation"
-# review = "quarterly"   # weekly | monthly | quarterly | yearly
+# The entries below are assumptions stated for this case (D-39); the memo lists them. The rules document is left out
+# on purpose: it names no owner, and the review screen must show that.
+
+[call_export]
+owner = "Sales enablement"   # the team that runs the call recorder and coaches the reps
+review = "weekly"            # this week's calls: older than a week means the email is written from stale calls
+
+[call_transcripts]
+owner = "Sales enablement"
+review = "weekly"
+
+[previous_email]
+owner = "Demand Generation"  # the email's own owner
+review = "weekly"

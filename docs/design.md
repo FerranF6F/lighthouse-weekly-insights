@@ -234,6 +234,53 @@ Every run is also recorded: the model that answered and its version, retries, fa
 requests, the checks by colour, the owner's edits and the minutes from draft to approval. This is what answers "is it
 working, not just running?" and shows drift (more edits or more reds week after week).
 
+## Wave 4: screens and API
+
+Wave 4 splits front and back so that three tasks never edit the same file: W4.1 and W4.2 serve JSON, W4.0 owns every
+page. A change to a shape below goes through the lead.
+
+### Screens (W4.0, NFR-07)
+
+The screens should feel like the company's own tool. The brand comes from `config/brand.toml` and `config/brand/`
+(name, logo, colours, fonts), never from code, so another company is a change of that file (D-38).
+
+- **One shell for every page.** A header bar carries the logo, the product name ("Marketing OS"), the navigation
+  (My work, Weekly Insights, Approvals, Sources, Signals: only the apps the selected team sees) and the "View as"
+  selector. The selected team is kept in the address (`#team=…`) and remembered by the browser.
+- **One job per screen, one primary action.** The review screen leads to "Approve and export"; the inbox to a
+  decision; My work to the next thing to do. Secondary actions look secondary.
+- **Plain words.** No requirement ids, no internal terms ("limiting elements", "FR-18") on any screen: each check
+  says what is wrong and what to do next, in the owner's words. Ids stay in the JSON and the command line.
+- **Status is never colour alone.** Red, amber, warning and green each have a colour, an icon and a word, and pass
+  WCAG 2.1 AA contrast. Status colours are distinct from the brand's orange, which marks the primary action.
+- **Every state is designed.** Loading, empty, error and "the model is unavailable" have their own message and next
+  step; nothing shows a blank area or a raw error.
+- **Usable by keyboard and at tablet width.** Visible focus, labelled controls, headings in order, no horizontal
+  scroll from 768 px up.
+- **Served from this repository.** No font or script from the internet at run time; free fonts close to the brand's
+  are shipped with their licences.
+
+### API (W4.1 and W4.2)
+
+Every route takes the selected team as `?team=<team id>`; without it, the email app's owner team is used. Dates are
+ISO 8601. Every list is ordered as the page shows it.
+
+- `GET /api/teams` (W4.1): `{"teams": [{"id", "name", "apps": [app ids]}], "apps": [{"id", "name", "owner"}],
+  "default_team": "<team id>"}`.
+- `GET /api/my-work?team=` (W4.1): `{"team": {"id", "name"}, "items": [{"app", "title", "run_id", "status",
+  "status_words", "waiting_on": [{"team", "team_name", "what", "count"}], "updated_at", "link"}], "for_you":
+  [{"kind": "approval" | "signal" | "source", "count", "words", "link"}]}`. `status` is one of `no_draft`,
+  `draft_ready`, `waiting_on_others`, `approved`. Approvals waiting on a team are counted with
+  `approvals.waiting()`.
+- `GET /api/sources?team=` (W4.2): `{"as_of", "sources": [{"role", "file_name", "title", "version",
+  "last_updated", "owner", "owner_team", "owner_team_name", "owner_from", "review_rhythm", "status",
+  "status_words", "next_review", "notes", "used_by": [app names], "run_id"}]}`. One entry per source of the latest
+  run of each app; `owner_team` is "" when the owner matches no team.
+- `GET /api/signals?team=` (W4.2): `{"signals": [{"key", "kind", "kind_words", "title", "severity", "owner_team",
+  "owner_team_name", "for_information": bool, "note", "evidence": [{"ref", "quote", "source_file"}], "source_file",
+  "count", "first_seen", "last_seen", "run_id"}], "counts": {"<team id>": n}}`. A team's own signals first, then
+  those it sees for information (signals about the sources its apps use).
+
 ## Code structure
 
 ```

@@ -30,7 +30,7 @@ from ..llm import LLMError
 from ..llm.errors import LLMUnavailableError
 from ..marketing_os import approvals, runs
 from ..weekly_email import pipeline
-from . import folders, inbox
+from . import folders, inbox, pages, sources, work
 from .edits import DraftTexts, StaleDraftError, owner_draft, owner_edits, sentence_of
 from .export import hubspot_export
 from .view import checks_view, pack_view
@@ -59,6 +59,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api = FastAPI(title="Weekly Insights review")
     api.add_exception_handler(RequestValidationError, _plain_validation_error)
     api.include_router(inbox.routes(settings))
+    for module in (work, sources, pages):  # wave 4: each task owns one module
+        api.include_router(module.routes(settings))
 
     def stored_pack(run_id: str) -> ReviewPack:
         pack = runs.load_pack(run_id, settings)

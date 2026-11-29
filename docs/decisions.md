@@ -291,3 +291,20 @@ answers HTTP 500, two sample folders with the same name cannot be told apart, an
 ids instead of plain words (W4.1); every source with an owner and a freshness, and signals routed to teams (W4.2).
 Why: the email engine now runs end to end on assets it has never seen, and every failure the red team found is
 either fixed or assigned.
+
+**D-38 · Screens in the company's brand, from configuration, approved by the user.**
+The case does not expect a polished interface; the user asked for one anyway, so that the people who read the case
+recognise the tool as their own. The screens take the company's name, logo, colours and fonts from
+`config/brand.toml` and `config/brand/`, read from its public website on 2026-11-29 (CSS custom properties and the
+header logo). Code never names the company, both because the kit's company name may not appear in application code
+(NFR-05) and because another company's brand should be a change of one file. The licensed web fonts are replaced by
+free fonts of the same kind, shipped with the repository. The logo is the company's trademark and is used only in
+this private repository for the case. A new task, W4.0, owns every page; W4.1 and W4.2 serve JSON (docs/design.md,
+"Wave 4: screens and API").
+
+**D-39 · Owners of the sources whose documents name none, approved by the user.**
+The call export and the call transcripts are owned by Sales enablement, and the previous email by Demand Generation,
+each reviewed weekly, as stated assumptions in `config/sources.toml`. The rules document stays without an owner on
+purpose: it names none, and the case's audit point is exactly that. Why: the case asks who owns each source; the app
+never guesses an owner, so a person states it once in configuration, where it can be read and changed. A call export
+whose newest call is more than a week old is then shown overdue: the email would be written from stale calls.

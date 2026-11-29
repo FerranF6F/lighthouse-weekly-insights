@@ -439,6 +439,31 @@ class ClaimFlag(Contract):
 # ---------------------------------------------------------------- the Marketing OS layer
 
 
+class Team(Contract):
+    """A team of the Marketing OS: which apps it sees and which owner names stand for it (FR-27, FR-29)."""
+
+    id: str
+    name: str
+    owner_names: list[str] = []  # an owner named in an asset belongs to the team when it contains one of these
+    apps: list[str] = []  # ids of the apps the team sees, for example "weekly_email" or "approvals"
+
+
+class AppInfo(Contract):
+    """An app of the Marketing OS and the team that owns it (FR-27, FR-29)."""
+
+    id: str
+    name: str
+    owner: str  # a team id
+
+
+class TeamsConfig(Contract):
+    """The teams configuration: the teams, the apps and where each kind of signal goes (FR-27, FR-29)."""
+
+    teams: list[Team]
+    apps: list[AppInfo] = []
+    routing: dict[str, str] = {}  # signal kind -> a team id, or "source_owner", "brief_owner" or "app_owner"
+
+
 class SignalKind(StrEnum):
     """The kinds of signal and, through the teams configuration, who owns each one (FR-29)."""
 

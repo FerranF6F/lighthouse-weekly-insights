@@ -331,12 +331,19 @@ Retries, fallbacks and JSON repairs are recorded (FR-34) but not counted here.
 **NFR-06 · Small and well structured** (constitution, principle 10). One folder per step, modules talk only through
 `app/contracts.py`, dependencies point one way. Enforced by `tests/test_architecture.py`.
 
+**NFR-07 · The screens feel like the company's own tool** (D-38). They wear the brand of the company that runs the
+Marketing OS, read from `config/brand.toml` (name, logo, colours, fonts) and never written in code. Every screen uses
+plain words (no requirement ids or internal terms), shows status by colour, icon and word together with WCAG 2.1 AA
+contrast, has designed loading, empty and error states, works by keyboard and from tablet width, and loads nothing
+from the internet at run time. Acceptance: no requirement id appears on a rendered screen; changing a colour in
+`config/brand.toml` changes the screens without code changes; the brand's colour tokens pass AA contrast for text.
+
 ## Traceability
 
 | Requirement | Task | Status |
 |---|---|---|
 | FR-01 | W0 (readers), W1.1 (role override in W3.1 and W3.2), W3.5a (red-team fixes) | built (W1.1, W3.1, W3.2, W3.5a) |
-| FR-02, FR-03, FR-04, FR-31 | W2.1 (FR-03 closed list in W3.5c; FR-04 display in W4.2) | built and recorded on the main model (W2.1, W3.5c: closed list, kit re-recorded); FR-04 display in W4.2 |
+| FR-02, FR-03, FR-04, FR-31 | W2.1 (FR-03 closed list in W3.5c; FR-04 for every source in W4.2) | built and recorded on the main model (W2.1, W3.5c: closed list, kit re-recorded); FR-04 display in W4.2 |
 | FR-05, FR-06, FR-07 | W1.2 (FR-05 audience option in W3.1 and W3.2) | built (W1.2, W3.1, W3.2) |
 | FR-08 | W0 (data wrapper), W1.2 (code layer), W2.2 (model flag), W3.1 (removal before drafting), W3.5b (code layer in every document), W3.5c (knowledge step flag) | built (W0, W1.2, W2.2, W3.1, W3.5b, W3.5c) |
 | FR-09, FR-10, FR-11, FR-32 | W2.2 (every reply visible in W3.5c; routing in W4.2) | built (W2.2, W3.5c: every reply visible); routing in W4.2 |
@@ -348,10 +355,11 @@ Retries, fallbacks and JSON repairs are recorded (FR-34) but not counted here.
 | FR-25 | W0.2 (model part), W3.1 | built (W0.2, W3.1) |
 | FR-26 | W1.4 (assets), W3.1, W3.3, W3.5c (stored run unchanged) | built (W1.4, W3.1, W3.5c: stored run unchanged); attack run done (W3.3: 154 of 164) |
 | FR-34 | W3.1 (owner's edits and minutes to approval in W3.2) | built (W2.1, W3.1, W3.2) |
-| FR-27 | W4.1 | approved |
-| FR-28, FR-29 | W4.2 (signals produced in W2.1 and W2.2) | approved |
+| FR-27 | W4.1 (API), W4.0 (screens) | approved |
+| FR-28, FR-29 | W4.2 (API and storage; signals produced in W2.1 and W2.2), W4.0 (screens) | approved |
 | FR-30 | W4.3 | built (W4.3) |
 | NFR-01 | W0.1 | built (W0.1, W0.2) |
 | NFR-02 | W2.1 (cache), W3.1 | built (W2.1, W3.1) |
 | NFR-03 | W3.1 | built (W3.1): kit run 0.3 s with `fake`, about 33 s live on a first run |
 | NFR-04, NFR-05, NFR-06 | W0.4 | built (W0.4) |
+| NFR-07 | W4.0 | approved |

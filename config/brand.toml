@@ -1,0 +1,46 @@
+# The brand of the company that runs this Marketing OS (NFR-07, D-38). The screens read their name, logo, colours and
+# fonts from here, so application code never names a company and another company's brand is a change of this file.
+# Values below were read on 2026-11-29 from the company's public website (CSS custom properties and the header logo).
+# The logo is the company's trademark, used here only for this case study in a private repository.
+
+[company]
+name = "Lighthouse"
+product = "Marketing OS"
+
+[logo]
+light_background = "config/brand/logo.svg"         # charcoal wordmark
+dark_background = "config/brand/logo-on-dark.svg"  # white wordmark
+large = "config/brand/logo-large.svg"              # black wordmark, larger symbol
+
+[colours]
+primary = "#ff5a06"          # primary buttons and links on hover (site: --button-primary-background)
+primary_soft = "#fed9c3"     # disabled primary (site: --button-primary-background-disabled)
+primary_light = "#fd8237"    # pressed secondary (site: --color-primary-orange)
+charcoal = "#333645"         # text, secondary buttons, header (site: --color-charcoal, --color-text)
+charcoal_dark = "#232636"    # (site: --color-ernest-navy)
+charcoal_mid = "#464e5d"     # (site: --color-charcoal-tint-1)
+grey = "#a2aab9"             # borders, disabled text (site: --color-charcoal-tint-2)
+grey_light = "#d6dce8"       # dividers (site: --color-charcoal-tint-3)
+text_muted = "#666c7c"       # secondary text (site: --color-text-muted)
+background = "#fefbf5"       # page background, sand (site: --color-bg)
+card = "#f7f4ef"             # cards (site: --color-card-bg-alt)
+card_strong = "#f3f0eb"      # emphasised cards (site: --color-card-bg)
+card_stroke = "#efe7d7"      # card borders (site: --color-ernest-card-stroke)
+white = "#ffffff"
+teal = "#00686e"             # announcement banner and gradients (site: --color-teal)
+blue = "#1391d2"             # (site: --color-light-blue)
+yellow = "#ffc55b"           # gradients (site: --color-gradient-yellow)
+lavender = "#eceefd"         # (site: --color-ernest-lavender)
+error = "#e22c3e"            # errors (site: --color-error)
+
+[shape]
+button_radius = "999px"      # pill buttons, as on the site
+card_radius = "16px"
+spacing = [8, 12, 16, 24, 32, 48, 64]  # px (site: --space-xs to --space-2xl)
+
+[fonts]
+# The site uses licensed Adobe fonts (Degular for headings and interface, Mundial for long text). They are not
+# redistributable, so the screens use free fonts of the same kind, served from this repository, and fall back to the
+# site's own fallback stack.
+heading = "Degular, DM Sans, Roboto, Helvetica Neue, Arial, sans-serif"
+body = "Degular, DM Sans, Roboto, Helvetica Neue, Arial, sans-serif"
