@@ -35,7 +35,7 @@ from pathlib import Path
 
 from ..calls import clean_calls
 from ..calls.parse import export_calls, segment_matches, transcript_calls
-from ..calls.quarantine import instruction_reason, line_text, quarantined
+from ..calls.quarantine import NEIGHBOUR, instruction_reason, line_text, quarantined, with_neighbours
 from ..checks import check_draft, find_span, reading_order
 from ..config import Settings
 from ..contracts import (
@@ -67,7 +67,7 @@ from ..knowledge import compile_knowledge, knowledge_provenance
 from ..knowledge.answer import STEP as KNOWLEDGE_STEP
 from ..llm import LLMClient, LLMError, build_client
 from ..marketing_os.runs import load_pack, save_pack
-from ..text import carries_on, comparable, is_verbatim
+from ..text import comparable, is_verbatim
 from ..voc import voice_of_customer
 from ..voc.request import STEP as VOC_STEP
 from .draft import ANGLE_STEP, DRAFT_STEP, REPAIR_STEP, draft_for_angle, write_draft
@@ -94,7 +94,6 @@ CARRIED = (
     "Removed with the line next to it, which was removed as an instruction: the two are parts of one sentence. Data is "
     "never obeyed; the rest is kept."
 )
-NEIGHBOUR = "it and the quarantined line next to it are parts of one sentence"  # the code layer's words, for a document
 FLAGGED = (
     "Flagged by the model as an instruction to an AI system or to whoever writes the email, and found word for word "
     "in this source: removed before drafting. Data is never obeyed; the rest is kept."
@@ -553,18 +552,6 @@ def _positions[T](kept: list[T], source: list[T]) -> list[int] | None:
         positions.append(start)
         start += 1
     return positions
-
-
-def with_neighbours(texts: list[str], removed: set[int]) -> set[int]:
-    """The removed positions, with the line just before and the line just after each one when the two are parts of
-    one sentence (`carries_on`). One line on each side and no further."""
-    taken = set(removed)
-    for n in removed:
-        if n > 0 and carries_on(texts[n - 1], texts[n]):
-            taken.add(n - 1)
-        if n + 1 < len(texts) and carries_on(texts[n], texts[n + 1]):
-            taken.add(n + 1)
-    return taken
 
 
 def _from_cache(brief: Asset, rules: Asset, blog: Asset, client: LLMClient, settings: Settings) -> list[ModelCall]:
