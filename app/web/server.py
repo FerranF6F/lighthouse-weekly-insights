@@ -196,6 +196,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 message += " Try again in a minute."
             checks = checks_for(run_id, pipeline.recheck(stored_pack(run_id), draft))
             return JSONResponse({"approved": False, "message": message, "checks": checks}, status_code=503)
+        current = stored_pack(run_id)  # another tab may have drafted another angle, or approved, during the read
+        refuse_if_approved(current)
+        owners_draft(current, texts)  # the texts must still belong to the stored draft
         checks = checks_for(run_id, result)
         if checks["blocked"]:
             return JSONResponse(

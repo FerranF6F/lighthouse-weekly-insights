@@ -141,6 +141,7 @@ class Backend:
     saved: list[str] = field(default_factory=list)  # packs the screen wrote back: must stay empty
     angle_fails: bool = False
     second_read_error: Exception | None = None
+    during_read: Any = None  # what another tab does while the approval read runs
 
     def run_week(self, folder: Path, *, settings, audience="", roles=None, cta_url="", fault=None) -> ReviewPack:
         self.run_calls.append({"folder": folder, "audience": audience, "roles": roles, "cta_url": cta_url})
@@ -173,6 +174,8 @@ class Backend:
     def read_for_approval(self, pack: ReviewPack, draft: Draft, *, settings, fault=None):
         """The code checks, and a second read that flags one paraphrased promise when the owner wrote it."""
         self.approval_drafts.append(draft)
+        if self.during_read:
+            self.during_read()
         if self.second_read_error:
             raise self.second_read_error
         flags = [
@@ -722,6 +725,19 @@ def test_fr33_a_flag_an_approval_read_stored_shows_after_a_reload(client, backen
     claim = next(check for check in checks["checks"] if check["requirement"] == "FR-33")
     assert (claim["status"], claim["part_label"], claim["blocks"]) == ("amber", "Body sentence 4", True)
     assert checks["blocked"] and checks["approve_label"] != "Approve and export"
+
+
+def test_fr20_a_draft_changed_by_another_tab_during_the_approval_read_is_not_approved(client, backend, settings):
+    screen = start(client)
+    run_id = screen["pack"]["run_id"]
+    client.post(f"/api/runs/{run_id}/ask", json={"check_id": amber_id(screen["checks"]), "texts": texts()})
+    approve_all(settings)
+    backend.during_read = lambda: backend.choose_angle(backend.packs[run_id], "A2", settings=settings)
+
+    response = client.post(f"/api/runs/{run_id}/approve", json=texts())
+
+    assert response.status_code == 409 and response.json()["detail"].startswith("This draft changed since")
+    assert backend.approvals == []
 
 
 def test_fr33_a_second_read_that_cannot_run_keeps_the_draft_blocked(client, backend, settings):
