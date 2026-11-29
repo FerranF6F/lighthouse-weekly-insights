@@ -1,0 +1,175 @@
+<!doctype html>
+<!--
+  The Marketing OS · My work (FR-27, NFR-07).
+  One page, plain JavaScript, inside the shell every page shares. It shows, for the team chosen in "View as", the
+  next thing to do, the work in progress this week, what waits for the team and what waits on others, from
+  /api/my-work. Every text is inserted as text, never as HTML.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My work</title>
+<link rel="stylesheet" href="/brand.css">
+<link rel="stylesheet" href="/assets/common.css">
+<style>
+  .next { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-4) var(--space-5); margin-bottom: var(--space-5); border-left: 6px solid var(--accent); }
+  .next h2 { font-size: 24px; margin-top: 4px; overflow-wrap: anywhere; }
+  .next p:not(.eyebrow) { margin: 6px 0 0; color: var(--muted); }
+  .work { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--space-5); align-items: start; }
+  @media (max-width: 1023px) { .work { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); } }
+  .work section + section { margin-top: var(--space-5); }
+  .item { display: flex; flex-direction: column; gap: var(--space-2); }
+  .item + .item { margin-top: var(--space-3); }
+  .item-head { display: flex; gap: var(--space-2); align-items: flex-start; }
+  .item-head .app-icon { width: 44px; height: 44px; border-radius: 12px; background: var(--accent-soft); color: var(--ink-strong); display: grid; place-items: center; flex: none; }
+  .item-head .app-icon svg { width: 22px; height: 22px; }
+  .item-head > div { flex: 1 1 auto; min-width: 0; }
+  .item-head h3 { overflow-wrap: anywhere; }
+  .item-app { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 2px; letter-spacing: 0.02em; }
+  .item p { margin: 0; }
+  .waits { display: flex; flex-wrap: wrap; gap: 6px; }
+  .list-card { padding: 0; overflow: hidden; }
+  .list-card ul { list-style: none; }
+  .list-card li { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--stroke); }
+  .list-card li:last-child { border-bottom: 0; }
+  .list-card .kind-icon { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--card-strong); color: var(--ink-strong); flex: none; }
+  .list-card .kind-icon svg { width: 18px; height: 18px; }
+  .list-card .words { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .list-card .words b { display: block; color: var(--ink-strong); }
+  .list-card .count { font: 700 15px/1 var(--font-body); min-width: 32px; height: 32px; border-radius: var(--radius-pill); display: grid; place-items: center; background: var(--ink-strong); color: #fff; padding: 0 10px; flex: none; }
+  .quiet { padding: var(--space-4); color: var(--muted); display: flex; gap: var(--space-2); align-items: center; }
+  .quiet svg { width: 20px; height: 20px; color: var(--green-ink); flex: none; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="shell" id="shell"></header>
+<main id="main" tabindex="-1">
+<div class="page">
+  <div id="shell-blocked" hidden></div>
+  <div id="page-content">
+    <div class="page-head">
+      <div>
+        <p class="eyebrow">My work</p>
+        <h1 id="title">This week</h1>
+        <p class="lead">What your team has in progress, what waits for you, and what waits on other teams.</p>
+      </div>
+    </div>
+    <div id="work" aria-live="polite"></div>
+  </div>
+</div>
+</main>
+
+<script src="/assets/common.js"></script>
+<script>
+"use strict";
+// $, el, api, icon, chip, the states and the shell come from common.js.
+
+const STATUS = {  // where a piece of work stands: a tone, a word and an icon
+  no_draft: ["red", "No draft", "red"],
+  draft_ready: ["warning", "Ready for review", "mail"],
+  waiting_on_others: ["amber", "Waiting on others", "clock"],
+  approved: ["green", "Approved", "green"],
+};
+const KIND_ICONS = { approval: "inbox", signal: "bell", source: "file" };
+const KIND_WORDS = {  // why something waits for the team, by its kind
+  approval: "A claim waits on your decision before an email can go out.",
+  signal: "Something in the week's files needs your team's action.",
+  source: "A source your team owns is due for review.",
+};
+let team = null;
+
+async function load() {
+  fill($("work"), skeleton(4, "Loading your work…"), skeleton(3, ""));
+  try {
+    render(await api("GET", `/api/my-work${teamQuery()}`));
+  } catch (error) {
+    fill($("work"), errorState({ title: "Your work could not be loaded", text: error.message, retry: load }));
+  }
+}
+
+function render(data) {
+  $("title").textContent = `${data.team.name}: this week`;
+  const items = data.items || [];
+  const forYou = data.for_you || [];
+  const waiting = items.flatMap((item) => item.waiting_on.map((wait) => ({ item, wait })));
+  fill($("work"),
+    nextStep(items, forYou),
+    el("div", { class: "work" },
+      el("section", { "aria-labelledby": "week-title" },
+        el("div", { class: "section-title" }, el("h2", { id: "week-title" }, "This week"), el("span", { class: "count" }, items.length ? counted(items.length, "item", "items") : "")),
+        items.length ? items.map(itemCard) : emptyWeek()),
+      el("div", {},
+        el("section", { "aria-labelledby": "for-you-title" },
+          el("div", { class: "section-title" }, el("h2", { id: "for-you-title" }, "Waiting for you")),
+          forYou.length
+            ? el("div", { class: "card list-card" }, el("ul", {}, forYou.map((entry) => el("li", {},
+                el("span", { class: "kind-icon" }, icon(KIND_ICONS[entry.kind] || "bell")),
+                el("span", { class: "words" }, el("b", {}, entry.words)),
+                el("a", { class: "button button-ghost button-small", href: withTeam(entry.link) }, "Open", icon("arrow"))))))
+            : el("div", { class: "card card-soft quiet" }, icon("green"), el("span", {}, "Nothing waits for your team right now."))),
+        el("section", { "aria-labelledby": "others-title" },
+          el("div", { class: "section-title" }, el("h2", { id: "others-title" }, "Waiting on others")),
+          waiting.length
+            ? el("div", { class: "card list-card" }, el("ul", {}, waiting.map(({ item, wait }) => el("li", {},
+                el("span", { class: "kind-icon" }, icon("clock")),
+                el("span", { class: "words" }, el("b", {}, `${wait.what} waiting on ${wait.team_name}`), el("span", { class: "muted small" }, item.title))))))
+            : el("div", { class: "card card-soft quiet" }, icon("green"), el("span", {}, "Your work waits on no other team."))))));
+}
+
+// The one thing to do next: what waits for the team first, then a draft to review, then a draft to write.
+function nextStep(items, forYou) {
+  const canWrite = !team || team.apps.includes("weekly_email");
+  const review = items.find((item) => item.status === "draft_ready");
+  let eyebrow = "Next step", title, text, action = null;
+  if (forYou.length) {
+    title = forYou[0].words;
+    text = KIND_WORDS[forYou[0].kind] || "It waits for your team.";
+    action = el("a", { class: "button button-primary", href: withTeam(forYou[0].link) }, "Open it", icon("arrow"));
+  } else if (review) {
+    title = `Review ${review.title}`;
+    text = review.status_words;
+    action = el("a", { class: "button button-primary", href: withTeam(review.link) }, "Open the draft", icon("arrow"));
+  } else if (items[0] && items[0].status === "no_draft") {
+    title = "The latest run wrote no draft";
+    text = items[0].status_words;
+    action = el("a", { class: "button button-primary", href: withTeam(items[0].link) }, "See why", icon("arrow"));
+  } else if (canWrite && !items.some((item) => item.status !== "approved")) {
+    title = "Write this week's email";
+    text = "Start a run on the week's files: the app writes the draft and checks it.";
+    action = el("a", { class: "button button-primary", href: withTeam("/") }, "Start the run", icon("arrow"));
+  } else {
+    eyebrow = "All clear";
+    title = "Nothing waits for you";
+    text = items.length ? "Your work in progress waits on other teams. It is listed below." : "Signals and sources your team owns are on their own pages.";
+  }
+  return el("section", { class: "card next", "aria-labelledby": "next-title" },
+    el("div", {}, el("p", { class: "eyebrow" }, eyebrow), el("h2", { id: "next-title" }, title), el("p", {}, text)), action);
+}
+
+function itemCard(item) {
+  const [tone, words, iconName] = STATUS[item.status] || ["neutral", item.status, "neutral"];
+  return el("article", { class: "card item" },
+    el("div", { class: "item-head" }, el("span", { class: "app-icon" }, icon("mail")),
+      el("div", {}, el("p", { class: "item-app" }, appName(item.app)), el("h3", {}, item.title)), chip(tone, words, iconName)),
+    el("p", {}, item.status_words),
+    item.waiting_on.length ? el("div", { class: "waits" }, item.waiting_on.map((wait) => el("span", { class: "tag" }, icon("clock"), `${wait.what} waiting on ${wait.team_name}`))) : null,
+    el("div", { class: "row", style: "justify-content: space-between" },
+      el("span", { class: "meta" }, el("span", {}, `Updated ${formatTime(item.updated_at)}`), el("span", {}, `Run ${item.run_id}`)),
+      el("a", { class: "button button-ghost button-small", href: withTeam(item.link) }, item.status === "approved" ? "Open" : "Open the draft", icon("arrow"))));
+}
+
+function emptyWeek() {
+  if (team && !team.apps.includes("weekly_email")) {
+    return emptyState({ iconName: "check", heading: "h3", title: "No work in progress for your team", text: "Your team's apps have nothing running this week. Signals for your team, and the sources it owns, are on their own pages.",
+      actions: [el("a", { class: "button button-ghost", href: withTeam("/signals") }, "See the signals"), el("a", { class: "button button-ghost", href: withTeam("/sources") }, "See the sources")] });
+  }
+  return emptyState({ iconName: "mail", heading: "h3", title: "No email in progress yet", text: "Start this week's run: give the app the week's files and it writes and checks the draft.",
+    actions: [el("a", { class: "button button-secondary", href: withTeam("/") }, "Write this week's email")] });
+}
+
+startShell({ app: "my_work", title: "My work", onTeam: (selected) => { team = selected; load(); } });
+</script>
+</body>
+</html>

@@ -1,0 +1,126 @@
+<!doctype html>
+<!--
+  The Marketing OS · Signals (FR-29, NFR-07).
+  One page, plain JavaScript, inside the shell every page shares. It shows the signals routed to the team chosen in
+  "View as", from /api/signals: the team's own first, then, for information, the signals about the sources its apps
+  use, grouped by the team that owns them. Each signal has its severity (a word and an icon, never a colour alone),
+  its evidence quoted from the week's files, how often it was seen and when. Every text is inserted as text, never as
+  HTML, because titles and quotes come from the week's files.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signals</title>
+<link rel="stylesheet" href="/brand.css">
+<link rel="stylesheet" href="/assets/common.css">
+<style>
+  .signals { max-width: 1040px; }
+  .counts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .group + .group { margin-top: var(--space-6); }
+  .group > header { margin-bottom: var(--space-3); }
+  .group > header p { margin: 4px 0 0; }
+  .owner-group + .owner-group { margin-top: var(--space-4); }
+  .owner-group > h3 { display: flex; gap: 8px; align-items: center; margin-bottom: var(--space-2); font-size: 16px; color: var(--ink-mid); }
+  .owner-group > h3 svg { width: 18px; height: 18px; }
+  .signal { display: flex; flex-direction: column; gap: var(--space-2); border-left: 5px solid var(--neutral-line); }
+  .signal.high { border-left-color: var(--red-line); }
+  .signal.medium { border-left-color: var(--amber-line); }
+  .signal.low { border-left-color: var(--warning-line); }
+  .signal + .signal { margin-top: var(--space-2); }
+  .signal-head { display: flex; gap: var(--space-1) var(--space-2); align-items: center; flex-wrap: wrap; }
+  .signal-head .kind { font-size: 14px; font-weight: 600; color: var(--muted); }
+  .signal-head .seen { margin-left: auto; }
+  .signal .signal-title { font-size: 18px; line-height: 1.35; overflow-wrap: anywhere; }
+  .signal .note { margin: 0; color: var(--ink); }
+  .evidence { list-style: none; display: flex; flex-direction: column; gap: var(--space-1); }
+  .evidence li { display: flex; flex-direction: column; gap: 4px; }
+  .evidence blockquote { font-size: 15px; font-style: italic; color: var(--ink-strong); }
+  .evidence .where { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  .info .signal { background: var(--card); box-shadow: none; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="shell" id="shell"></header>
+<main id="main" tabindex="-1">
+<div class="page">
+  <div id="shell-blocked" hidden></div>
+  <div id="page-content" class="signals">
+    <div class="page-head">
+      <div>
+        <p class="eyebrow">Signals</p>
+        <h1 id="title">Signals</h1>
+        <p class="lead">What the week's files say needs action, sent to the team that owns it. A signal seen again in a later week raises its count instead of appearing twice.</p>
+      </div>
+      <div class="counts" id="counts" aria-label="Signals by severity"></div>
+    </div>
+    <div id="signals" aria-live="polite"></div>
+  </div>
+</div>
+</main>
+
+<script src="/assets/common.js"></script>
+<script>
+"use strict";
+// $, el, api, icon, chip, the states and the shell come from common.js.
+
+const SEVERITY = { high: ["red", "High", "red"], medium: ["amber", "Medium", "amber"], low: ["warning", "Low", "warning"] };
+const EVIDENCE_SHOWN = 3;  // quotes shown at once; the rest open on request
+let team = null;
+
+async function load() {
+  fill($("counts"));
+  fill($("signals"), skeleton(5, "Loading the signals…"), skeleton(4, ""));
+  try {
+    render(await api("GET", `/api/signals${teamQuery()}`));
+  } catch (error) {
+    fill($("signals"), errorState({ title: "The signals could not be loaded", text: error.message, retry: load }));
+  }
+}
+
+function render(data) {
+  const signals = data.signals || [];
+  const own = signals.filter((signal) => !signal.for_information);
+  const info = signals.filter((signal) => signal.for_information);
+  const name = team ? team.name : "your team";
+  $("title").textContent = team ? `Signals for ${team.name}` : "Signals";
+  fill($("counts"), ...Object.entries(SEVERITY).map(([key, [tone, word, iconName]]) => {
+    const count = own.filter((signal) => signal.severity === key).length;
+    return count ? chip(tone, `${count} ${word.toLowerCase()}`, iconName) : null;
+  }).filter(Boolean));
+  const byOwner = new Map();
+  for (const signal of info) {
+    if (!byOwner.has(signal.owner_team_name)) byOwner.set(signal.owner_team_name, []);
+    byOwner.get(signal.owner_team_name).push(signal);
+  }
+  fill($("signals"),
+    el("section", { class: "group", "aria-labelledby": "own-title" },
+      el("header", {}, el("h2", { id: "own-title" }, `For ${name}`), el("p", { class: "muted" }, own.length ? `${counted(own.length, "signal", "signals")} your team owns and acts on.` : "")),
+      own.length ? own.map((signal) => card(signal, "h3")) : emptyState({ iconName: "bell", heading: "h3", title: "No signal for your team", text: "Nothing in the week's files needs your team's action. New signals appear here after the next run." })),
+    info.length ? el("section", { class: "group info", "aria-labelledby": "info-title" },
+      el("header", {}, el("h2", { id: "info-title" }, "For information"), el("p", { class: "muted" }, "About the sources your apps use. The team that owns each source acts on it; you see it so that you know.")),
+      [...byOwner.entries()].map(([owner, list]) => el("div", { class: "owner-group" }, el("h3", {}, icon("users"), `Owned by ${owner || "no team"}`), list.map((signal) => card(signal, "h4"))))) : null);
+}
+
+// One signal; `heading` keeps the headings in order: h3 under the team's own, h4 under an owner team's group.
+function card(signal, heading) {
+  const [tone, word, iconName] = SEVERITY[signal.severity] || ["neutral", signal.severity, "neutral"];
+  const quotes = signal.evidence.map((item) => el("li", {}, item.quote ? el("blockquote", {}, `“${item.quote}”`) : null,
+    el("span", { class: "where" }, [item.ref, item.source_file].filter(Boolean).join(" · "))));
+  const seen = signal.count > 1 ? `Seen ${signal.count} times` : "Seen once";
+  return el("article", { class: `card signal ${signal.severity}` },
+    el("div", { class: "signal-head" }, chip(tone, word, iconName), el("span", { class: "kind" }, signal.kind_words), el("span", { class: "tag seen" }, seen)),
+    el(heading, { class: "signal-title" }, signal.title),
+    signal.note ? el("p", { class: "note" }, signal.note) : null,
+    quotes.length ? el("ul", { class: "evidence", "aria-label": "Evidence" }, quotes.slice(0, EVIDENCE_SHOWN)) : null,
+    quotes.length > EVIDENCE_SHOWN ? el("details", { class: "disclosure" }, el("summary", {}, `${counted(quotes.length - EVIDENCE_SHOWN, "more quote", "more quotes")}`),
+      el("ul", { class: "evidence disclosure-body" }, quotes.slice(EVIDENCE_SHOWN))) : null,
+    el("p", { class: "meta" }, el("span", {}, `First seen ${formatDate(signal.first_seen)}`), el("span", {}, `Last seen ${formatDate(signal.last_seen)}`),
+      signal.source_file ? el("span", {}, `About ${signal.source_file}`) : null));
+}
+
+startShell({ app: "signals", title: "Signals", onTeam: (selected) => { team = selected; load(); } });
+</script>
+</body>
+</html>

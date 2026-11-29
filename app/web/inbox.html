@@ -1,93 +1,117 @@
 <!doctype html>
 <!--
-  The Marketing OS · the approvals inbox (FR-24, FR-30).
-  One page, plain JavaScript, apart from the review screen, with the helpers every page shares in common.js. It lists
-  what an app asked a claim's owner to approve and sends back only the owner's decision; the server records it once.
-  Every text of a request is inserted as text (textContent), never as HTML, because a claim, its sentence and its
-  sources come from the week's files.
+  The Marketing OS · the approvals inbox (FR-24, FR-30, NFR-07).
+  One page, plain JavaScript, inside the shell every page shares (common.js, common.css and the brand's /brand.css).
+  It lists what an app asked a claim's owner to approve and sends back only the owner's decision; the server records
+  it once. A decision is confirmed on the card itself before it is sent, since it cannot be undone. Every text of a
+  request is inserted as text (textContent), never as HTML, because a claim, its sentence and its sources come from
+  the week's files.
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Approvals inbox</title>
+<title>Approvals</title>
+<link rel="stylesheet" href="/brand.css">
 <link rel="stylesheet" href="/assets/common.css">
 <style>
-  main { max-width: 900px; }
-  label { font-weight: 600; }
-  select { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); min-width: 220px; }
-  .filters { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; }
-  .filters > div { display: flex; gap: 8px; align-items: center; }
-  .request { border-left: 4px solid var(--amber); }
-  .request.approved { border-left-color: var(--green); }
-  .request.rejected { border-left-color: var(--red); }
-  .request.closed { border-left-color: var(--line); }
-  .what { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
-  .what b { color: var(--ink); }
-  .claim { font-size: 16px; margin-bottom: 6px; }
-  .small-head { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-top: 8px; }
-  blockquote { margin: 4px 0 8px; padding: 6px 12px; border-left: 3px solid var(--line); }
-  .sentence { background: var(--amber-bg); }
-  details.sources { font-size: 13px; color: var(--muted); }
-  details.sources blockquote { color: var(--ink); }
-  .muted { font-size: 13px; overflow-wrap: anywhere; }
-  .actions { display: flex; gap: 10px; margin-top: 10px; }
-  .decision { font-weight: 600; margin: 8px 0 0; }
-  .request.approved .decision { color: var(--green); }
-  .request.rejected .decision { color: var(--red); }
+  .inbox { max-width: 920px; }
+  .filters { display: flex; gap: var(--space-2) var(--space-4); flex-wrap: wrap; align-items: center; padding: var(--space-2) var(--space-3); margin-bottom: var(--space-4); }
+  .filters .field-inline { display: flex; gap: var(--space-1); align-items: center; }
+  .filters label { margin: 0; }
+  .filters select { min-width: 240px; width: auto; }
+  .request { display: flex; flex-direction: column; gap: var(--space-2); border-left: 5px solid var(--amber-line); }
+  .request.approved { border-left-color: var(--green-line); }
+  .request.rejected { border-left-color: var(--red-line); }
+  .request.closed { border-left-color: var(--neutral-line); }
+  .request-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-2); flex-wrap: wrap; }
+  .request-head .who { font-weight: 600; color: var(--ink-strong); }
+  .claim-label { font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 0; }
+  .claim { font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
+  .sentence { background: var(--amber-bg); border-left-color: var(--amber-line); font-size: 16px; color: var(--ink-strong); }
+  .request.approved .sentence { background: var(--green-bg); border-left-color: var(--green-line); }
+  .request.rejected .sentence, .request.closed .sentence { background: var(--card); border-left-color: var(--line-strong); }
+  .sources .disclosure-body { display: flex; flex-direction: column; gap: var(--space-1); }
+  .sources .source-label { font-weight: 600; color: var(--ink-strong); font-size: 14px; }
+  .sources blockquote { font-size: 14px; }
+  .actions { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; padding-top: var(--space-2); border-top: 1px solid var(--stroke); }
+  .actions .question { flex: 1 1 100%; margin: 0; font-weight: 600; color: var(--ink-strong); }
+  .decision { display: flex; gap: 8px; align-items: center; font-weight: 600; margin: 0; padding-top: var(--space-2); border-top: 1px solid var(--stroke); }
+  .decision svg { width: 18px; height: 18px; flex: none; }
+  .request.approved .decision { color: var(--green-ink); }
+  .request.rejected .decision { color: var(--red-ink); }
+  .request.closed .decision { color: var(--neutral-ink); }
+  #requests > .card + .card { margin-top: var(--space-3); }
 </style>
 </head>
 <body>
-<header><h1>Marketing OS · Approvals inbox</h1><span>Claims that wait on their owner before an email can go out</span><a href="/">Weekly Insights review</a></header>
-<main>
-  <section>
-    <div class="filters">
-      <div><label for="owner">Requests for</label><select id="owner"></select></div>
-      <div><input type="checkbox" id="decided"><label for="decided">Show decided and closed requests too</label></div>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="shell" id="shell"></header>
+<main id="main" tabindex="-1">
+<div class="page">
+  <div id="shell-blocked" hidden></div>
+  <div id="page-content" class="inbox">
+    <div class="page-head">
+      <div>
+        <p class="eyebrow">Approvals</p>
+        <h1>Claims waiting for a decision</h1>
+        <p class="lead">An app asks before a claim that is not in the brief goes out. Approve the exact sentence, or reject it and the email's owner rewrites it.</p>
+      </div>
+      <div class="page-head-actions" id="summary"></div>
     </div>
-    <div class="status-line" id="status"></div>
-  </section>
-  <div id="requests"></div>
+    <section class="card card-soft filters" aria-label="Which requests to show">
+      <div class="field-inline"><label for="owner">Requests for</label><select id="owner"></select></div>
+      <label class="check-row" for="decided"><input type="checkbox" id="decided"><span>Show decided and closed requests too</span></label>
+    </section>
+    <div class="status-line" id="status" role="status" aria-live="polite"></div>
+    <div id="requests" aria-live="polite"></div>
+  </div>
+</div>
 </main>
 
 <script src="/assets/common.js"></script>
 <script>
 "use strict";
-// $, el, api and setStatus come from common.js.
+// $, el, api, setStatus, icon, chip and the shell come from common.js.
 
-const state = { owner: "", decided: false };
-const STATUS_WORDS = { pending: "Waiting for a decision", approved: "Approved", rejected: "Rejected", closed: "Closed" };
+const state = { owner: "", decided: false, loaded: false };
+const STATUS = {
+  pending: ["amber", "Waiting for a decision", "clock"],
+  approved: ["green", "Approved", "green"],
+  rejected: ["red", "Rejected", "red"],
+  closed: ["neutral", "Closed", "neutral"],
+};
 
-// The filter lives in the address, so a link can open the inbox for one owner: /inbox#owner=PMM
+// The filter lives in the address, beside the team, so a link can open the inbox for one owner: /inbox#owner=PMM
 function readAddress() {
-  const params = new URLSearchParams(location.hash.slice(1));
+  const params = hashParams();
   state.owner = params.get("owner") || "";
   state.decided = params.get("decided") === "1";
 }
 
 function writeAddress() {
-  const params = new URLSearchParams();
-  if (state.owner) params.set("owner", state.owner);
-  if (state.decided) params.set("decided", "1");
-  history.replaceState(null, "", params.toString() ? `#${params}` : location.pathname);
+  writeHash({ owner: state.owner, decided: state.decided ? "1" : "" });
 }
 
 async function load() {
   const params = new URLSearchParams();
   if (state.owner) params.set("owner", state.owner);
   if (state.decided) params.set("decided", "true");
+  if (!state.loaded) fill($("requests"), skeleton(5, "Loading the requests…"));
   try {
     const data = await api("GET", `/api/approvals?${params}`);
+    state.loaded = true;
     renderFilters(data.owners);
     renderRequests(data.requests);
   } catch (error) {
-    setStatus("status", error.message, true);
+    fill($("summary"));
+    fill($("requests"), errorState({ title: "The requests could not be loaded", text: error.message, retry: load }));
   }
 }
 
 function renderFilters(owners) {
   const names = !state.owner || owners.includes(state.owner) ? owners : [...owners, state.owner];
-  $("owner").replaceChildren(el("option", { value: "" }, "Every owner"), ...names.map((name) => el("option", { value: name }, name)));
+  fill($("owner"), el("option", { value: "" }, "Every owner"), ...names.map((name) => el("option", { value: name }, name)));
   $("owner").value = state.owner;
   $("decided").checked = state.decided;
 }
@@ -100,55 +124,71 @@ function emptyWords() {
 }
 
 function renderRequests(requests) {
-  if (!requests.length) { $("requests").replaceChildren(el("section", { class: "muted" }, emptyWords())); return; }
-  $("requests").replaceChildren(...requests.map(requestCard));
+  const waiting = requests.filter((request) => request.status === "pending").length;
+  fill($("summary"), chip(waiting ? "amber" : "green", waiting ? `${waiting} waiting` : "Nothing waiting", waiting ? "clock" : "green"));
+  if (!requests.length) {
+    fill($("requests"), emptyState({ iconName: "inbox", title: "You are up to date", text: emptyWords() }));
+    return;
+  }
+  fill($("requests"), ...requests.map(requestCard));
 }
 
 function requestCard(request) {
   const run = request.run;
-  const card = el("section", { class: `request ${request.status}` },
-    el("div", { class: "what" }, el("b", {}, STATUS_WORDS[request.status] || request.status), el("span", {}, `For ${request.owner}`)),
-    el("div", { class: "claim" }, "Claim: ", el("b", {}, `“${request.claim}”`)),
-    el("div", { class: "small-head" }, "In this exact sentence"),
+  const [tone, words, iconName] = STATUS[request.status] || ["neutral", request.status, "neutral"];
+  const card = el("article", { class: `card request ${request.status}`, "aria-label": `${words}: ${request.claim}` },
+    el("div", { class: "request-head" }, chip(tone, words, iconName), el("span", { class: "who" }, `For ${request.owner}`)),
+    el("p", { class: "claim-label" }, "The claim"),
+    el("h2", { class: "claim" }, `“${request.claim}”`),
+    el("p", { class: "claim-label" }, "In this exact sentence"),
     el("blockquote", { class: "sentence" }, request.sentence),
-    el("div", { class: "small-head" }, "Its sources"),
     run.found ? sourceList(request.sources) : el("p", { class: "muted" }, run.note),
-    el("p", { class: "muted" }, `Asked by ${request.asked_by} on ${request.asked} · run `,
-      el("a", { href: run.link, target: "_blank", rel: "noopener" }, run.id), run.as_of ? ` (as of ${run.as_of})` : "",
-      run.subject ? ` · subject “${run.subject}”` : ""));
-  if (request.status === "pending") {
-    card.append(el("div", { class: "actions" },
-      el("button", { type: "button", onclick: () => decide(request, "approved") }, "Approve this sentence"),
-      el("button", { type: "button", class: "secondary", onclick: () => decide(request, "rejected") }, "Reject it")));
-  } else {
-    card.append(el("p", { class: "decision" }, request.decided));
-  }
+    el("p", { class: "meta" }, el("span", {}, `Asked by ${request.asked_by} on ${request.asked}`),
+      el("span", {}, "Run ", el("a", { href: run.link, target: "_blank", rel: "noopener" }, run.id), run.as_of ? `, as of ${formatDate(run.as_of)}` : ""),
+      run.subject ? el("span", {}, `Subject “${run.subject}”`) : null));
+  if (request.status === "pending") card.append(actions(request));
+  else card.append(el("p", { class: "decision" }, icon(iconName), el("span", {}, request.decided)));
   return card;
+}
+
+function actions(request) {
+  return el("div", { class: "actions" },
+    el("button", { type: "button", class: "button button-secondary", onclick: (event) => ask(event.target.closest(".actions"), request, "approved") }, icon("check"), "Approve this sentence"),
+    el("button", { type: "button", class: "button button-ghost", onclick: (event) => ask(event.target.closest(".actions"), request, "rejected") }, "Reject it"));
 }
 
 function sourceList(sources) {
   if (!sources.length) return el("p", { class: "muted" }, "The sentence cites no source.");
-  return el("details", { class: "sources", open: true }, el("summary", {}, sources.map((source) => source.label).join(" · ")),
-    sources.map((source) => [el("div", {}, el("b", {}, source.label)), source.text ? el("blockquote", {}, source.text) : null]));
+  return el("details", { class: "disclosure sources", open: true }, el("summary", {}, "Its sources: " + sources.map((source) => source.label).join(" · ")),
+    el("div", { class: "disclosure-body" }, sources.map((source) => el("div", {}, el("div", { class: "source-label" }, source.label), source.text ? el("blockquote", {}, source.text) : null))));
 }
 
-async function decide(request, status) {
+// A decision cannot be undone, so the card asks once more, in place, before it is sent.
+function ask(box, request, status) {
   const question = status === "approved"
     ? "Approve this exact sentence? The email can then go out with it. A decision cannot be undone."
     : "Reject this sentence? The email's owner will have to rewrite or remove it. A decision cannot be undone.";
-  if (!confirm(question)) return;
+  const yes = el("button", { type: "button", class: status === "approved" ? "button button-primary" : "button button-secondary", onclick: () => decide(request, status) },
+    status === "approved" ? "Yes, approve it" : "Yes, reject it");
+  fill(box, el("p", { class: "question" }, question), yes,
+    el("button", { type: "button", class: "button button-ghost", onclick: () => { box.replaceWith(actions(request)); } }, "Cancel"));
+  yes.focus();
+}
+
+async function decide(request, status) {
   document.querySelectorAll("#requests button").forEach((button) => { button.disabled = true; });
   try {
     await api("POST", `/api/approvals/${encodeURIComponent(request.id)}/decision`, { status });
     setStatus("status", status === "approved"
       ? "Approved. The email's owner sees the claim green when they go back to the review."
-      : "Rejected. The email's owner sees that the sentence must be rewritten when they go back to the review.");
+      : "Rejected. The email's owner sees that the sentence must be rewritten when they go back to the review.", "done");
   } catch (error) {
     setStatus("status", error.message, true);
   }
   await load();
 }
 
+startShell({ app: "approvals", title: "Approvals" });
 $("owner").addEventListener("change", () => { state.owner = $("owner").value; writeAddress(); setStatus("status", ""); load(); });
 $("decided").addEventListener("change", () => { state.decided = $("decided").checked; writeAddress(); setStatus("status", ""); load(); });
 window.addEventListener("hashchange", () => { readAddress(); setStatus("status", ""); load(); });  // a filter link on this page
