@@ -35,7 +35,7 @@ from app.contracts import CheckResult, CheckStatus, Freshness, Signal
 from app.web import pages
 from app.web.export import DEFAULT_BUTTON, hubspot_export
 from app.web.server import create_app
-from app.web.view import CHECK_TITLES, OTHER_CHECKS, check_title, checks_view, evidence_label
+from app.web.view import CHECK_TITLES, OTHER_CHECKS, STATUS_WORDS, check_title, checks_view, evidence_label
 
 from .checks_kit import example_draft
 from .conftest import KIT_DIR, REPO_ROOT, fast_settings
@@ -368,6 +368,11 @@ def test_nfr07_status_colours_pass_aa_and_stand_apart_from_the_brand_orange():
     status = custom_properties((WEB / "common.css").read_text(encoding="utf-8").split("}", 1)[0])
     colours = tomllib.loads(BRAND.read_text(encoding="utf-8"))["colours"]
 
+    css = (WEB / "common.css").read_text(encoding="utf-8")
+    pages = css + "".join(path.read_text(encoding="utf-8") for path in [*WEB.glob("*.html"), *WEB.glob("*.js")])
+    defined = set(re.findall(r"--((?:red|amber|warning|green|neutral)-[a-z]+):", css))
+    assert {f"{tone}-{part}" for tone in TONES for part in ("ink", "bg")} <= defined  # what the pills draw with
+    assert [name for name in sorted(defined) if f"var(--{name})" not in pages] == []  # none that nothing draws with
     for tone in ("red", "amber", "warning", "green", "neutral"):
         ink, background = status[f"{tone}-ink"], status[f"{tone}-bg"]
         assert ratio(ink, background) >= 4.5, tone
@@ -427,6 +432,12 @@ def test_fr27_the_sidebar_lists_the_team_s_apps_with_icons_names_and_counts():
         and "--shell-width: 60px;" in css.split("@media (max-width: 1023px)")[1]
     )
     assert "background: var(--card); border-right: 1px solid var(--stroke);" in css  # a calm surface, a hairline
+
+
+def test_nfr07_the_page_and_the_server_word_a_check_status_the_same():
+    words = {status.value: word for status, word in STATUS_WORDS.items()}
+
+    assert {status: state[1] for status, state in js_data("STATES")["check"].items()} == words
 
 
 def test_fr27_each_team_sees_only_its_apps_in_the_navigation(client):

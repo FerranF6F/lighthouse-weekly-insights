@@ -36,7 +36,7 @@ from ..marketing_os.approvals import decision_words
 from .edits import draft_key, sentence_of
 
 STATUS_ORDER = {CheckStatus.RED: 0, CheckStatus.AMBER: 1, CheckStatus.WARNING: 2, CheckStatus.GREEN: 3}
-STATUS_WORDS = {
+STATUS_WORDS = {  # the same words as the "check" table of STATES in common.js; a test keeps them in step
     CheckStatus.RED: "Must change",
     CheckStatus.AMBER: "Needs approval",
     CheckStatus.WARNING: "To check",
