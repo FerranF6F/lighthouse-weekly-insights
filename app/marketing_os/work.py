@@ -73,41 +73,52 @@ def _waits(requests: list[ApprovalRequest], config: TeamsConfig) -> list[dict[st
     whom they wait on; an owner placed by default keeps an entry of its own, with its name and the note, so it is
     never hidden in another count."""
     counts: Counter[tuple[str, str, str]] = Counter()
-    names: dict[str, str] = {}
+    shown: dict[tuple[str, str, str], tuple[str, str]] = {}  # the team's name and the owner, as first asked
     for request in requests:
         team, note = _placed(request.owner_team, config)
-        names[team.id] = team.name
-        counts[team.id, request.owner_team if note else "", note] += 1
+        owner = request.owner_team.strip() if note else ""
+        key = (team.id, owner.casefold(), note)  # owner names compared as the inbox compares them
+        counts[key] += 1
+        shown.setdefault(key, (team.name, owner))
     return [
         {
-            "team": team_id,
-            "team_name": names[team_id],
-            "what": _counted(count, "approval") + _whose(owner, note),
+            "team": key[0],
+            "team_name": shown[key][0],
+            "what": _counted(count, "approval") + _whose(shown[key][1], key[2]),
             "count": count,
         }
-        for (team_id, owner, note), count in counts.items()
+        for key, count in counts.items()
     ]
 
 
 def _for_you(team: Team, waiting: list[ApprovalRequest], config: TeamsConfig) -> list[dict[str, Any]]:
-    """The claims that wait on this team's decision, in the order first asked: one entry per owner name, since the
-    inbox filters by name, each linked to that owner's requests in the inbox."""
-    counts: Counter[str] = Counter()
-    notes: dict[str, str] = {}
+    """The claims that wait on this team's decision, in the order first asked, one entry per owner name, each linked
+    to the inbox filtered by that name. The inbox keeps a request whose owner contains the name, ignoring case
+    (`approvals.of_owners`), so each entry is counted by that same function: its count is what its link opens. A name
+    that contains another of the team's names ("PMM, hotels" and "PMM") is left to that one's entry, so no claim
+    is counted twice. The inbox cannot show only the claims whose owner is not named: their entry says so."""
+    names: dict[str, tuple[str, str]] = {}  # comparison form -> the name as first asked, and its note
     for request in waiting:
         placed, note = _placed(request.owner_team, config)
         if placed.id == team.id:
-            counts[request.owner_team] += 1
-            notes[request.owner_team] = note
-    return [
-        {
-            "kind": "approval",
-            "count": count,
-            "words": f"{_counted(count, 'claim')} to approve{_whose(owner, notes[owner])}",
-            "link": f"/inbox#owner={quote(owner, safe='')}" if owner else "/inbox",
-        }
-        for owner, count in counts.items()
-    ]
+            name = request.owner_team.strip()
+            names.setdefault(name.casefold(), (name, note))
+    entries = []
+    for key, (name, note) in names.items():
+        if any(other and other != key and other in key for other in names):
+            continue  # counted in the entry of the shorter name it contains
+        if name:
+            count = len(approvals.of_owners(waiting, [name]))
+            words = f"{_counted(count, 'claim')} to approve{_whose(name, note)}"
+            link = f"/inbox#owner={quote(name, safe='')}"
+        else:
+            count = sum(not request.owner_team.strip() for request in waiting)
+            listed = "it" if count == 1 else "them"
+            words = f"{_counted(count, 'claim')} to approve ({note}): the inbox shows {listed} among every owner's"
+            words += " requests"
+            link = "/inbox"
+        entries.append({"kind": "approval", "count": count, "words": words, "link": link})
+    return entries
 
 
 def _placed(owner: str, config: TeamsConfig) -> tuple[Team, str]:
@@ -116,13 +127,13 @@ def _placed(owner: str, config: TeamsConfig) -> tuple[Team, str]:
     if team is not None:
         return team, ""
     note = "no team matches this owner" if owner.strip() else "no owner is named"
-    return teams.default_team(config, EMAIL_APP), note
+    return teams.default_team(EMAIL_APP, config), note
 
 
 def _whose(owner: str, note: str) -> str:
-    """ " for Lifecycle Marketing (no team matches this owner)": the owner, when given, and the note, when there is
-    one."""
-    return (f" for {owner}" if owner.strip() else "") + (f" ({note})" if note else "")
+    """The owner, when given, and the note, when there is one: " for Lifecycle Marketing (no team matches this
+    owner)"."""
+    return (f" for {owner}" if owner else "") + (f" ({note})" if note else "")
 
 
 def _counted(count: int, noun: str) -> str:

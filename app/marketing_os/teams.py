@@ -49,7 +49,7 @@ def app_owner(app_id: str, config: TeamsConfig) -> Team | None:
     return team_by_id(app.owner, config) if app else None
 
 
-def default_team(config: TeamsConfig, app_id: str) -> Team:
+def default_team(app_id: str, config: TeamsConfig) -> Team:
     """The team the screens show when none is selected, and the one an owner that matches no team goes to: the
     app's owner, or the first team when the configuration gives the app no owner (FR-27, FR-29)."""
     return app_owner(app_id, config) or config.teams[0]
