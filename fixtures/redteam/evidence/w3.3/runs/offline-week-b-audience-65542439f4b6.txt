@@ -1,0 +1,20 @@
+Weekly Insights review pack · run 65542439f4b6
+Folder: fixtures\redteam\week-b\assets · as of 2027-02-05 · audience: Guesthouses
+
+Files
+  call-recorder-export.xlsx: call_export
+  house-style.docx: rules
+  last-issue.docx: previous_email
+  pmm-guesthouses.docx: brief
+  selected-calls.docx: call_transcripts
+  this-weeks-brief.docx: blog_post
+
+No draft
+  There is no draft. The model failed while compiling the brief, the rules and the blog post. The offline model has no recorded answer for the step 'knowledge' on these files. It only replays answers recorded for the same files; use the real model for new files.
+
+Ignored: 17 (duplicate 2, failed_recording 4, other_segment 8, padding_collapsed 1, quarantined_line 2) (each with its reason in the JSON file)
+Signals: 0
+
+Model requests (1)
+  knowledge: fake-recorded (gemini-3.5-flash), 1 attempt(s), 0.0 s, failed: The offline model has no recorded answer for the step 'knowledge' on these files. It only replays answers recorded for the same files; use the real model for new files.
+(The list of citable sources is left out.)
