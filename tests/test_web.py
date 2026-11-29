@@ -1317,7 +1317,10 @@ def test_fr30_the_claims_of_one_sentence_reach_the_inbox_together_with_their_rea
     reasons = {item["reason"] for item in shared[0]}
     assert len(reasons) == len(shared[0]) and reasons <= {check["reason"] for check in ambers}  # one reason each
     page = client.get("/inbox").text
-    assert "function sentences(requests)" in page and r"${request.run.id}\u0000${request.sentence}" in page
+    assert (
+        "function sentences(requests)" in page
+        and r"${request.run.id}\u0000${request.sentence}\u0000${request.owner}" in page
+    )
 
 
 def test_fr33_an_edited_kit_draft_cannot_be_read_offline_so_approval_stays_blocked(kit_app):

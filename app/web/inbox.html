@@ -101,12 +101,12 @@ function emptyWords() {
   return `Nothing waits for a decision${whose}.` + (state.owner ? " Pick “Every owner” to see the others." : "");
 }
 
-// The requests of one run about one exact sentence are one card: the owner decides the sentence once, and that
-// decision is sent for each of its claims through the same API.
+// The requests of one run about one exact sentence, for one owner, are one card: the owner decides the sentence
+// once, and that decision is sent for each of its claims through the same API.
 function sentences(requests) {
   const groups = new Map();
   for (const request of requests) {
-    const key = `${request.run.id}\u0000${request.sentence}`;
+    const key = `${request.run.id}\u0000${request.sentence}\u0000${request.owner}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(request);
   }
