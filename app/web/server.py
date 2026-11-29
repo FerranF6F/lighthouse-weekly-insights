@@ -114,6 +114,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             link, owner_roles = _link(cta_url), _roles(roles)  # checked before any file is written
             if files:
+                folders.check_count(len(files))  # before any file is read
                 # one byte over the limit is enough to know a file is too large
                 uploaded = [(upload.filename or "", upload.file.read(folders.MAX_FILE_BYTES + 1)) for upload in files]
                 folder = folders.save_upload(uploaded, settings)

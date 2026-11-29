@@ -442,6 +442,18 @@ def test_fr22_an_upload_over_the_limits_is_refused_with_413(client, backend, set
     assert not (settings.data_dir / "uploads").exists() and backend.run_calls == []
 
 
+def test_fr22_too_many_files_are_refused_before_any_is_read(client, backend, monkeypatch):
+    def must_not_run(*_args, **_kwargs):
+        raise AssertionError("the files were read")
+
+    monkeypatch.setattr(folders, "save_upload", must_not_run)
+    too_many = [("files", (f"file{number}.docx", b"x")) for number in range(folders.MAX_FILES + 1)]
+
+    response = client.post("/api/runs", files=too_many, data={"cta_url": LINK})
+
+    assert response.status_code == 413 and "at most 30 files" in response.json()["detail"]
+
+
 def test_fr22_the_upload_limits_are_thirty_files_of_twenty_megabytes():
     assert (folders.MAX_FILES, folders.MAX_FILE_BYTES) == (30, 20 * 1024 * 1024)
 

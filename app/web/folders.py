@@ -33,6 +33,12 @@ def sample_folders(settings: Settings) -> list[dict[str, str]]:
     return [{"ref": f"sample:{folder.name}", "name": folder.name} for folder in existing]
 
 
+def check_count(count: int) -> None:
+    """Raise UploadTooLargeError for an upload of more files than the limit; the server asks before reading any."""
+    if count > MAX_FILES:
+        raise UploadTooLargeError(f"You uploaded {count} files; upload at most {MAX_FILES} files at once.")
+
+
 def save_upload(files: list[tuple[str, bytes]], settings: Settings) -> str:
     """Save the uploaded files, given as (file name, content), in a new folder under the data folder, and return its
     reference. Only the last part of each name is kept, and a name Windows could read as another place (a drive, a
@@ -40,8 +46,7 @@ def save_upload(files: list[tuple[str, bytes]], settings: Settings) -> str:
     name, as Windows writes it, are refused too, as one would silently replace the other; and no file is ever opened
     over another. Every name is checked before anything is written. Raises
     ValueError, in plain words, for a name that is refused, and UploadTooLargeError for an upload over the limits."""
-    if len(files) > MAX_FILES:
-        raise UploadTooLargeError(f"You uploaded {len(files)} files; upload at most {MAX_FILES} files at once.")
+    check_count(len(files))
     for name, content in files:
         if len(content) > MAX_FILE_BYTES:
             raise UploadTooLargeError(
