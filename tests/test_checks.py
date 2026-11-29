@@ -133,9 +133,16 @@ def test_fr17_other_ways_of_writing_a_future_release_are_red():
         ("We ship a booking widget next year.", "We ship a booking widget next year"),
         ("We will introduce gift cards later this year.", "We will introduce gift cards later this year"),
         ("In the coming months, you'll be able to sell extras.", "In the coming months, you'll be able to"),
-        ("You will be able to sell breakfast soon.", "You will be able to sell breakfast soon"),
-        ("Gift cards arrive with our next big update.", "arrive with our next big update"),
+        ("From March, you will be able to sell gift cards.", "From March, you will be able to"),
+        ("Next quarter we will be launching gift cards.", "Next quarter we will be launching"),
+        ("This summer we're launching gift cards.", "This summer we're launching"),
+        ("This year we will introduce gift cards.", "This year we will introduce"),
+        ("Next week we launch a direct booking widget.", "Next week we launch"),
+        ("We will launch a booking widget.", "We will launch"),
+        ("We'll be rolling out gift cards.", "We'll be rolling out"),
+        ("Gift cards arrive with our next update.", "arrive with our next update"),
         ("Gift cards are landing in the April 2027 version.", "landing in the April 2027 version"),
+        ("Breakfast is due in the summer releases.", "due in the summer releases"),
         ("Next March we're rolling out gift cards.", "Next March we're rolling out"),
     ):
         checks = sentence_checks("FR-17", sentence, blog(BLOG_CHECK_1))
@@ -210,6 +217,37 @@ def test_fr17_sentences_close_to_a_roadmap_statement_are_not_red():
         "Next week we look at weekend prices.",
         "Bookings for the spring are coming in early.",
         "The details are coming in the release notes.",
+    ):
+        assert sentence_checks("FR-17", sentence, blog(BLOG_CHECK_1)) == [], sentence
+
+
+def test_fr17_a_time_ahead_in_another_clause_is_not_a_release():
+    """The time must end the clause of the release: past a comma or a semicolon, it belongs to another clause."""
+    for sentence in (
+        "We add fresh demand data every morning, so check again soon.",
+        "We release a new issue every Monday; the next one is out soon.",
+    ):
+        assert sentence_checks("FR-17", sentence, blog(BLOG_CHECK_1)) == [], sentence
+
+
+def test_fr17_what_the_market_will_let_hotels_do_is_not_a_roadmap_statement():
+    """A new ability counts only right after a time ahead; with the time after it, or after "this summer" or "next
+    week", "will be able to" is what the market lets hotels do, which the email writes about."""
+    for sentence in (
+        "With the festival in town, hotels will be able to charge more later this month.",
+        "You'll be able to fill those midweek gaps next month.",
+        "This summer, hotels will be able to charge more for festival nights.",
+        "Next week you'll be able to fill your rooms for the fair.",
+    ):
+        assert sentence_checks("FR-17", sentence, blog(BLOG_CHECK_1)) == [], sentence
+
+
+def test_fr17_the_newsletter_a_translation_or_a_press_release_is_not_a_product_release():
+    for sentence in (
+        "Your full pickup report is coming in the weekly update.",
+        "Rates are coming in the Spanish version of this email.",
+        "The details are coming in the release note.",
+        "More details are coming in our press release.",
     ):
         assert sentence_checks("FR-17", sentence, blog(BLOG_CHECK_1)) == [], sentence
 
