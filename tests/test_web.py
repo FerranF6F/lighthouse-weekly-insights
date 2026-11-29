@@ -465,9 +465,9 @@ def test_fr22_only_a_sample_folder_or_an_upload_can_be_named(client, backend):
 
 
 def test_fr21_only_a_web_link_is_taken_for_the_button(client, backend):
-    for link in ("javascript:alert(1)", "ftp://example.com/file", "example.com/blog", "https://"):
+    for link in ("javascript:alert(1)", "ftp://example.com/file", "example.com/blog", "https://", "http://["):
         response = client.post("/api/runs", data={"folder": "sample:week", "cta_url": link})
-        assert response.status_code == 400 and "http" in response.json()["detail"]
+        assert response.status_code == 400 and "must be a web address" in response.json()["detail"]
     assert backend.run_calls == []
 
     start(client, cta_url=" http://example.com/a ")

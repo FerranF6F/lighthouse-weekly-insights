@@ -221,8 +221,12 @@ def _link(text: str) -> str:
     """The button's link the owner gave, or "" for the configured one (FR-21). Raises ValueError for anything but a
     web address, so the button can never run a script or open a file."""
     link = text.strip()
-    parts = urlsplit(link)
-    if link and (parts.scheme.lower() not in {"http", "https"} or not parts.netloc):
+    try:
+        parts = urlsplit(link)
+        web = parts.scheme.lower() in {"http", "https"} and bool(parts.netloc)
+    except ValueError:  # for example "http://[", which is no address at all
+        web = False
+    if link and not web:
         raise ValueError(
             "The button's link must be a web address that starts with http:// or https://, "
             "for example https://example.com/blog/this-week."
