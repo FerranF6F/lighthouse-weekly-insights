@@ -169,7 +169,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "Approval stays blocked: the second read of your edited draft could not run, so claims that patterns "
                 f"miss have not been looked for. {error.message} Try again in a minute."
             )
-            checks = checks_for(run_id, pipeline.recheck(pack, draft))
+            checks = checks_for(run_id, pipeline.recheck(stored_pack(run_id), draft))
             return JSONResponse({"approved": False, "message": message, "checks": checks}, status_code=503)
         checks = checks_for(run_id, result)
         if checks["blocked"]:
