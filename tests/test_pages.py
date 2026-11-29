@@ -865,7 +865,7 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
                     if "run=" in path and team == "product_marketing":  # it approves the claims: read-only (FR-27)
                         assert "Read-only" in text and "You approve its claims" in text and "Sentence 1" in text
                         result = call("Runtime.evaluate", expression=READ_ONLY, returnByValue=True)["result"]["value"]
-                        assert result == {"locked": True, "approve": False, "ask": 0}, result
+                        assert result == {"locked": True, "fits": True, "approve": False, "ask": 0}, result
                     opened = call("Runtime.evaluate", expression=OPEN_ALL, returnByValue=True)["result"]["value"]
                     for shown in (text, opened):
                         assert not REQUIREMENT_ID.search(shown) and not CLAIM_ID.search(shown), (path, team)
@@ -891,10 +891,12 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
         browser.wait(10)
 
 
-# On the review screen: whether every part of the draft is read-only, whether Approve shows, and how many Ask
-# buttons show (a button that does not show has no box).
+# On the review screen: whether every part of the draft is read-only and shows all its text, whether Approve shows,
+# and how many Ask buttons show (a button that does not show has no box).
 READ_ONLY = (
     "(() => ({ locked: [...document.querySelectorAll('#draft textarea')].every((input) => input.readOnly),"
+    " fits: [...document.querySelectorAll('#draft textarea')]"
+    ".every((input) => input.scrollHeight <= input.clientHeight + 4),"
     " approve: document.getElementById('approve').getClientRects().length > 0,"
     " ask: [...document.querySelectorAll('#checks button')].filter((b) => b.textContent.startsWith('Ask ')"
     " && b.getClientRects().length > 0).length }))()"

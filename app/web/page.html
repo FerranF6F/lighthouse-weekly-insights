@@ -804,6 +804,9 @@ function applyReading() {
   $("reading").hidden = !reading;
   document.querySelectorAll("#draft textarea").forEach((input) => { input.readOnly = reading; });
   if (reading) document.querySelectorAll("#assets select, .angle input").forEach((input) => { input.disabled = true; });
+  // The draft may have been drawn while the page was hidden, waiting to know whether the team may read it: fit each
+  // part to its text once the page shows, which is just after this.
+  requestAnimationFrame(() => document.querySelectorAll("#draft textarea").forEach(fit));
 }
 
 // A team that writes the email, chosen after one that only read it, gets every action back.
