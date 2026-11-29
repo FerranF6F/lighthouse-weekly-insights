@@ -350,6 +350,19 @@ def test_fr22_an_upload_name_windows_could_place_elsewhere_is_refused(
     assert not (settings.data_dir / "uploads").exists() and backend.run_calls == []
 
 
+def test_fr22_two_uploaded_files_with_the_same_name_are_refused_by_name(client, backend, settings):
+    files = [
+        ("files", ("brief.docx", b"one")),
+        ("files", ("calls.xlsx", b"calls")),
+        ("files", ("x/Brief.docx", b"two")),
+    ]
+
+    response = client.post("/api/runs", files=files, data={"cta_url": LINK})
+
+    assert response.status_code == 400 and '"Brief.docx"' in response.json()["detail"]
+    assert not (settings.data_dir / "uploads").exists() and backend.run_calls == []
+
+
 def test_fr22_only_a_sample_folder_or_an_upload_can_be_named(client, backend):
     for folder in ("../app", "sample:other", "upload:../../app", ""):
         assert client.post("/api/runs", data={"folder": folder}).status_code == 400

@@ -28,11 +28,19 @@ def sample_folders(settings: Settings) -> list[dict[str, str]]:
 def save_upload(files: list[tuple[str, bytes]], settings: Settings) -> str:
     """Save the uploaded files, given as (file name, content), in a new folder under the data folder, and return its
     reference. Only the last part of each name is kept, and a name Windows could read as another place (a drive, a
-    character it does not allow) is refused, so no file lands outside that folder. Every name is checked before
-    anything is written. Raises ValueError, in plain words, for a name that is refused."""
+    character it does not allow) is refused, so no file lands outside that folder. Two files with the same name are
+    refused too, as one would silently replace the other. Every name is checked before anything is written. Raises
+    ValueError, in plain words, for a name that is refused."""
     folder_id = uuid.uuid4().hex
     folder = settings.data_dir / UPLOADS / folder_id
     names = [_file_name(name, folder) for name, _ in files]
+    seen: set[str] = set()
+    for name in names:
+        if name.casefold() in seen:  # Windows does not tell "Brief.docx" from "brief.docx"
+            raise ValueError(
+                f'Two of the uploaded files are named "{name}". Keep one, or rename the other, and upload again.'
+            )
+        seen.add(name.casefold())
     folder.mkdir(parents=True)
     for name, (_, content) in zip(names, files, strict=True):
         (folder / name).write_bytes(content)
