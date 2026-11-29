@@ -21,7 +21,7 @@ from app.marketing_os.runs import load_pack, save_pack
 from app.marketing_os.signals import Remembered, remember_signals, remembered, routed
 from app.marketing_os.teams import load_teams
 from app.web.server import create_app
-from app.web.sources import KIND_WORDS
+from app.web.sources import KIND_WORDS, NEXT_STEPS
 from app.weekly_email import pipeline
 from app.weekly_email.pipeline import choose_angle, run_week
 
@@ -232,10 +232,11 @@ def signal(kind: SignalKind, owner: str = "", n: int = 1, source_file: str = "so
     )
 
 
-def test_fr29_every_signal_kind_has_plain_words_and_a_routing_row():
+def test_fr29_every_signal_kind_has_plain_words_a_next_step_and_a_routing_row():
     config = load_teams(fast_settings())
 
     assert set(KIND_WORDS) == set(SignalKind) and all(KIND_WORDS.values())  # the page shows every kind in words
+    assert set(NEXT_STEPS) == set(SignalKind) and all(all(step) for step in NEXT_STEPS.values())  # and what to do
     assert {kind.value for kind in SignalKind} <= set(config.routing)  # config/teams.toml routes every kind
 
 
