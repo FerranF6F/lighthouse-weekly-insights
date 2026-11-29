@@ -217,7 +217,7 @@ def next_step(signal: Signal, pack: ReviewPack | None) -> str:
 
 def detail(signal: Signal, pack: ReviewPack | None, files: dict[str, str]) -> str:
     """For a rep's signal, the call and the start of what the rep said, so that two signals with the same title
-    stand apart in their rows: 'call_012 (call export): "We guarantee you…"'. Other signals say it in their title."""
+    stand apart in their rows: 'row 7 (call export): "We promise you…"'. Other signals say it in their title."""
     if signal.kind is not SignalKind.REP_ISSUE or not signal.evidence:
         return ""
     evidence = signal.evidence[0]

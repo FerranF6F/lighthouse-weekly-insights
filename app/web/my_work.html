@@ -103,7 +103,7 @@ function waits(item) {
   return item.waiting_on.length ? item.waiting_on.map((wait) => el("div", {}, `${wait.team_name}: ${wait.what}`)) : el("span", { class: "muted" }, "Nobody");
 }
 
-// What tells this item apart under the app's name: its title without the app's name ("Independents").
+// What tells this item apart under the app's name: its title without the app's name (its segment).
 function subtitle(item) {
   const name = appName(item.app);
   return item.title.startsWith(`${name} · `) ? item.title.slice(name.length + 3) : item.title === name ? "" : item.title;
