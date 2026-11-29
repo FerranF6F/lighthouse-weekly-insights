@@ -775,6 +775,15 @@ def test_fr34_a_run_approved_once_is_not_approved_or_recorded_again(client, back
     assert client.get("/api/runs/run-1").json()["pack"]["approved_at"]
 
 
+def test_fr34_a_run_approved_once_drafts_no_other_angle(client, backend, settings):
+    approved_answer(client, settings, texts())
+
+    response = client.post("/api/runs/run-1/angle", json={"angle_id": "A2"})
+
+    assert response.status_code == 409 and response.json()["detail"].startswith("This run was already approved")
+    assert backend.packs["run-1"].draft.angle_id == "A1"  # the record still describes the stored draft
+
+
 def test_fr34_an_unchanged_draft_records_no_edits():
     draft = example_draft()
 

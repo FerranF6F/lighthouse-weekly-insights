@@ -70,6 +70,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
 
+    def refuse_if_approved(pack: ReviewPack) -> None:
+        """One approval per run: once approved, its draft and its record stay as they were (FR-23, FR-34)."""
+        approved = pack.run.approved_at
+        if approved is not None:
+            raise HTTPException(
+                409,
+                f"This run was already approved, at {approved:%H:%M} UTC on {approved:%d %B}. "
+                "Start a new run to send another version.",
+            )
+
     def checks_for(run_id: str, result: CheckResult | None) -> dict[str, Any]:
         requests = approvals.requests_for_run(run_id, settings)  # read once, for the checks and their requests
         return checks_view(result or CheckResult(), requests, approvals.approved_ids(requests))
@@ -127,8 +137,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @api.post("/api/runs/{run_id}/angle")
     def choose_angle(run_id: str, choice: AngleChoice) -> dict[str, Any]:
         """The draft for another angle (FR-12), stored by the pipeline. The owner's edits to the current draft are
-        left behind. When the model fails, the stored draft stays as it was and the reason is shown."""
+        left behind. When the model fails, the stored draft stays as it was and the reason is shown. An approved run
+        drafts no other angle, so its record keeps describing the stored draft (FR-34)."""
         pack = stored_pack(run_id)
+        refuse_if_approved(pack)
         try:
             chosen = pipeline.choose_angle(pack, choice.angle_id, settings=settings)
         except ValueError as error:
@@ -171,12 +183,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         Anything red, any claim its owner has not approved, or a second read that cannot run keeps approval blocked
         (FR-20, FR-25). Otherwise the export, with tracked links, and the record of the owner's edits (FR-23, FR-34)."""
         pack = stored_pack(run_id)
-        if pack.run.approved_at is not None:  # one approval per run: its record is kept as it was made
-            raise HTTPException(
-                409,
-                f"This run was already approved, at {pack.run.approved_at:%H:%M} UTC on {pack.run.approved_at:%d %B}. "
-                "Start a new run to send another version.",
-            )
+        refuse_if_approved(pack)
         draft = owners_draft(pack, texts)
         try:
             result, _flags = pipeline.read_for_approval(pack, draft, settings=settings)

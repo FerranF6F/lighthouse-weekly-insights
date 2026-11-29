@@ -214,7 +214,9 @@ function setStatus(id, text, isError = false) {
 function setBusy(busy) {
   state.busy = busy;
   for (const id of ["generate", "rerun"]) $(id).disabled = busy;
-  document.querySelectorAll(".angle input, #draft textarea").forEach((input) => { input.disabled = busy; });
+  document.querySelectorAll("#draft textarea").forEach((input) => { input.disabled = busy; });
+  const approved = Boolean(state.pack && state.pack.approved_at);  // an approved run drafts no other angle
+  document.querySelectorAll(".angle input").forEach((input) => { input.disabled = busy || approved; });
   if (busy) $("approve").disabled = true;
   else if (state.checks) $("approve").disabled = state.checks.blocked || Boolean(state.pack && state.pack.approved_at);
 }
@@ -336,7 +338,7 @@ function renderBanners(pack) {
 function renderAngles(pack) {
   if (!pack.angles.length) { $("angles").replaceChildren(el("p", { class: "muted" }, "No angle was proposed.")); return; }
   $("angles").replaceChildren(...pack.angles.map((angle) => el("div", { class: "angle" + (angle.chosen ? " chosen" : "") },
-    el("input", { type: "radio", name: "angle", value: angle.id, checked: angle.chosen, "aria-label": angle.title, onchange: () => chooseAngle(angle.id) }),
+    el("input", { type: "radio", name: "angle", value: angle.id, checked: angle.chosen, disabled: Boolean(pack.approved_at), "aria-label": angle.title, onchange: () => chooseAngle(angle.id) }),
     el("div", {}, el("b", {}, angle.title), el("div", {}, angle.rationale),
       el("div", { class: "muted" }, `Blog section: ${angle.blog_section} · ${angle.evidence}`)))));
 }
@@ -472,6 +474,7 @@ async function approve() {
   try {
     const data = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/approve`, state.texts);
     state.pack.approved_at = new Date().toISOString();
+    renderAngles(state.pack);
     renderChecks(data.checks);
     showExport(data);
     setStatus("approve-status", "Approved. The export is below.");
