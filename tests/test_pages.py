@@ -421,6 +421,16 @@ def test_fr27_my_work_reads_its_api_and_shows_what_waits_on_whom(client):
         assert f"{status}: [" in page  # each status has its tone, its word and its icon
 
 
+def test_fr27_my_work_shows_one_item_per_app_and_a_failed_run_in_plain_words(client):
+    script = page_script(client.get("/my-work").text)
+
+    assert 'counted(earlier.length, "earlier run", "earlier runs")' in script  # the earlier runs, folded
+    assert "No draft this time: the run stopped before writing one." in script
+    assert 'el("summary", {}, "Details")' in script  # the server's own reason, behind a click
+    assert "/api/signals${teamQuery()}" in script and "(signals.counts || {})[team.id]" in script
+    assert 'counted(count, "signal", "signals")' in script and 'link: "/signals"' in script
+
+
 def test_fr28_the_sources_page_shows_owner_freshness_next_review_and_use(client):
     page = client.get("/sources").text
 
