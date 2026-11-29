@@ -335,14 +335,14 @@ Retries, fallbacks and JSON repairs are recorded (FR-34) but not counted here.
 
 | Requirement | Task | Status |
 |---|---|---|
-| FR-01 | W0 (readers), W1.1 (role override in W3.1 and W3.2), W3.5a (red-team fixes) | built (W1.1, W3.1, W3.2); red-team fixes in W3.5a |
+| FR-01 | W0 (readers), W1.1 (role override in W3.1 and W3.2), W3.5a (red-team fixes) | built (W1.1, W3.1, W3.2, W3.5a) |
 | FR-02, FR-03, FR-04, FR-31 | W2.1 (FR-03 closed list in W3.5c; FR-04 display in W4.2) | built and recorded on the main model (W2.1, W3.5c: closed list, kit re-recorded); FR-04 display in W4.2 |
 | FR-05, FR-06, FR-07 | W1.2 (FR-05 audience option in W3.1 and W3.2) | built (W1.2, W3.1, W3.2) |
 | FR-08 | W0 (data wrapper), W1.2 (code layer), W2.2 (model flag), W3.1 (removal before drafting), W3.5b (code layer in every document), W3.5c (knowledge step flag) | built (W0, W1.2, W2.2, W3.1, W3.5b, W3.5c) |
 | FR-09, FR-10, FR-11, FR-32 | W2.2 (every reply visible in W3.5c; routing in W4.2) | built (W2.2, W3.5c: every reply visible); routing in W4.2 |
 | FR-12, FR-13, FR-14, FR-33 | W2.3 (FR-13's reference check in W1.3; angle choice and the second read at approval in W3.2) | built (W1.3, W2.3, W3.1, W3.2) |
-| FR-15, FR-16, FR-17, FR-18, FR-19, FR-21 | W1.3 (FR-17 roadmap phrases in W3.5a) | built (W1.3); FR-17 roadmap phrases in W3.5a |
-| FR-20 | W1.3 (re-check), W3.2 (blocking), W3.5a (overdue source warning) | built (W1.3, W3.1, W3.2); overdue source warning in W3.5a |
+| FR-15, FR-16, FR-17, FR-18, FR-19, FR-21 | W1.3 (FR-17 roadmap phrases in W3.5a) | built (W1.3, W3.5a: FR-17 roadmap phrasings) |
+| FR-20 | W1.3 (re-check), W3.2 (blocking), W3.5a (overdue source warning) | built (W1.3, W3.1, W3.2, W3.5a: overdue source warning) |
 | FR-22, FR-23 | W3.2 | built (W3.2) |
 | FR-24 | W3.2 (request), W4.3 (inbox) | built (W3.2, W4.3) |
 | FR-25 | W0.2 (model part), W3.1 | built (W0.2, W3.1) |
