@@ -75,7 +75,8 @@ variant changes the check without code changes; "every link opens the right page
 
 **FR-04 · Every source shows its freshness and owner.** Status is current, due or overdue from its last update, its
 review rhythm and the "as of" date: the next review is the last update plus one rhythm period; a source is due in the 14
-days before that date and overdue after it. Owner and rhythm come from the asset when it states them, otherwise from the
+days before that date, or in the last half of its period when that is shorter (3 days for a weekly source), and
+overdue after it (D-40). Owner and rhythm come from the asset when it states them, otherwise from the
 sources configuration; with neither, the source shows "no owner". A rhythm code cannot read exactly is unknown and
 reported, never guessed. An overdue source becomes a signal to its owner (FR-29). Acceptance: the brief is overdue
 (last updated 14 August 2026, reviewed quarterly) and PMM gets a signal; the rules document shows no owner, and the
