@@ -276,7 +276,7 @@ ISO 8601. Every list is ordered as the page shows it.
 - `GET /api/teams` (W4.1): `{"teams": [{"id", "name", "apps": [app ids]}], "apps": [{"id", "name", "owner"}],
   "default_team": "<team id>"}`.
 - `GET /api/my-work?team=` (W4.1): `{"team": {"id", "name"}, "items": [{"app", "title", "run_id", "status",
-  "status_words", "waiting_on": [{"team", "team_name", "what", "count"}], "updated_at", "link"}], "for_you":
+  "status_words", "waiting_on": [{"team", "team_name", "what", "count"}], "updated_at", "as_of", "link"}], "for_you":
   [{"kind": "approval" | "signal" | "source", "count", "words", "link"}]}`. `status` is one of `no_draft`,
   `draft_ready`, `waiting_on_others`, `approved`. Approvals waiting on a team are counted with
   `approvals.waiting()`.
