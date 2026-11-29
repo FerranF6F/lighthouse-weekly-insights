@@ -1,0 +1,60 @@
+{
+  "subject": {
+    "text": "Capture local event demand today",
+    "source_ids": [
+      "d7ec50d4#4"
+    ]
+  },
+  "preview": {
+    "text": "Never miss out when town gets busy with automated local demand tracking.",
+    "source_ids": [
+      "d7ec50d4#4",
+      "c62fb517#5"
+    ]
+  },
+  "body": [
+    {
+      "text": "Festivals, concerts, and fairs quickly change room demand in your town.",
+      "source_ids": [
+        "d7ec50d4#4"
+      ]
+    },
+    {
+      "text": "Owner-managers often ask if our system tracks upcoming local events automatically.",
+      "source_ids": [
+        "call_021",
+        "c62fb517#5"
+      ]
+    },
+    {
+      "text": "Independent hotels that review suggested rates weekly adjust prices for local events three times more often.",
+      "source_ids": [
+        "d7ec50d4#4"
+      ]
+    },
+    {
+      "text": "Our automatic tool gives you time back while built-in local demand data helps you price up.",
+      "source_ids": [
+        "c62fb517#5"
+      ]
+    },
+    {
+      "text": "This simple workflow makes managing rates feel hands-off.",
+      "source_ids": [
+        "c62fb517#5"
+      ]
+    },
+    {
+      "text": "Hotels using Pricing Manager see an average 8% RevPAR uplift in the first six months, according to a 2025 customer study of hotels with 40+ rooms (n=310).",
+      "source_ids": [
+        "PP1"
+      ]
+    }
+  ],
+  "cta": {
+    "text": "Book a 20-minute walkthrough",
+    "source_ids": [
+      "d7ec50d4#7"
+    ]
+  }
+}

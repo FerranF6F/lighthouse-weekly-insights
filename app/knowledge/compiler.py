@@ -1,5 +1,5 @@
 """Step 2 · Compile the knowledge: the entry function, and the cache that skips the model when nothing changed
-(FR-02, FR-03, FR-04, FR-31, NFR-02).
+(FR-02, FR-03, FR-04, FR-08, FR-31, NFR-02).
 
 One request reads the brief, the rules and the blog post together. Its validated answer is cached on disk, keyed by
 everything the model sees (the instructions, the three documents' text, the answer's schema) and by the provider and
@@ -22,6 +22,7 @@ from ..contracts import Asset, AssetRole, Knowledge
 from ..llm import LLMClient, LLMRequest
 from .answer import KnowledgeAnswer, build_request
 from .facts import compile_facts, fact_signals
+from .flags import flagged_lines, verify_flags, without_flagged
 from .register import compile_claims
 from .rules import compile_rules
 from .sources import compile_source, read_sources_config
@@ -29,11 +30,14 @@ from .verify import Document, Verifier
 
 
 def compile_knowledge(brief: Asset, rules: Asset, blog_post: Asset, client: LLMClient, settings: Settings) -> Knowledge:
-    """The claims register, the format rules, the product facts, and each source's owner and freshness, every item
-    verified against its document. A model failure raises LLMError, which the pipeline handles (FR-25)."""
+    """The claims register, the format rules, the product facts, each source's owner and freshness, and the lines
+    flagged as instructions, every item verified against its document; nothing is taken from a flagged line that
+    could carry it into the draft (FR-08). A model failure raises LLMError, which the pipeline handles (FR-25)."""
     answer = _answer(build_request(brief, rules, blog_post), client, settings)
     check = Verifier()
     documents = Document("brief", brief), Document("rules", rules), Document("blog post", blog_post)
+    flags = verify_flags(answer.instruction_lines, list(documents), check)
+    answer = without_flagged(answer, *documents, flags, check)
     config = read_sources_config(settings.sources_config)
     abouts = answer.brief.about, answer.rules.about, answer.blog_post.about
     roles = AssetRole.BRIEF, AssetRole.RULES, AssetRole.BLOG_POST
@@ -47,11 +51,12 @@ def compile_knowledge(brief: Asset, rules: Asset, blog_post: Asset, client: LLMC
     facts = compile_facts(answer.blog_post, blog_doc, brief_doc, blog_info.last_updated, check)
     return Knowledge(
         claims=compile_claims(answer.brief, answer.rules.avoid_words, brief_doc, rules_doc, brief_info.version, check),
-        rules=compile_rules(answer.rules, rules_doc, check),
+        rules=compile_rules(answer.rules, rules_doc, check, flagged_lines(flags)),
         product_facts=facts,
         sources=sources,
         ignored=check.ignored,
         signals=[signal for _, signals in compiled for signal in signals] + fact_signals(facts, brief_info),
+        instruction_flags=flags,
     )
 
 

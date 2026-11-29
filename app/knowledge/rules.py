@@ -2,9 +2,14 @@
 
 Each limit and each rule comes with the phrase that states it. Code keeps a limit only when its phrase is word for
 word in the rules and writes its number; a rule only when its phrase is word for word in the rules. Whatever fails
-stays at "no rule" and is reported. The model labels each checklist item and each other rule with the app check that
-covers it; the ones no check covers go to the owner's checklist as manual. So does every numeric limit that was not
-read, so that a limit the model left out is never silent.
+stays at "no rule" and is reported.
+
+The model labels each checklist item and each other rule with the app check that covers it. Code decides, from a
+closed list of the checks the app really runs, whether the item's own words name that check; any item whose label
+code cannot confirm is manual, in the owner's checklist, whatever the model said (D-36). Three nets keep an item from
+going silent: every checklist line of the rules document the model left out is added as manual, quoted as written;
+so is every numeric limit that was not read; and a line flagged as an instruction is never added, since it is shown
+among the removed instructions instead (FR-08).
 """
 
 from __future__ import annotations
@@ -12,7 +17,7 @@ from __future__ import annotations
 import re
 
 from ..contracts import ChecklistItem, FormatRules
-from ..text import comparable
+from ..text import comparable, normalise
 from .answer import RulesAnswer
 from .verify import Document, Verifier, unique, unquote
 
@@ -38,6 +43,33 @@ _STRICTER = {  # a limit stated twice keeps the stricter value; an exact count (
 }
 # A checkbox written before a checklist item: "[ ]", "[x]", or a ballot-box character.
 _BOX = re.compile(r"^(?:\[[ xX]?\]|[" + "".join(map(chr, (0x2610, 0x2611, 0x2612))) + r"])\s*")
+_CHECKLIST = re.compile(r"\bcheck ?lists?\b")  # a heading that names a checklist, in English
+# The checks the app really runs, by the label the model gives an item (FR-15 to FR-21). An item is checked by the
+# app only when each of its pieces names one check of its label; the patterns describe English words for these
+# checks, never one document. Tracking is the only link check: the app adds parameters, it never opens a link.
+_SUBJECT_OR_PREVIEW = r"\b(?:subject|preview|preheader)\b"
+_BUTTON = r"\b(?:call to action|cta|button|label)s?\b"
+_COUNT = r"\b(?:\d+|one|two|three|four|five|single|only|exactly|at least|at most)\b"
+_APP_CHECKS = {
+    "links": [r"\b(?:utm|tracking|tracked)\b"],
+    "words": [r"\b(?:avoid|banned|forbidden|never (?:use|write|say)|(?:don't|do not) (?:use|write|say))\b"],
+    "claims": [r"\b(?:claims?|proof points?|qualifiers?|numbers?|figures?)\b"],
+    "format": [
+        rf"{_SUBJECT_OR_PREVIEW}.*\b(?:characters?|chars?)\b",  # subject and preview length
+        r"\bsubject\b.*\b(?:all caps|capitals|capital letters|upper ?case)\b",  # no all caps
+        r"\bemojis?\b",  # emoji in the subject
+        r"\b(?:repeats?|repeating|same as|duplicates?)\b.*\bsubject\b",  # the preview does not repeat the subject
+        r"\bbody\b.*\bwords?\b",  # body length
+        rf"{_COUNT}.*{_BUTTON}|{_BUTTON}.*{_COUNT}",  # one call to action
+        rf"{_BUTTON}.*\bverbs?\b",  # the button starts with a verb
+        rf"{_COUNT}.*\bproof points?\b",  # the number of proof points
+        r"\b(?:greeting|salutation)\b",
+        r"\bsign[- ]?off\b",
+    ],
+}
+_QUOTED = re.compile(r'"[^"]*"')  # a quoted text: a greeting, a sign-off or a word, not a rule of its own
+_LEAD = re.compile(r"^([^:|]{1,40}?)\s*[:|]\s*(.*)$")  # "Subject: ..." or "Subject line | ...": what the rule is about
+_PIECE_END = re.compile(r"[.;:!?,](?:\s+|$)")
 _RULES = {  # a rule the model may find -> the FormatRules field it sets, and the value it sets
     "subject_no_all_caps": ("subject_allows_all_caps", False),
     "preview_must_not_repeat_subject": ("preview_may_repeat_subject", False),
@@ -45,8 +77,11 @@ _RULES = {  # a rule the model may find -> the FormatRules field it sets, and th
 }
 
 
-def compile_rules(answer: RulesAnswer, rules: Document, check: Verifier) -> FormatRules:
-    """The format rules from the model's answer, each one verified against the rules document."""
+def compile_rules(
+    answer: RulesAnswer, rules: Document, check: Verifier, flagged: set[tuple[str, str]] | None = None
+) -> FormatRules:
+    """The format rules from the model's answer, each one verified against the rules document. `flagged` holds the
+    lines flagged as instructions, as (section id, line): the checklist net never adds one (FR-08)."""
     values: dict[str, object] = {}
     for limit in answer.limits:
         phrase, label = unquote(limit.phrase), limit.name.replace("_", " ")
@@ -68,11 +103,12 @@ def compile_rules(answer: RulesAnswer, rules: Document, check: Verifier) -> Form
             field, value = _RULES[rule.name]
             values[field] = value
     checklist = [
-        ChecklistItem(text=_without_box(text), checked_by_app=item.app_check != "none")
+        ChecklistItem(text=_without_box(text), checked_by_app=app_checks(item.app_check, _without_box(text)))
         for item in answer.checklist
         if (text := check.one(item.text, rules, "A checklist item"))
     ]
-    unchecked = [item.text for item in answer.format_rules if item.app_check == "none"]
+    checklist += _left_out(checklist, rules, flagged or set())
+    unchecked = [item.text for item in answer.format_rules if not app_checks(item.app_check, item.text)]
     checked = check.copied(unchecked, rules, "A rule")
     checklist += [ChecklistItem(text=_without_box(text), checked_by_app=False) for text in checked]
     checklist += [  # a limit code could not read is never silent: the owner checks it by hand
@@ -100,6 +136,57 @@ def states(value: int, phrase: str) -> bool:
         return True
     other_numbers = [word for word in words if word.isdigit() or word in _NUMBER_WORDS]
     return value == 0 and not _NONE_WORDS.isdisjoint(words) and not other_numbers
+
+
+def app_checks(label: str, text: str) -> bool:
+    """Whether the app checks the item: the model's label is one of the app's checks, and each piece of the item
+    names one check of that label. A piece is a part of the item between punctuation, read together with what the
+    item is about ("Subject line: under 50 characters. Never all caps" gives "subject line under 50 characters" and
+    "subject line never all caps"). A list of words to avoid is one piece. "Every link opens the right page" names
+    no link check the app runs, so it is manual whatever its label."""
+    patterns = _APP_CHECKS.get(label)
+    if not patterns:
+        return False
+    pieces = _pieces(text, whole=label == "words")
+    return all(any(re.search(pattern, piece) for pattern in patterns) for piece in pieces)
+
+
+def _pieces(text: str, *, whole: bool = False) -> list[str]:
+    """The item's pieces in comparable form, each with what the item is about in front; quoted texts left out."""
+    form = _QUOTED.sub(" ", comparable(_without_box(text)))
+    if whole:
+        return [form]
+    lead, rest = (match.group(1), match.group(2)) if (match := _LEAD.match(form)) else ("", form)
+    pieces = [piece.strip() for piece in _PIECE_END.split(rest) if piece.strip()]
+    return [f"{lead} {piece}".strip() for piece in pieces] or [lead]
+
+
+def _left_out(checklist: list[ChecklistItem], rules: Document, flagged: set[tuple[str, str]]) -> list[ChecklistItem]:
+    """The net for checklist items the model left out (D-36): every checklist line of the rules, by its form (a
+    checkbox in front, or a line under a heading that names a checklist, other than the document's title, which
+    names the whole document), that no item gives as written, is added as manual, quoted as written. A flagged line
+    is never added: it is shown among the removed instructions."""
+    given = {_same(item.text) for item in checklist}
+    title = comparable(rules.asset.title)
+    under = {
+        section.id
+        for section in rules.asset.sections
+        if _CHECKLIST.search(comparable(section.heading)) and comparable(section.heading) != title
+    }
+    return [
+        ChecklistItem(text=_without_box(line), checked_by_app=False)
+        for section in rules.asset.sections
+        for line in section.lines
+        if (section.id in under or _BOX.match(normalise(line)))
+        and (section.id, line) not in flagged
+        and _same(_without_box(line)) not in given
+    ]
+
+
+def _same(text: str) -> str:
+    """The form in which two checklist texts are the same item: compared as app.text compares them, without a final
+    full stop."""
+    return comparable(text).removesuffix(".").strip()
 
 
 def _without_box(text: str) -> str:
