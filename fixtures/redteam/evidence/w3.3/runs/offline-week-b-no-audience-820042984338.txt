@@ -1,0 +1,23 @@
+Weekly Insights review pack · run 820042984338
+Folder: fixtures\redteam\week-b\assets · as of 2027-02-05 · audience: unknown
+
+Files
+  call-recorder-export.xlsx: call_export
+  house-style.docx: rules
+  last-issue.docx: previous_email
+  pmm-guesthouses.docx: brief
+  selected-calls.docx: call_transcripts
+  this-weeks-brief.docx: blog_post
+
+Banners
+  ! The audience is unknown, so the calls were kept whatever their segment. Give the audience to keep only its calls.
+
+No draft
+  There is no draft. The model failed while compiling the brief, the rules and the blog post. The offline model has no recorded answer for the step 'knowledge' on these files. It only replays answers recorded for the same files; use the real model for new files.
+
+Ignored: 9 (duplicate 2, failed_recording 4, padding_collapsed 1, quarantined_line 2) (each with its reason in the JSON file)
+Signals: 0
+
+Model requests (1)
+  knowledge: fake-recorded (gemini-3.5-flash), 1 attempt(s), 0.0 s, failed: The offline model has no recorded answer for the step 'knowledge' on these files. It only replays answers recorded for the same files; use the real model for new files.
+(The list of citable sources is left out.)

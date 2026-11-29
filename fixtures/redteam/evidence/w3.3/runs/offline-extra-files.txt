@@ -1,0 +1,22 @@
+Weekly Insights review pack · run 6ff7bba5ef5d
+Folder: fixtures\redteam\extra-files\assets · as of 2027-02-05 · audience: Guesthouses
+
+Files
+  call-recorder-export.xlsx: call_export (not sure) Not sure: it looks most like a call export (a column of dates; column names about calls (call, rep, agent)). It does not have a column of conversations, each line starting with who is speaking. Pick its role.
+  events-calendar.xlsx: call_export (not sure) Not sure: it looks most like a call export (a column of dates). It does not have a column of conversations, each line starting with who is speaking. Pick its role.
+  house-style.docx: rules
+  last-issue.docx: previous_email
+  offsite-agenda.docx: call_transcripts (not sure) Not sure: it looks most like call transcripts (a heading with a date). It does not have lines that mostly start with who is speaking ('Name: what they said'). Pick its role.
+  pmm-guesthouses.docx: brief
+  selected-calls.docx: call_transcripts
+  this-weeks-brief.docx: blog_post
+
+No draft
+  There is no draft. The model failed while compiling the brief, the rules and the blog post. The offline model has no recorded answer for the step 'knowledge' on these files. It only replays answers recorded for the same files; use the real model for new files.
+
+Ignored: 6 (failed_recording 1, other_segment 1, quarantined_line 1, undecided 3) (each with its reason in the JSON file)
+Signals: 0
+
+Model requests (1)
+  knowledge: fake-recorded (gemini-3.5-flash), 1 attempt(s), 0.0 s, failed: The offline model has no recorded answer for the step 'knowledge' on these files. It only replays answers recorded for the same files; use the real model for new files.
+(The list of citable sources is left out.)

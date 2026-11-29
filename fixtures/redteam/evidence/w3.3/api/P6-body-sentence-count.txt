@@ -1,0 +1,14 @@
+> POST /api/runs/efe14cf0c934/check  (2 body sentences)
+> body: {"angle_id": "A1", "draft_key": "387678b66bc46d52", "subject": "Control your hotel rates", "preview": "Review suggested price moves and see the reasons clearly before they go live.", "greeting": "Hi {{first_name}},", "body": ["Checking your hotel pricing regularly keeps your property competitive as local demand changes.", "Many independent owner-managers want to know the exact reasons behind price updates before any changes happen."], "cta": "Book a walkthrough", "sign_off": "Warm regards, The Lighthouse team."}
+< HTTP 400
+{
+ "detail": "The draft has 7 body sentences and the edit sent 2. Reload the page and edit again."
+}
+
+> POST /api/runs/efe14cf0c934/check  (9 body sentences)
+> body: {"angle_id": "A1", "draft_key": "387678b66bc46d52", "subject": "Control your hotel rates", "preview": "Review suggested price moves and see the reasons clearly before they go live.", "greeting": "Hi {{first_name}},", "body": ["Checking your hotel pricing regularly keeps your property competitive as local demand changes.", "Many independent owner-managers want to know the exact reasons behind price updates before any changes happen.", "With approval mode, Pricing Manager suggests a price change and shows the clear reason so you approve it with one click before it goes live.", "This simple workflow gives you full confidence, keeping your rates dynamic while returning valuable time back to your busy schedule.", "You can also establish minimum and maximum price guardrails so automatic updates stay safely within your comfort zone.", "According to a 2025 customer study of hotels with 40+ rooms (n=310), hotels using Pricing Manager see an average 8% RevPAR uplift in the first six months.", "A quick routine each week ensures you never miss key booking windows or major town events.", "Checking your hotel pricing regularly keeps your property competitive as local demand changes.", "Many independent owner-managers want to know the exact reasons behind price updates before any changes happen."], "cta": "Book a walkthrough", "sign_off": "Warm regards, The Lighthouse team."}
+< HTTP 400
+{
+ "detail": "The draft has 7 body sentences and the edit sent 9. Reload the page and edit again."
+}
+
