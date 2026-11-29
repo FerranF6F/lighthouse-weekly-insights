@@ -106,7 +106,7 @@ RULE_NAMES = {
     ForbiddenKind.ROADMAP: "A statement about a future feature.",
 }
 NEXT_STEPS = {
-    ForbiddenKind.GUARANTEE: "Remove the promise, or state an approved proof point with all its limiting elements.",
+    ForbiddenKind.GUARANTEE: "Remove the promise, or state an approved proof point with the details that qualify it.",
     ForbiddenKind.ROADMAP: "Remove it: the email describes only what the product does now.",
     ForbiddenKind.COMPETITOR: "Remove the competitor's name.",
 }

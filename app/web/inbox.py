@@ -6,7 +6,9 @@ is recorded by `approvals.decide`, which lets one of two decisions made at the s
 the requests each time it checks a draft: after an approval the claim turns green there and stops blocking; after a
 rejection it stays blocked and asks for a rewrite. A request whose run was approved without it waits on nobody: it is
 shown closed and cannot be decided. The page shows every text of a request as text, never as HTML, because a claim
-and its sentence come from the week's files.
+and its sentence come from the week's files. Each request carries the reason its claim was found, as the run's own
+checks of its draft give it ("" when the owner had edited the sentence), so the page can show the requests of one
+sentence together, each with its reason (NFR-07).
 """
 
 from __future__ import annotations
@@ -20,8 +22,9 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict
 
 from ..config import Settings
-from ..contracts import ApprovalRequest, ReviewPack
+from ..contracts import ApprovalRequest, CheckResult, ReviewPack
 from ..marketing_os import approvals, runs
+from ..weekly_email import pipeline
 from .view import source_view
 
 PAGE = Path(__file__).with_name("inbox.html")
@@ -51,7 +54,8 @@ def routes(settings: Settings) -> APIRouter:
         mine = approvals.of_owners(everyone, owner or [])
         listed = mine if decided else approvals.waiting(mine, settings)
         packs = {run_id: runs.load_pack(run_id, settings) for run_id in {request.run_id for request in listed}}
-        views = [request_view(request, packs[request.run_id]) for request in listed]
+        reasons = {run_id: reasons_of(pack) for run_id, pack in packs.items()}
+        views = [request_view(request, packs[request.run_id], reasons[request.run_id]) for request in listed]
         return {  # what waits on a decision first, then the closed and decided ones, each in the order asked
             "requests": sorted(views, key=lambda view: view["status"] != "pending"),
             "owners": sorted({request.owner_team for request in everyone if request.owner_team}),
@@ -73,9 +77,24 @@ def routes(settings: Settings) -> APIRouter:
     return router
 
 
-def request_view(request: ApprovalRequest, pack: ReviewPack | None) -> dict[str, Any]:
-    """One request as the inbox shows it: the claim, the sentence, its sources with their text, who asked for which
-    run and when, and where it stands: pending, approved, rejected, or closed when its run was approved without it."""
+def reasons_of(pack: ReviewPack | None) -> dict[str, str]:
+    """The reason of each check of the run's draft, by check id: why a claim asked for approval. A run with no
+    compiled week cannot be checked again; its stored checks are used instead."""
+    if pack is None or pack.draft is None:
+        return {}
+    try:
+        result = pipeline.recheck(pack, pack.draft)
+    except ValueError:  # no compiled week to check against
+        result = pack.checks or CheckResult()
+    return {check.id: check.reason for check in result.checks}
+
+
+def request_view(
+    request: ApprovalRequest, pack: ReviewPack | None, reasons: dict[str, str] | None = None
+) -> dict[str, Any]:
+    """One request as the inbox shows it: the claim and why it was found, the sentence, its sources with their text,
+    who asked for which run and when, and where it stands: pending, approved, rejected, or closed when its run was
+    approved without it."""
     closed = approvals.is_closed(request, pack.run if pack else None)
     status = "closed" if closed else request.status
     texts = {text.id: text for text in pack.source_texts} if pack else {}
@@ -89,6 +108,7 @@ def request_view(request: ApprovalRequest, pack: ReviewPack | None) -> dict[str,
         "id": request.id,
         "status": status,
         "claim": request.claim,
+        "reason": (reasons or {}).get(request.check_id, ""),
         "sentence": request.sentence,
         "sources": [source_view(source_id, texts.get(source_id)) for source_id in request.source_ids] if pack else [],
         "owner": request.owner_team or "the brief's owner",

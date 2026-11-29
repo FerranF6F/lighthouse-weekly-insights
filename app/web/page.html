@@ -1,165 +1,279 @@
 <!doctype html>
 <!--
-  Step 7 · The review screen (FR-01, FR-05, FR-12, FR-20, FR-22, FR-23, FR-24, FR-30, FR-33).
-  One page, plain JavaScript, with the helpers every page shares in common.js. It renders what the server sends and
-  sends back only the texts the owner wrote; the server checks every edit and decides whether the draft can be
-  approved. Every text from the run is inserted as text (textContent), never as HTML, because the week's files are
-  untrusted data. The approvals inbox opens in another tab; back on this one, the draft is checked again so the
-  owners' decisions show, and unsent edits are kept in the tab so a reload does not lose them.
+  Step 7 · The review screen (FR-01, FR-05, FR-12, FR-20, FR-22, FR-23, FR-24, FR-30, FR-33, NFR-07).
+  One page, plain JavaScript, inside the shell every page shares (common.js, common.css and the brand's /brand.css).
+  It renders what the server sends and sends back only the texts the owner wrote; the server checks every edit and
+  decides whether the draft can be approved. Every text from the run is inserted as text (textContent), never as
+  HTML, because the week's files are untrusted data. The approvals inbox opens in another tab; back on this one, the
+  draft is checked again so the owners' decisions show, and unsent edits are kept in the tab so a reload does not
+  lose them.
+  The first screen of a run is the draft and what to do: the draft on the left, and a fixed panel on the right with
+  what blocks approval, the one primary action and the findings by group, the passing checks folded into one line.
+  Why this angle, what was left out, what to check by hand, the sources and the files are tabs under the draft.
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Weekly Insights review</title>
+<title>Weekly Insights</title>
+<link rel="stylesheet" href="/brand.css">
 <link rel="stylesheet" href="/assets/common.css">
 <style>
-  main { max-width: 1280px; }
-  h2 { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
-  label { display: block; font-weight: 600; margin: 10px 0 4px; }
-  .hint { color: var(--muted); font-size: 13px; font-weight: 400; }
-  input[type=text], input[type=url], select, textarea { font: inherit; width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); }
-  textarea { resize: vertical; overflow: hidden; min-height: 38px; }
-  .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: end; }
-  .row > * { flex: 1 1 240px; }
-  .choice { display: flex; gap: 8px; align-items: center; font-weight: 600; margin: 6px 0; }
-  .choice input { width: auto; }
-  .grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 14px; align-items: start; }
-  .side { position: sticky; top: 10px; max-height: calc(100vh - 20px); overflow: auto; }
-  @media (max-width: 900px) { .grid { grid-template-columns: minmax(0, 1fr); } .side { position: static; max-height: none; } }
-  .banner { background: var(--amber-bg); border: 1px solid #fedf89; color: #7a2e0e; border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; }
-  .banner.error { background: var(--red-bg); border-color: #fecdca; color: var(--red); }
-  table { border-collapse: collapse; width: 100%; font-size: 14px; }
-  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
-  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
-  .unsure { background: var(--amber-bg); }
-  .angle { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin-bottom: 6px; display: flex; gap: 10px; }
-  .angle.chosen { border-color: var(--accent); background: #eef4fb; }
-  .angle input { width: auto; margin-top: 4px; }
-  .part { border-left: 4px solid var(--line); padding: 4px 0 8px 10px; margin-bottom: 6px; }
-  .part.red { border-left-color: var(--red); } .part.amber { border-left-color: var(--amber); }
-  .part.warning { border-left-color: #98a2b3; } .part.green { border-left-color: var(--green); }
-  .part-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); margin-bottom: 3px; }
-  .part-head b { color: var(--ink); }
-  details.sources { font-size: 13px; color: var(--muted); margin-top: 3px; }
-  details.sources blockquote { margin: 4px 0 8px; padding: 4px 10px; border-left: 3px solid var(--line); white-space: pre-wrap; color: var(--ink); }
-  .check { border: 1px solid var(--line); border-left-width: 4px; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; font-size: 14px; cursor: pointer; }
-  .check.red { border-left-color: var(--red); background: var(--red-bg); }
-  .check.amber { border-left-color: var(--amber); background: var(--amber-bg); }
-  .check.warning { border-left-color: #98a2b3; background: var(--warning-bg); }
-  .check.green { border-left-color: var(--green); background: var(--green-bg); }
-  .check .what { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
-  .check .span { font-style: italic; }
-  .check .next { margin-top: 4px; }
-  .check button { margin-top: 6px; padding: 4px 10px; font-size: 13px; }
-  .request { margin-top: 6px; font-size: 13px; font-weight: 600; }
-  .counts { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; margin-bottom: 8px; }
-  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; }
-  .dot.red { background: var(--red); } .dot.amber { background: var(--amber); } .dot.warning { background: #98a2b3; } .dot.green { background: var(--green); }
-  .approve-bar { position: sticky; bottom: 0; background: var(--paper); border-top: 1px solid var(--line); padding: 10px 0 2px; }
-  .approve-bar button { width: 100%; padding: 11px; }
-  ul.plain { margin: 4px 0; padding-left: 20px; }
-  .quote { font-style: italic; }
-  iframe { width: 100%; height: 360px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  /* starting a run */
+  .start { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--space-4); align-items: start; }
+  @media (max-width: 1023px) { .start { grid-template-columns: minmax(0, 1fr); } }
+  .source-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); margin-bottom: var(--space-3); }
+  .option { border: 1px solid var(--line); border-radius: 10px; padding: var(--space-2); display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+  .option:has(input[type=radio]:checked) { border-color: var(--ink-strong); }
+  .option-head { display: flex; gap: 8px; align-items: center; }
+  .option-head label { margin: 0; cursor: pointer; }
+  .file-names { list-style: none; font-size: 13px; color: var(--muted); }
+  .form-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-3); }
+  .how ol { padding-left: 20px; display: flex; flex-direction: column; gap: 6px; color: var(--ink); }
+  .how p { margin-top: var(--space-2); }
+  #start, #progress, #banners:not(:empty), #needs-you:not(:empty), #export { margin-bottom: var(--space-3); }
+
+  /* the review: the draft, and the checks beside it */
+  .review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); gap: var(--space-4); align-items: start; }
+  .review > .side { position: sticky; top: 80px; max-height: calc(100vh - 96px); overflow: auto; }
+  @media (max-width: 1100px) {
+    .review { grid-template-columns: minmax(0, 1fr); }
+    .review > .side { position: static; max-height: none; overflow: visible; order: -1; }
+  }
+  .angle-line { display: flex; gap: var(--space-1) var(--space-3); align-items: baseline; flex-wrap: wrap; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--stroke); }
+  .angle-line .label { margin: 0; color: var(--muted); font-weight: 400; }
+  .angle-line b { color: var(--ink-strong); }
+  .angle-line details { flex-basis: 100%; }
+  .angles { display: flex; flex-direction: column; gap: 6px; }
+  .angle { display: flex; gap: 10px; align-items: flex-start; margin: 0; font-weight: 400; cursor: pointer; }
+  .angle input { margin-top: 3px; }
+  .angle b { color: var(--ink-strong); }
+  .angle .meta { margin-top: 2px; }
+  .email { padding: var(--space-2) var(--space-4) var(--space-3); }
+  .fields { border-bottom: 1px solid var(--stroke); padding-bottom: var(--space-1); margin-bottom: var(--space-1); }
+  .part { border-left: 3px solid transparent; padding: 6px 0 6px 12px; margin-left: -15px; }
+  .part.red { border-left-color: var(--red-line); }
+  .part.amber { border-left-color: var(--amber-line); }
+  .part.warning { border-left-color: var(--warning-line); }
+  .part.flash { background: var(--card); transition: background-color 0.6s ease; }
+  .part-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; min-height: 22px; }
+  .part-head label { margin: 0; font-size: 13px; font-weight: 500; color: var(--muted); }
+  .part-head .status { font-size: 13px; }
+  .part-head .counter { margin-left: auto; font-size: 13px; color: var(--muted); }
+  .part textarea { display: block; resize: none; overflow: hidden; min-height: 38px; line-height: 1.5; border-color: transparent; background: transparent; padding: 6px 8px; margin-left: -8px; width: calc(100% + 8px); font-size: 15px; color: var(--ink-strong); }
+  .part textarea:hover { border-color: var(--line); background: var(--surface); }
+  .part.subject textarea { font-weight: 600; }
+  .part.cta textarea { font-weight: 700; }
+  .part .sources { font-size: 13px; margin-left: 0; }
+  .part .sources > summary { color: var(--muted); font-weight: 400; font-size: 13px; }
+  .part .sources > summary::before { width: 14px; height: 14px; }
+  .button-link-note { font-size: 13px; color: var(--muted); padding: 0 var(--space-4) var(--space-3); overflow-wrap: anywhere; }
+
+  .side .panel-body { display: flex; flex-direction: column; gap: var(--space-2); }
+  .counts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; }
+  .reasons { list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+  .reasons li { display: flex; gap: 8px; align-items: flex-start; }
+  .reasons svg { width: 16px; height: 16px; margin-top: 2px; flex: none; color: var(--red-ink); }
+  .reasons li.ok svg { color: var(--green-ink); }
+  .inbox-link { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  .inbox-link svg { width: 14px; height: 14px; }
+  .findings { border-top: 1px solid var(--stroke); }
+  .group { padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--stroke); }
+  .group > h3 { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  .group > h3 .num { color: var(--muted); font-weight: 400; font-size: 14px; }
+  .finding { display: flex; flex-direction: column; gap: 4px; font-size: 14px; padding: var(--space-1) 0; }
+  .finding + .finding { border-top: 1px dashed var(--stroke); }
+  .finding-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .finding-head .where { color: var(--muted); }
+  .finding .span { font-style: italic; color: var(--ink-strong); overflow-wrap: anywhere; }
+  .finding p { margin: 0; overflow-wrap: anywhere; }
+  .finding .next { color: var(--ink-strong); }
+  .finding .request { display: flex; gap: 6px; align-items: center; font-weight: 500; }
+  .finding .request svg { width: 15px; height: 15px; }
+  .finding-actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin-top: 2px; }
+  .passing { padding: var(--space-2) var(--space-4); }
+  .passing .disclosure-body { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+  .passing .pass { display: flex; gap: 6px; align-items: flex-start; color: var(--ink); overflow-wrap: anywhere; }
+  .passing .pass svg { width: 15px; height: 15px; flex: none; margin-top: 3px; color: var(--green-ink); }
+
+  /* the tabs under the draft */
+  .context { margin-top: var(--space-3); }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--stroke); padding: 0 var(--space-2); flex-wrap: wrap; }
+  .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 12px; margin-bottom: -1px; cursor: pointer; color: var(--muted); font-weight: 500; }
+  .tabs button[aria-selected="true"] { color: var(--ink-strong); border-bottom-color: var(--ink-strong); font-weight: 600; }
+  .tabs button .num { color: var(--muted); font-weight: 400; margin-left: 4px; }
+  .tab-panel { padding: var(--space-3) var(--space-4); }
+  .tab-panel table { margin: 0 calc(-1 * var(--space-2)); width: calc(100% + 2 * var(--space-2)); }
+  .quotes { list-style: none; display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-2); }
+  .quotes .said { font-style: italic; color: var(--ink-strong); }
+  .left-out { display: flex; flex-direction: column; gap: var(--space-1); }
+  .left-out ul { list-style: none; display: flex; flex-direction: column; gap: var(--space-1); margin: var(--space-1) 0 var(--space-1) 22px; font-size: 14px; }
+  .left-out .label { display: inline; margin: 0; }
+  .unsure td { background: var(--amber-bg); }
+  .file-name { display: flex; gap: 6px; align-items: flex-start; overflow-wrap: anywhere; }
+  .file-name svg { width: 15px; height: 15px; flex: none; margin-top: 2px; color: var(--muted); }
+  .audience-again { display: flex; gap: var(--space-2); align-items: flex-end; flex-wrap: wrap; margin-top: var(--space-2); }
+  .audience-again > div { flex: 1 1 260px; }
+
+  /* the export */
+  .export-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-4); }
+  @media (max-width: 1023px) { .export-grid { grid-template-columns: minmax(0, 1fr); } }
+  .copy-field { display: flex; gap: var(--space-1); align-items: flex-start; }
+  .copy-field > input { flex: 1 1 auto; min-width: 0; }
+  #export-html { font: 13px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; resize: vertical; }
+  iframe { width: 100%; height: 640px; border: 1px solid var(--stroke); border-radius: 10px; background: #fff; }
+  .before-send ul { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+  .before-send h3 { margin-bottom: var(--space-1); }
+  .start > .panel + .panel { margin-top: 0; }
 </style>
 </head>
 <body>
-<header><h1>Weekly Insights · review</h1><span id="header-info"></span><a href="/inbox" target="_blank" rel="noopener">Approvals inbox (opens in a new tab)</a></header>
-<main>
-  <section id="start">
-    <h2>1 · The week's files</h2>
-    <form id="start-form">
-      <div class="row">
-        <div>
-          <div class="choice"><input type="radio" name="source" value="upload" id="source-upload" checked><label for="source-upload">Upload the week's files</label></div>
-          <input type="file" id="files" multiple accept=".docx,.xlsx">
-        </div>
-        <div>
-          <div class="choice"><input type="radio" name="source" value="sample" id="source-sample"><label for="source-sample">Or use a sample folder</label></div>
-          <select id="sample"></select>
-        </div>
-      </div>
-      <div class="row">
-        <div>
-          <label for="cta-url">Link the button opens <span class="hint">for example the blog post's address; tracking is added on export</span></label>
-          <input type="url" id="cta-url" required placeholder="https://">
-        </div>
-        <div>
-          <label for="audience">Audience <span class="hint">only needed when the brief names none</span></label>
-          <input type="text" id="audience" placeholder="the segment the email is for">
-        </div>
-      </div>
-      <p><button type="submit" id="generate">Generate the draft</button></p>
-    </form>
-    <div class="status-line" id="status"></div>
-  </section>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="shell" id="shell"></header>
+<main id="main" tabindex="-1">
+<div class="page">
+  <div id="shell-blocked" hidden></div>
+  <div id="page-content">
+    <div class="page-head">
+      <div><h1 id="page-title">Weekly Insights</h1><p class="meta" id="run-meta"></p></div>
+      <div class="page-head-actions"><button type="button" class="button button-ghost button-small" id="new-run" hidden>New run</button></div>
+    </div>
 
-  <section id="files-panel" hidden>
-    <h2>2 · Files and their roles</h2>
-    <table><thead><tr><th>File</th><th>Role</th><th>Why</th></tr></thead><tbody id="assets"></tbody></table>
-    <p id="cta-note" class="muted"></p>
-    <p id="roles-note" class="muted"></p>
-    <p><button type="button" class="secondary" id="rerun" hidden>Run again with these roles and this audience</button></p>
-  </section>
-
-  <div id="banners"></div>
-
-  <div id="pack" hidden>
-    <div class="grid">
-      <div>
-        <section>
-          <h2 id="draft-title">Draft</h2>
-          <div id="angles"></div>
-        </section>
-        <section id="draft-panel">
-          <h2>The draft <span class="hint">edit any part: the checks run again at once</span></h2>
-          <div id="draft"></div>
-        </section>
-        <section>
-          <h2>Why this angle</h2>
-          <div id="why"></div>
-        </section>
-        <section>
-          <h2>Ignored, and why</h2>
-          <div id="ignored"></div>
-        </section>
-        <section>
-          <h2>Still manual before sending</h2>
-          <div id="manual"></div>
-        </section>
-        <section>
-          <h2>Sources this run used</h2>
-          <div id="sources"></div>
-        </section>
-      </div>
-      <div class="side">
-        <section>
-          <h2>Checks</h2>
-          <div class="counts" id="counts"></div>
-          <div id="checks"></div>
-          <div class="approve-bar">
-            <button type="button" id="approve" disabled>Approve and export</button>
-            <div class="status-line" id="approve-status"></div>
+    <section id="start" class="start" aria-labelledby="start-title">
+      <form id="start-form" class="panel panel-body" novalidate>
+        <h2 id="start-title" class="visually-hidden">Start a run</h2>
+        <fieldset>
+          <legend>The week's files</legend>
+          <div class="source-choice">
+            <div class="option">
+              <div class="option-head"><input type="radio" name="source" value="upload" id="source-upload" checked><label for="source-upload">Upload files</label></div>
+              <label for="files" class="visually-hidden">The week's files (.docx, .xlsx)</label>
+              <input type="file" id="files" multiple accept=".docx,.xlsx">
+              <ul class="file-names" id="file-names"></ul>
+            </div>
+            <div class="option">
+              <div class="option-head"><input type="radio" name="source" value="sample" id="source-sample"><label for="source-sample">Use a sample week</label></div>
+              <label for="sample" class="visually-hidden">Sample week</label>
+              <span class="select"><select id="sample"></select></span>
+            </div>
           </div>
-        </section>
-        <section id="export" hidden>
-          <h2>Ready for HubSpot</h2>
-          <label for="export-subject">Subject</label><input type="text" id="export-subject" readonly>
-          <label for="export-preview">Preview text</label><input type="text" id="export-preview" readonly>
-          <label for="export-html">HTML body</label><textarea id="export-html" readonly rows="8"></textarea>
-          <p class="row"><button type="button" class="secondary" id="copy-html">Copy the HTML</button><a id="download" download="weekly-insights.html">Download the HTML</a></p>
-          <iframe id="export-preview-frame" sandbox="" title="How the email body looks"></iframe>
-          <p id="export-record" class="muted"></p>
-        </section>
+        </fieldset>
+        <div class="field">
+          <label for="cta-url">Button link <span class="hint">Tracking is added on export.</span></label>
+          <input type="url" id="cta-url" required placeholder="https://" autocomplete="url">
+        </div>
+        <details class="disclosure" id="more-options">
+          <summary>Audience</summary>
+          <div class="disclosure-body field">
+            <label for="audience" class="visually-hidden">Audience</label>
+            <span class="hint">Only when the brief names none.</span>
+            <input type="text" id="audience" placeholder="The segment the email is for">
+          </div>
+        </details>
+        <div class="form-actions">
+          <button type="submit" class="button button-primary" id="generate">Write the draft</button>
+          <span class="muted small">Up to a minute with the live model.</span>
+        </div>
+        <div class="status-line" id="status" role="status" aria-live="polite"></div>
+      </form>
+      <details class="how panel panel-body disclosure" id="how" open>
+        <summary>How it works</summary>
+        <div class="disclosure-body">
+          <ol>
+            <li>Reads each file by what it holds; you pick when the app is not sure.</li>
+            <li>Writes a draft from the angle the week's calls back most.</li>
+            <li>Checks every sentence against the week's documents.</li>
+            <li>You fix, send claims to their owner, approve and export.</li>
+          </ol>
+          <p class="small muted">Visuals, translation and the audience in HubSpot stay with you.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="progress" class="panel" hidden aria-labelledby="progress-title">
+      <div class="state" role="status"><div class="spinner" aria-hidden="true"></div><h2 id="progress-title">Writing this week's draft</h2><p>Up to a minute with the live model.</p></div>
+    </section>
+
+    <div id="banners" role="region" aria-label="Messages about this run"></div>
+    <div id="needs-you"></div>
+
+    <section id="export" class="panel" hidden aria-labelledby="export-title" tabindex="-1">
+      <div class="panel-head"><h2 id="export-title" class="status tone-green"><span id="export-icon"></span>Approved · ready for HubSpot</h2></div>
+      <div class="panel-body stack">
+        <div class="export-grid">
+          <div class="stack">
+            <div><label for="export-subject">Subject</label><div class="copy-field"><input type="text" id="export-subject" readonly><button type="button" class="button button-ghost button-small" id="copy-subject" data-copy="export-subject" data-what="The subject">Copy</button></div></div>
+            <div><label for="export-preview">Preview text</label><div class="copy-field"><input type="text" id="export-preview" readonly><button type="button" class="button button-ghost button-small" id="copy-preview" data-copy="export-preview" data-what="The preview text">Copy</button></div></div>
+            <div><label for="export-html">HTML body</label><textarea id="export-html" readonly rows="9"></textarea></div>
+            <div class="row"><button type="button" class="button button-secondary button-small" id="copy-html" data-copy="export-html" data-what="The HTML body">Copy the HTML</button><a class="action" id="download" download="weekly-insights.html">Download the HTML</a></div>
+            <div class="status-line" id="copy-status" role="status" aria-live="polite"></div>
+            <p id="export-record" class="muted small"></p>
+            <div class="before-send"><h3>Before you send</h3><ul id="export-still"></ul></div>
+          </div>
+          <div>
+            <h3 class="label">Preview</h3>
+            <iframe id="export-preview-frame" sandbox="" title="How the email body looks"></iframe>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div id="pack" hidden>
+      <div class="review">
+        <div>
+          <section class="panel" id="draft-panel" aria-labelledby="draft-heading">
+            <div class="panel-head"><h2 id="draft-heading">Draft</h2><span class="muted small">Edit any part.</span></div>
+            <div class="angle-line" id="angles"></div>
+            <div id="draft"></div>
+          </section>
+
+          <section class="panel context" aria-label="About this run">
+            <div class="tabs" role="tablist" aria-label="About this run">
+              <button type="button" role="tab" id="tab-why" aria-controls="why" aria-selected="true">Why this angle</button>
+              <button type="button" role="tab" id="tab-ignored" aria-controls="ignored" aria-selected="false" tabindex="-1">Left out<span class="num" id="count-ignored"></span></button>
+              <button type="button" role="tab" id="tab-manual" aria-controls="manual" aria-selected="false" tabindex="-1">To check by hand<span class="num" id="count-manual"></span></button>
+              <button type="button" role="tab" id="tab-sources" aria-controls="sources" aria-selected="false" tabindex="-1">Sources<span class="num" id="count-sources"></span></button>
+              <button type="button" role="tab" id="tab-files" aria-controls="files-panel" aria-selected="false" tabindex="-1">Files<span class="num" id="count-files"></span></button>
+            </div>
+            <div class="tab-panel" role="tabpanel" id="why" aria-labelledby="tab-why" tabindex="0"></div>
+            <div class="tab-panel" role="tabpanel" id="ignored" aria-labelledby="tab-ignored" tabindex="0" hidden></div>
+            <div class="tab-panel" role="tabpanel" id="manual" aria-labelledby="tab-manual" tabindex="0" hidden></div>
+            <div class="tab-panel" role="tabpanel" id="sources" aria-labelledby="tab-sources" tabindex="0" hidden></div>
+            <div class="tab-panel" role="tabpanel" id="files-panel" aria-labelledby="tab-files" tabindex="0" hidden>
+              <div id="roles-note"></div>
+              <table><thead><tr><th scope="col">File</th><th scope="col">Role</th><th scope="col">Why</th></tr></thead><tbody id="assets"></tbody></table>
+              <p id="cta-note" class="muted small"></p>
+              <div id="audience-again" class="audience-again" hidden>
+                <div><label for="rerun-audience">Audience</label><input type="text" id="rerun-audience" placeholder="The segment the email is for"></div>
+              </div>
+              <div class="form-actions"><button type="button" class="button button-secondary button-small" id="rerun" hidden>Run again with these roles and this audience</button></div>
+            </div>
+          </section>
+        </div>
+
+        <aside class="side" aria-labelledby="checks-title">
+          <section class="panel">
+            <div class="panel-body">
+              <h2 id="checks-title">Checks</h2>
+              <p class="counts" id="counts"></p>
+              <button type="button" class="button button-primary button-wide" id="approve" disabled aria-describedby="approve-reasons">Approve and export</button>
+              <ul class="reasons" id="approve-reasons"></ul>
+              <div class="status-line" id="approve-status" role="status" aria-live="polite"></div>
+              <p class="inbox-link"><span id="inbox-icon"></span><a href="/inbox" target="_blank" rel="noopener">Approvals inbox</a>&nbsp;(new tab)</p>
+            </div>
+            <div class="findings" id="checks"></div>
+          </section>
+        </aside>
       </div>
     </div>
   </div>
+</div>
 </main>
 
 <script src="/assets/common.js"></script>
 <script>
 "use strict";
-// $, el, api and setStatus come from common.js.
+// $, el, fill, api, setStatus, icon, chip, callout, sourceList and the shell come from common.js.
 
 const state = { folder: "", pack: null, texts: null, checks: null, sequence: 0, timer: null, busy: false };
 
@@ -173,12 +287,34 @@ function setBusy(busy) {
   else if (state.checks) $("approve").disabled = state.checks.blocked || Boolean(state.pack && state.pack.approved_at);
 }
 
+// ------------------------------------------------------------------ the tabs under the draft
+
+function selectTab(tab, focus = false) {
+  document.querySelectorAll(".tabs [role=tab]").forEach((other) => {
+    const chosen = other === tab;
+    other.setAttribute("aria-selected", String(chosen));
+    other.tabIndex = chosen ? 0 : -1;
+    $(other.getAttribute("aria-controls")).hidden = !chosen;
+  });
+  if (focus) tab.focus();
+}
+
+// Left and right arrows, Home and End move between the tabs, as a tab list does.
+function tabKeys(event) {
+  const tabs = [...document.querySelectorAll(".tabs [role=tab]")];
+  const at = tabs.indexOf(document.activeElement);
+  const next = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[event.key];
+  if (at < 0 || next === undefined) return;
+  event.preventDefault();
+  selectTab(tabs[(next + tabs.length) % tabs.length], true);
+}
+
 // ------------------------------------------------------------------ start a run
 
 async function loadSetup() {
   const setup = await api("GET", "/api/setup");
-  $("sample").replaceChildren(...setup.samples.map((sample) => el("option", { value: sample.ref }, sample.name)));
-  if (!setup.samples.length) { $("source-sample").disabled = true; $("sample").disabled = true; }
+  fill($("sample"), ...setup.samples.map((sample) => el("option", { value: sample.ref }, sample.name)));
+  if (!setup.samples.length) { $("source-sample").disabled = true; $("sample").disabled = true; $("sample").append(el("option", {}, "No sample week is set up")); }
   if (setup.cta_url) $("cta-url").value = setup.cta_url;
 }
 
@@ -187,7 +323,7 @@ async function startRun(event) {
   const form = new FormData();
   if ($("source-upload").checked) {
     const files = $("files").files;
-    if (!files.length) { setStatus("status", "Choose the week's files, or pick a sample folder.", true); return; }
+    if (!files.length) { setStatus("status", "Choose the week's files, or pick a sample week.", true); $("files").focus(); return; }
     for (const file of files) form.append("files", file);
   } else {
     form.append("folder", $("sample").value);
@@ -201,6 +337,7 @@ async function rerun() {
   const roles = {};
   document.querySelectorAll("select[data-file]").forEach((select) => { if (select.value) roles[select.dataset.file] = select.value; });
   form.append("roles", JSON.stringify(roles));
+  if (!$("audience-again").hidden && $("rerun-audience").value.trim()) $("audience").value = $("rerun-audience").value.trim();
   await run(form);
 }
 
@@ -208,17 +345,29 @@ async function run(form) {
   form.append("cta_url", $("cta-url").value.trim());
   form.append("audience", $("audience").value.trim());
   setBusy(true);
-  setStatus("status", "Reading the files and writing the draft. With the live model this takes up to a minute…");
+  setStatus("status", "Reading the files and writing the draft…");
+  $("progress").hidden = false;
+  $("pack").hidden = true;
   try {
     const data = await api("POST", "/api/runs", form);
     state.folder = data.folder;
     showScreen(data);
-    setStatus("status", data.pack.draft ? "The draft is ready below." : "No draft this time: see the reason below.");
+    setStatus("status", "");
   } catch (error) {
+    showStart(true);
+    $("pack").hidden = !state.pack;  // the run shown before stays
     setStatus("status", error.message, true);
   } finally {
+    $("progress").hidden = true;
     setBusy(false);
   }
+}
+
+// The start form, open before any run and on "New run"; once a run exists, "How it works" stays folded.
+function showStart(open) {
+  $("start").hidden = !open;
+  $("new-run").hidden = open || !state.pack;
+  if (state.pack) $("how").open = false;
 }
 
 // ------------------------------------------------------------------ the pack
@@ -230,14 +379,15 @@ function showScreen(data) {
   state.pack = pack;
   const kept = pack.draft && !pack.approved_at ? keptEdits(pack) : null;
   state.texts = kept || (pack.draft ? draftTexts(pack.draft) : null);
-  location.hash = `run=${encodeURIComponent(pack.run_id)}&folder=${encodeURIComponent(state.folder)}`;
-  $("header-info").textContent = `as of ${pack.as_of}` + (pack.audience ? ` · audience: ${pack.audience}` : "");
+  writeHash({ run: pack.run_id, folder: state.folder });
+  rememberRun(pack.run_id, state.folder);  // so that "Weekly Insights" in the navigation comes back here
   $("export").hidden = true;
   setStatus("approve-status", "");
+  showStart(false);
+  renderMeta(pack);
   renderAssets(pack);
   renderBanners(pack);
   $("pack").hidden = false;
-  $("draft-title").textContent = `Draft · Weekly Insights${pack.audience ? " · " + pack.audience : ""} · as of ${pack.as_of}`;
   renderAngles(pack);
   renderDraft(pack);
   renderWhy(pack.why_angle);
@@ -249,6 +399,13 @@ function showScreen(data) {
     setStatus("approve-status", "Your unsent edits to this draft were kept.");
     recheck();
   }
+}
+
+function renderMeta(pack) {
+  $("page-title").textContent = pack.audience ? `Weekly Insights · ${pack.audience}` : "Weekly Insights";
+  const source = state.folder.startsWith("sample:") ? `Sample week ${state.folder.slice("sample:".length)}` : "Your upload";
+  fill($("run-meta"), el("span", {}, `As of ${formatDate(pack.as_of)}`), el("span", {}, `${source}, ${counted(pack.assets.length, "file", "files")}`),
+    el("span", {}, pack.cta_url ? `Button opens ${pack.cta_url}` : "No button link"));
 }
 
 // The owner's unsent edits are kept in this tab, by run and draft, so a reload never loses them. They come back only
@@ -282,60 +439,76 @@ function draftTexts(draft) {
   };
 }
 
+// The files and their roles, in their tab. When the owner must act (a role code is not sure of, no audience), the
+// screen says so above the draft and opens that tab.
 function renderAssets(pack) {
-  $("files-panel").hidden = false;
-  // A file code found no sign of an email asset in is set aside; the owner picks a role only if it is one.
+  // A file the app found no sign of an email asset in is set aside; the owner picks a role only if it is one.
   const setAside = (asset) => !asset.confident && asset.role === "not_email_asset";
-  $("assets").replaceChildren(...pack.assets.map((asset) => {
-    let role = asset.role_label;
+  fill($("assets"), ...pack.assets.map((asset) => {
+    let role = el("span", {}, asset.role_label);
     if (!asset.confident) {
-      const keep = setAside(asset) ? "Set aside: not an email asset" : `Code suggests: ${asset.role_label}. Pick the role…`;
-      role = el("select", { "data-file": asset.file_name, "aria-label": `Role of ${asset.file_name}` },
+      const keep = setAside(asset) ? "Set aside: not an email asset" : `The app suggests ${asset.role_label}. Pick the role…`;
+      role = el("span", { class: "select" }, el("select", { "data-file": asset.file_name, "aria-label": `Role of ${asset.file_name}` },
         el("option", { value: "" }, keep),
-        pack.role_choices.map((choice) => el("option", { value: choice.value }, choice.label)));
+        pack.role_choices.map((choice) => el("option", { value: choice.value }, choice.label))));
     }
-    return el("tr", { class: asset.confident || setAside(asset) ? "" : "unsure" }, el("td", {}, asset.file_name), el("td", {}, role), el("td", { class: "muted" }, asset.reason));
+    return el("tr", { class: asset.confident || setAside(asset) ? "" : "unsure" },
+      el("td", {}, el("span", { class: "file-name" }, icon("file"), asset.file_name)), el("td", {}, role), el("td", { class: "muted" }, asset.reason));
   }));
   const toPick = pack.assets.filter((asset) => !asset.confident && !setAside(asset)).length;
   const asideCount = pack.assets.filter(setAside).length;
   const files = (count) => (count === 1 ? "one file" : `${count} files`);
   const notes = [];
-  if (toPick) notes.push(`Code is not sure about ${files(toPick)}: pick the role and run again. The model never guesses a role.`);
-  if (asideCount) notes.push(`Set aside, with no sign of an email asset: ${files(asideCount)}. Pick a role only if one of them is part of this week's email.`);
-  if (!pack.audience) notes.push("The brief names no audience, so the calls were not filtered by segment. Type the audience in the form above and run again.");
-  $("roles-note").textContent = notes.join(" ");
+  if (toPick) notes.push(callout("amber", `Pick the role of ${files(toPick)}.`, `The app is not sure what ${toPick === 1 ? "it is" : "they are"}, so ${toPick === 1 ? "it was" : "they were"} not used. The model never guesses a role.`));
+  if (asideCount) notes.push(callout("warning", `${asideCount === 1 ? "One file was" : `${asideCount} files were`} set aside.`, `No sign of an email asset in ${asideCount === 1 ? "it" : "them"}; pick a role only if one is part of this week's email.`));
+  if (!pack.audience) notes.push(callout("amber", "The brief names no audience.", "The calls were not filtered by segment. Give the audience and run again."));
+  fill($("roles-note"), ...notes.map((note) => el("div", { style: "margin-bottom: var(--space-2)" }, note)));
+  $("audience-again").hidden = Boolean(pack.audience);
   $("cta-note").textContent = pack.cta_url ? `The button opens ${pack.cta_url}` : "No link was given for the button.";
   $("rerun").hidden = !notes.length;
+  $("count-files").textContent = String(pack.assets.length);
+  const mustAct = Boolean(toPick || !pack.audience);
+  fill($("needs-you"), mustAct ? callout("amber", toPick ? `Pick the role of ${files(toPick)} and run again.` : "Give the audience and run again.", "",
+    el("button", { type: "button", class: "action", onclick: () => { selectTab($("tab-files"), true); $("files-panel").scrollIntoView({ behavior: "smooth", block: "start" }); } }, "Open the files", icon("arrow"))) : null);
+  if (mustAct) selectTab($("tab-files"));
+  else if ($("tab-files").getAttribute("aria-selected") === "true") selectTab($("tab-why"));
 }
 
 function renderBanners(pack) {
-  const banners = pack.banners.map((text) => el("div", { class: "banner" }, text));
-  if (pack.error) banners.unshift(el("div", { class: "banner error" }, el("b", {}, "No draft. "), pack.error));
-  $("banners").replaceChildren(...banners);
+  const banners = pack.banners.map((text) => callout("warning", "", text));
+  if (pack.approved_at) banners.unshift(callout("green", `Approved on ${formatTime(pack.approved_at)}.`, "Its draft and record no longer change; start a new run to send another version."));
+  if (pack.error) banners.unshift(callout("red", "No draft this time.", pack.error, el("p", { class: "small muted" }, "What the run read is still shown below.")));
+  fill($("banners"), ...banners);
 }
 
+// The chosen angle in one line; the others open under it, and picking one writes a new draft.
 function renderAngles(pack) {
-  if (!pack.angles.length) { $("angles").replaceChildren(el("p", { class: "muted" }, "No angle was proposed.")); return; }
-  $("angles").replaceChildren(...pack.angles.map((angle) => el("div", { class: "angle" + (angle.chosen ? " chosen" : "") },
-    el("input", { type: "radio", name: "angle", value: angle.id, checked: angle.chosen, disabled: Boolean(pack.approved_at), "aria-label": angle.title, onchange: () => chooseAngle(angle.id) }),
-    el("div", {}, el("b", {}, angle.title), el("div", {}, angle.rationale),
-      el("div", { class: "muted" }, `Blog section: ${angle.blog_section} · ${angle.evidence}`)))));
+  const chosen = pack.angles.find((angle) => angle.chosen);
+  if (!pack.angles.length) { fill($("angles"), el("span", { class: "muted small" }, "No angle was proposed.")); return; }
+  const others = pack.angles.filter((angle) => !angle.chosen);
+  fill($("angles"), el("span", { class: "label" }, "Angle"), chosen ? el("b", {}, chosen.title) : el("span", { class: "muted" }, "None chosen"),
+    chosen ? el("span", { class: "muted small" }, chosen.evidence) : null,
+    pack.angles.length > 1 ? el("details", { class: "disclosure", open: !chosen }, el("summary", { class: "small" }, counted(others.length, "other angle", "other angles")),
+      el("fieldset", { class: "disclosure-body" }, el("legend", { class: "visually-hidden" }, "Choose the angle"),
+        el("div", { class: "angles" }, pack.angles.map((angle) => el("label", { class: "angle" + (angle.chosen ? " chosen" : ""), for: `angle-${angle.id}` },
+          el("input", { type: "radio", name: "angle", id: `angle-${angle.id}`, value: angle.id, checked: angle.chosen, disabled: Boolean(pack.approved_at), onchange: () => chooseAngle(angle.id) }),
+          el("span", {}, el("b", {}, angle.title), el("span", { class: "meta" }, el("span", {}, angle.evidence), el("span", {}, `Blog: ${angle.blog_section}`)))))))) : null);
 }
 
-const PARTS = [["subject", "Subject"], ["preview", "Preview"], ["greeting", "Greeting"]];
+const PARTS = [["subject", "Subject"], ["preview", "Preview"]];
 const END_PARTS = [["cta", "Button"], ["sign_off", "Sign-off"]];
 
 function renderDraft(pack) {
   $("draft-panel").hidden = !pack.draft;
-  if (!pack.draft) { $("draft").replaceChildren(); return; }
+  if (!pack.draft) { fill($("draft")); return; }
   const draft = pack.draft;
-  const rows = [];
-  for (const [name, label] of PARTS) rows.push(partRow(name, null, label, draft[name]));
-  draft.body.forEach((part, index) => rows.push(partRow("body", index, `Body sentence ${index + 1}`, part)));
-  for (const [name, label] of END_PARTS) rows.push(partRow(name, null, label, draft[name]));
+  const fields = PARTS.map(([name, label]) => partRow(name, null, label, draft[name]));
+  const body = [partRow("greeting", null, "Greeting", draft.greeting)];
+  draft.body.forEach((part, index) => body.push(partRow("body", index, `Sentence ${index + 1}`, part)));
+  for (const [name, label] of END_PARTS) body.push(partRow(name, null, label, draft[name]));
   const link = draft.cta_url || pack.cta_url;
-  if (link) rows.push(el("p", { class: "muted" }, `The button opens ${link}`));
-  $("draft").replaceChildren(...rows);
+  fill($("draft"), el("div", { class: "email" }, el("div", { class: "fields" }, fields), body),
+    link ? el("p", { class: "button-link-note" }, `The button opens ${link}`) : null);
   document.querySelectorAll("#draft textarea").forEach(fit);
 }
 
@@ -345,18 +518,12 @@ function partRow(name, index, label, part) {
   const text = index === null ? state.texts[name] : state.texts.body[index];  // the owner's text, kept edits too
   const key = partKey(name, index);
   const limit = state.pack.limits[name];
-  const counter = limit ? el("span", { id: `count-${key}` }, `${[...text].length}/${limit} characters`) : null;
-  const input = el("textarea", { id: `text-${key}`, rows: 1, "aria-label": label, oninput: (event) => edited(name, index, event.target) });
+  const counter = limit ? el("span", { class: "counter", id: `count-${key}` }, `${[...text].length}/${limit}`) : null;
+  const input = el("textarea", { id: `text-${key}`, rows: 1, oninput: (event) => edited(name, index, event.target) });
   input.value = text;
   const sources = typeof part === "string" ? null : sourceList(part.sources);
-  return el("div", { class: "part", id: `part-${key}` },
-    el("div", { class: "part-head" }, el("b", {}, label), el("span", { id: `marks-${key}` }), counter), input, sources);
-}
-
-function sourceList(sources) {
-  if (!sources.length) return el("div", { class: "muted", style: "font-size:13px" }, "Cites no source.");
-  return el("details", { class: "sources" }, el("summary", {}, "Sources: " + sources.map((source) => source.label).join(" · ")),
-    sources.map((source) => [el("div", {}, el("b", {}, source.label)), source.text ? el("blockquote", {}, source.text) : null]));
+  return el("div", { class: `part ${name}`, id: `part-${key}` },
+    el("div", { class: "part-head" }, el("label", { for: `text-${key}` }, label), el("span", { id: `marks-${key}` }), counter), input, sources);
 }
 
 function fit(textarea) { textarea.style.height = "auto"; textarea.style.height = textarea.scrollHeight + 2 + "px"; }
@@ -367,7 +534,7 @@ function edited(name, index, textarea) {
   keepEdits();
   const counter = $(`count-${partKey(name, index)}`);
   const limit = state.pack.limits[name];
-  if (counter) counter.textContent = `${[...textarea.value].length}/${limit} characters`;
+  if (counter) counter.textContent = `${[...textarea.value].length}/${limit}`;
   $("export").hidden = true;
   clearTimeout(state.timer);
   state.timer = setTimeout(recheck, 250);
@@ -387,62 +554,87 @@ async function recheck() {
 
 const STATUS_RANK = { red: 0, amber: 1, warning: 2, green: 3 };
 
+// What blocks, the primary action, then only the findings; the checks that pass fold into one line.
 function renderChecks(checks) {
   state.checks = checks;
-  $("counts").replaceChildren(...Object.entries(checks.counts).map(([status, count]) =>
-    el("span", {}, el("span", { class: `dot ${status}` }), `${count} ${status}`)));
-  const shown = checks.checks.filter((check) => check.status !== "green");
-  const passed = checks.checks.filter((check) => check.status === "green");
-  const items = shown.map(checkCard);
-  if (passed.length) items.push(el("details", {}, el("summary", {}, `${passed.length} checks pass`), passed.map(checkCard)));
-  if (!checks.checks.length) items.push(el("p", { class: "muted" }, "No checks yet."));
-  $("checks").replaceChildren(...items);
+  fill($("counts"), ...["red", "amber", "warning", "green"].filter((status) => checks.counts[status]).map((status) =>  // what blocks first
+    chip("check", status, `${checks.counts[status]} ${COUNT_WORDS[status][checks.counts[status] === 1 ? 0 : 1]}`)));
+  const open = checks.groups.filter((group) => group.open);
+  const passing = checks.checks.filter((check) => check.status === "green");
+  fill($("checks"),
+    open.map((group) => el("section", { class: "group", "aria-labelledby": `group-${group.title.replace(/\W+/g, "-")}` },
+      el("h3", { id: `group-${group.title.replace(/\W+/g, "-")}` }, group.title, el("span", { class: "num" }, String(group.open))),
+      group.checks.filter((check) => check.status !== "green").map(finding))),
+    passing.length ? el("details", { class: "disclosure passing" }, el("summary", {}, counted(passing.length, "check passes", "checks pass")),
+      el("div", { class: "disclosure-body" }, passing.map((check) => el("p", { class: "pass" }, icon("green"), el("span", {}, `${check.title}: ${check.reason}`))))) : null,
+    !checks.checks.length ? el("p", { class: "passing muted small" }, "No checks yet.") : null);
   markParts(checks.checks);
   const approved = Boolean(state.pack.approved_at);
-  $("approve").textContent = approved ? "Approved: start a new run to send another version" : checks.approve_label;
+  $("approve").textContent = approved ? "Approved" : "Approve and export";
   $("approve").disabled = approved || checks.blocked || state.busy || !state.pack.draft;
+  fill($("approve-reasons"), ...(approved
+    ? [el("li", { class: "ok" }, icon("green"), el("span", {}, "Approved. Start a new run to send another version."))]
+    : !state.pack.draft ? [el("li", {}, icon("red"), el("span", {}, "There is no draft to approve."))]
+    : checks.blocked ? checks.blocking_reasons.map((reason) => el("li", {}, icon("red"), el("span", {}, capitalised(reason))))
+    : [el("li", { class: "ok" }, icon("green"), el("span", {}, "Nothing blocks approval."))]));
 }
 
-function checkCard(check) {
-  const card = el("div", { class: `check ${check.status}`, onclick: () => focusPart(check.part, check.index) },
-    el("div", { class: "what" }, el("b", {}, check.status_words), el("span", {}, `${check.part_label} · ${check.requirement}`)),
-    check.span ? el("div", { class: "span" }, `“${check.span}”`) : null,
-    el("div", {}, check.reason),
-    check.next_step ? el("div", { class: "next" }, el("b", {}, "What to do: "), check.next_step) : null);
-  if (check.request) card.append(el("div", { class: "request" }, check.request.words));
+function finding(check) {
+  const where = check.part === "draft" ? "Whole draft" : check.part_label;
+  const item = el("article", { class: "finding" },
+    el("div", { class: "finding-head" }, chip("check", check.status, check.status_words), el("span", { class: "where" }, where)),
+    check.span ? el("p", { class: "span" }, `“${check.span}”`) : null,
+    el("p", {}, check.reason),
+    check.next_step ? el("p", { class: "next" }, check.next_step) : null);
+  if (check.request) {
+    const kind = check.request.status === "approved" ? "green" : check.request.status === "rejected" ? "red" : "clock";
+    item.append(el("p", { class: `request tone-${check.request.status === "approved" ? "green" : check.request.status === "rejected" ? "red" : "amber"}` }, icon(kind), el("span", {}, check.request.words)));
+  }
+  const actions = [];
   if (check.can_ask) {
     const who = check.approver || "the brief's owner";
-    card.append(el("button", { type: "button", onclick: (event) => { event.stopPropagation(); askOwner(check.id); } }, `Ask ${who} to approve`));
+    actions.push(el("button", { type: "button", class: "button button-secondary button-small", onclick: () => askOwner(check.id) }, `Ask ${who} to approve`));
   }
-  return card;
+  if (check.part !== "draft" && $(`text-${partKey(check.part, check.index)}`)) {
+    actions.push(el("button", { type: "button", class: "action", onclick: () => focusPart(check.part, check.index) }, "Show in the draft"));
+  }
+  if (actions.length) item.append(el("div", { class: "finding-actions" }, actions));
+  return item;
 }
 
+// A part with a finding is marked with its most serious status; a part with none stays quiet.
 function markParts(checks) {
   const worst = {};
   const open = {};
   for (const check of checks) {
+    if (check.status === "green") continue;
     const key = partKey(check.part, check.index);
     if (!(key in worst) || STATUS_RANK[check.status] < STATUS_RANK[worst[key]]) worst[key] = check.status;
-    if (check.status !== "green") open[key] = (open[key] || 0) + 1;
+    open[key] = (open[key] || 0) + 1;
   }
   document.querySelectorAll("#draft .part").forEach((row) => {
     const key = row.id.slice("part-".length);
-    row.className = "part" + (worst[key] ? ` ${worst[key]}` : "");
+    row.className = row.className.replace(/ (red|amber|warning|green)\b/g, "") + (worst[key] ? ` ${worst[key]}` : "");
     const marks = $(`marks-${key}`);
-    if (marks) marks.textContent = open[key] ? `${open[key]} to look at` : worst[key] ? "checks pass" : "";
+    if (marks) fill(marks, worst[key] ? chip("check", worst[key], open[key] > 1 ? `${open[key]} findings` : "") : null);
   });
 }
 
 function focusPart(name, index) {
   const input = $(`text-${partKey(name, index)}`);
-  if (input) { input.scrollIntoView({ behavior: "smooth", block: "center" }); input.focus(); }
+  if (!input) return;
+  input.scrollIntoView({ behavior: "smooth", block: "center" });
+  input.focus({ preventScroll: true });
+  const row = input.closest(".part");
+  row.classList.add("flash");
+  setTimeout(() => row.classList.remove("flash"), 1200);
 }
 
 async function askOwner(checkId) {
   try {
     const data = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/ask`, { check_id: checkId, texts: state.texts });
     renderChecks(data.checks);
-    setStatus("approve-status", `Sent to ${data.request.owner_team || "the brief's owner"} with the claim, the sentence and its sources. Their decision shows here when you come back to this tab.`);
+    setStatus("approve-status", `Sent to ${data.request.owner_team || "the brief's owner"}. Their decision shows here when you come back to this tab.`, "done");
   } catch (error) {
     setStatus("approve-status", error.message, true);
   }
@@ -450,7 +642,7 @@ async function askOwner(checkId) {
 
 async function approve() {
   setBusy(true);
-  setStatus("approve-status", "Checking the draft once more before export…");
+  setStatus("approve-status", "Checking the draft once more…");
   try {
     const data = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/approve`, state.texts);
     state.pack.approved_at = new Date().toISOString();
@@ -458,7 +650,7 @@ async function approve() {
     renderAngles(state.pack);
     renderChecks(data.checks);
     showExport(data);
-    setStatus("approve-status", "Approved. The export is below.");
+    setStatus("approve-status", "");
   } catch (error) {
     if (error.data && error.data.checks) renderChecks(error.data.checks);
     setStatus("approve-status", error.message, true);
@@ -469,6 +661,7 @@ async function approve() {
 
 function showExport(data) {
   $("export").hidden = false;
+  fill($("export-icon"), icon("green"));
   $("export-subject").value = data.export.subject;
   $("export-preview").value = data.export.preview;
   $("export-html").value = data.export.html;
@@ -478,7 +671,24 @@ function showExport(data) {
   const edits = data.edits.length === 1 ? "1 part edited" : `${data.edits.length} parts edited`;
   const minutes = data.minutes_to_approval === null ? "" : `, ${data.minutes_to_approval.toFixed(1)} minutes from draft to approval`;
   $("export-record").textContent = `Recorded: ${edits}${minutes}.`;
+  const manual = state.pack.manual;
+  const tick = (words) => el("li", {}, el("label", { class: "check-row" }, el("input", { type: "checkbox" }), el("span", {}, words)));
+  fill($("export-still"), ...manual.checklist.map(tick), tick("Add the visuals"), tick("Translate, if this week's list needs it"),
+    tick("Choose the audience in HubSpot" + (manual.audience_rules.length ? `: ${manual.audience_rules.join(" ")}` : "")));
   $("export").scrollIntoView({ behavior: "smooth" });
+  $("export").focus({ preventScroll: true });
+}
+
+async function copyField(button) {
+  const field = $(button.dataset.copy);
+  try {
+    await navigator.clipboard.writeText(field.value);
+    setStatus("copy-status", `${button.dataset.what} copied.`, "done");
+  } catch {
+    field.focus();
+    field.select();
+    setStatus("copy-status", "The browser did not allow copying. The text is selected: press Ctrl+C.", true);
+  }
 }
 
 async function chooseAngle(angleId) {
@@ -497,67 +707,81 @@ async function chooseAngle(angleId) {
   }
 }
 
-// ------------------------------------------------------------------ the rest of the pack
+// ------------------------------------------------------------------ the tabs' contents
 
 function renderWhy(why) {
-  if (!why) { $("why").replaceChildren(el("p", { class: "muted" }, "There is no draft, so no angle was chosen.")); return; }
-  const parts = [el("p", {}, el("b", {}, why.title), " · ", why.rationale),
-    el("p", {}, `${why.evidence} Blog section: ${why.blog_section}.` + (why.theme ? ` Customer theme: ${why.theme}.` : ""))];
-  if (why.call_ids.length) parts.push(el("p", { class: "muted" }, `Calls: ${why.call_ids.join(", ")}`));
-  if (why.quotes.length) parts.push(el("ul", { class: "plain" }, why.quotes.map((quote) =>
-    el("li", {}, el("span", { class: "quote" }, `“${quote.text}”`), quote.english ? ` (in English: “${quote.english}”)` : "", el("span", { class: "muted" }, ` · ${quote.call_id}`)))));
-  $("why").replaceChildren(...parts);
+  if (!why) { fill($("why"), el("p", { class: "muted" }, "There is no draft, so no angle was chosen.")); return; }
+  fill($("why"), el("h3", {}, why.title), el("p", {}, why.rationale),
+    el("p", { class: "meta" }, el("span", {}, why.evidence), el("span", {}, `Blog: ${why.blog_section}`), why.theme ? el("span", {}, `Theme: ${why.theme}`) : null),
+    why.quotes.length ? el("ul", { class: "quotes" }, why.quotes.map((quote) => el("li", {}, el("blockquote", {},
+      el("span", { class: "said" }, `“${quote.text}”`), quote.english ? ["\n", `In English: “${quote.english}”`] : null, "\n", el("span", { class: "small muted" }, quote.call))))) : null,
+    why.calls.length ? el("p", { class: "small muted", style: "margin-top: var(--space-2)" }, `Calls behind this theme: ${why.calls.join(", ")}`) : null);
 }
 
 function renderIgnored(ignored) {
-  if (!ignored.items.length) { $("ignored").replaceChildren(el("p", { class: "muted" }, "Nothing was left out.")); return; }
-  $("ignored").replaceChildren(
-    el("ul", { class: "plain" }, ignored.summary.map((line) => el("li", {}, line))),
-    el("details", {}, el("summary", {}, `Every item (${ignored.items.length})`),
-      el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "What"), el("th", {}, "Which"), el("th", {}, "Why"))),
-        el("tbody", {}, ignored.items.map((item) => el("tr", {}, el("td", {}, item.kind), el("td", {}, item.ref),
-          el("td", {}, item.reason, item.detail ? el("div", { class: "muted" }, item.detail) : null)))))));
+  $("count-ignored").textContent = ignored.count ? String(ignored.count) : "";
+  if (!ignored.count) { fill($("ignored"), el("p", { class: "muted" }, "Nothing was left out.")); return; }
+  fill($("ignored"), el("div", { class: "left-out" }, ignored.groups.map((group) => el("details", { class: "disclosure" }, el("summary", {}, group.title),
+    el("ul", {}, group.items.map((item) => el("li", {}, el("b", {}, item.label), ` · ${item.reason}`, item.detail ? el("blockquote", { style: "margin-top: 4px" }, item.detail) : null)))))));
 }
 
 function renderManual(manual) {
+  const count = manual.checklist.length;
+  $("count-manual").textContent = count ? String(count) : "";
   const parts = [];
-  if (manual.checklist.length) parts.push(el("ul", { class: "plain" }, manual.checklist.map((item) => el("li", {}, el("label", { class: "choice" }, el("input", { type: "checkbox" }), item)))));
-  if (manual.required_parts.length) parts.push(el("p", {}, el("b", {}, "The rules ask for: "), manual.required_parts.join("; "), ". Check them by reading the draft."));
+  if (count) parts.push(el("ul", { class: "plain-list", style: "margin-bottom: var(--space-2)" }, manual.checklist.map((item) => el("li", {}, el("label", { class: "check-row" }, el("input", { type: "checkbox" }), el("span", {}, item))))));
+  if (manual.required_parts.length) parts.push(el("p", {}, el("b", {}, "The rules ask for: "), manual.required_parts.join("; "), "."));
   if (manual.audience_rules.length) parts.push(el("p", {}, el("b", {}, "Audience: "), manual.audience_rules.join(" ")));
   if (!parts.length) parts.push(el("p", { class: "muted" }, "The rules list nothing to check by hand."));
-  $("manual").replaceChildren(...parts);
+  fill($("manual"), ...parts);
 }
 
 function renderSources(sources) {
-  if (!sources.length) { $("sources").replaceChildren(el("p", { class: "muted" }, "No sources were compiled.")); return; }
-  $("sources").replaceChildren(el("table", {},
-    el("thead", {}, el("tr", {}, el("th", {}, "Source"), el("th", {}, "Owner"), el("th", {}, "Version, updated"), el("th", {}, "Status"))),
+  $("count-sources").textContent = sources.length ? String(sources.length) : "";
+  if (!sources.length) { fill($("sources"), el("p", { class: "muted" }, "No sources were compiled.")); return; }
+  fill($("sources"), el("table", {},
+    el("thead", {}, el("tr", {}, ["Source", "Owner", "Updated", "Review"].map((name) => el("th", { scope: "col" }, name)))),
     el("tbody", {}, sources.map((source) => el("tr", {},
-      el("td", {}, source.role_label, el("div", { class: "muted" }, source.file_name)),
-      el("td", {}, source.owner),
-      el("td", {}, [source.version, source.last_updated].filter(Boolean).join(", ") || "not given"),
-      el("td", {}, source.status, source.note ? el("div", { class: "muted" }, source.note) : null))))));
+      el("td", {}, el("b", {}, capitalised(source.role_label)), el("div", { class: "small muted" }, source.file_name)),
+      el("td", {}, source.owner === "no owner" ? chip("freshness", "unknown", "No owner") : source.owner),
+      el("td", {}, [source.version, formatDate(source.last_updated, true)].filter(Boolean).join(", ") || "Not given"),
+      el("td", {}, chip("freshness", source.status), source.note ? el("div", { class: "small muted" }, source.note) : null))))));
 }
 
 // ------------------------------------------------------------------ start
 
 async function reopen() {
-  const params = new URLSearchParams(location.hash.slice(1));
+  const params = hashParams();
   const runId = params.get("run");
   if (!runId) return;
   state.folder = params.get("folder") || "";
+  $("start").hidden = true;
+  $("progress").hidden = false;
+  $("progress-title").textContent = "Opening the run";
   try {
     showScreen(await api("GET", `/api/runs/${encodeURIComponent(runId)}`));
   } catch (error) {
+    showStart(true);
     setStatus("status", error.message, true);
+  } finally {
+    $("progress").hidden = true;
+    $("progress-title").textContent = "Writing this week's draft";
   }
 }
 
+startShell({ app: "weekly_email", title: "Weekly Insights" });
+fill($("inbox-icon"), icon("external"));
+document.querySelectorAll(".tabs [role=tab]").forEach((tab) => tab.addEventListener("click", () => selectTab(tab)));
+document.querySelector(".tabs").addEventListener("keydown", tabKeys);
+$("new-run").addEventListener("click", () => { showStart(true); $("cta-url").focus(); });
 $("start-form").addEventListener("submit", startRun);
 $("rerun").addEventListener("click", rerun);
 $("approve").addEventListener("click", approve);
-$("copy-html").addEventListener("click", () => navigator.clipboard.writeText($("export-html").value));
-$("files").addEventListener("change", () => { $("source-upload").checked = true; });
+document.querySelectorAll("[data-copy]").forEach((button) => button.addEventListener("click", () => copyField(button)));
+$("files").addEventListener("change", () => {
+  $("source-upload").checked = true;
+  fill($("file-names"), ...[...$("files").files].map((file) => el("li", {}, file.name)));
+});
 $("sample").addEventListener("change", () => { $("source-sample").checked = true; });
 // Back on this tab, for example from the approvals inbox: check the owner's draft again, so the decisions of the
 // claims' owners show without typing (FR-30).

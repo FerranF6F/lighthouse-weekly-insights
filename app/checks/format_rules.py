@@ -56,7 +56,7 @@ def _length(part: Part, limit: int | None, label: str) -> list[Check]:
     count = len(" ".join(part.text.split()))  # characters as the inbox shows them: only runs of spaces collapse
     if count <= limit:
         return [make_check(part, "FR-15", f"{label} length", GREEN, part.text, f"{count}/{limit} characters.")]
-    reason = f"The {label} has {count} characters; the rules allow {limit} at most."
+    reason = f"The {label} has {count} characters; the rules allow {limit} at most."  # over a limit: never one
     return [make_check(part, "FR-15", f"{label} length", RED, part.text, reason, f"Shorten the {label}.")]
 
 
@@ -79,8 +79,8 @@ def _capitals(subject: Part, allowed: bool) -> list[Check]:
             "word in capitals",
             WARNING,
             traced(subject.text, kept, m.start(), m.end())[0],
-            f'"{m.group(0)}" is written in capitals, and the rules do not allow all caps: code cannot tell an acronym '
-            "from shouting.",
+            f'"{m.group(0)}" is written in capitals, and the rules do not allow all caps: the app cannot tell an '
+            "acronym from shouting.",
             f'Check the capitals: write "{m.group(0)}" in normal case, unless it is an acronym.',
         )
         for m in shouting
@@ -127,10 +127,14 @@ def _body_words(draft: Draft, minimum: int | None, maximum: int | None) -> list[
     too_many = maximum is not None and count > maximum
     whole = whole_draft(draft)
     if not too_few and not too_many:
-        return [make_check(whole, "FR-15", "body words", GREEN, "", f"{count} words ({wanted}).")]
-    reason = f"The body has {count} words; the rules ask for {wanted}."
+        return [make_check(whole, "FR-15", "body words", GREEN, "", f"{_words(count)} ({wanted}).")]
+    reason = f"The body has {_words(count)}; the rules ask for {wanted}."
     next_step = "Shorten the body." if too_many else "Add to the body."
     return [make_check(whole, "FR-15", "body words", RED, "", reason, next_step)]
+
+
+def _words(count: int) -> str:
+    return f"{count} word" if count == 1 else f"{count} words"
 
 
 def _proof_points(draft: Draft, required: int | None, proof_points: list[ProofPoint]) -> list[Check]:
@@ -166,6 +170,6 @@ def _button(button: Part, starts_with_verb: bool) -> list[Check]:
     first = traced(button.text, kept, word.start(), word.end())[0]
     if word.group(0).casefold() in BUTTON_VERBS:
         return [make_check(button, "FR-15", "button", GREEN, first, f'The button starts with the verb "{first}".')]
-    reason = f'The rules ask for a button that starts with a verb, and code does not know "{first}" as one.'
+    reason = f'The rules ask for a button that starts with a verb, and the app does not know "{first}" as one.'
     next_step = "Please check that the button starts with a verb."
     return [make_check(button, "FR-15", "button", WARNING, first, reason, next_step)]

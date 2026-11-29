@@ -211,7 +211,7 @@ class Backend:
 
 
 def second_read_check(part, sentence: str) -> Check:
-    reason = "The second read found a promise the brief does not cover."
+    reason = "This sentence states a promise the brief does not cover."
     next_step = f"Ask {BRIEF_OWNER} to approve this sentence, or rewrite it."
     return make_check(part, "FR-33", "second read", CheckStatus.AMBER, sentence, reason, next_step, BRIEF_OWNER)
 
@@ -307,7 +307,7 @@ def test_fr22_a_run_on_a_sample_folder_shows_the_whole_pack(client, backend, set
     assert pack["why_angle"]["title"] == "See changes before they go live"
     assert pack["why_angle"]["evidence"] == "2 calls ask about this (1 in Dutch, 1 in English)."
     assert pack["why_angle"]["quotes"][0]["english"] == "I want to see it."
-    assert pack["ignored"]["summary"] == [
+    assert [group["title"] for group in pack["ignored"]["groups"]] == [
         "2 calls from other segments (the audience is Independents)",
         "1 line addressed to AI systems (quarantined)",
     ]
@@ -350,7 +350,7 @@ def test_fr22_without_a_draft_the_pack_says_why_in_plain_words(client, backend):
     screen = start(client)
 
     assert screen["pack"]["error"] == error and screen["pack"]["draft"] is None
-    assert screen["pack"]["ignored"]["summary"]  # the evidence is still shown
+    assert screen["pack"]["ignored"]["groups"]  # the evidence is still shown
     assert screen["pack"]["cta_url"] == LINK  # and the link the button will open
     response = client.post(f"/api/runs/{screen['pack']['run_id']}/approve", json=texts())
     assert response.status_code == 409 and response.json()["detail"] == error
@@ -467,6 +467,53 @@ def test_fr22_only_a_sample_folder_or_an_upload_can_be_named(client, backend):
     assert backend.run_calls == []
 
 
+def test_fr01_a_very_long_file_name_is_refused_in_plain_words_and_nothing_is_kept(client, backend, settings):
+    name = "a" * 295 + ".docx"  # 300 characters, as the red team sent (F10)
+
+    response = client.post("/api/runs", files=[("files", (name, b"x"))], data={"cta_url": LINK})
+
+    detail = response.json()["detail"]
+    assert response.status_code == 400 and f"may have at most {folders.MAX_NAME}" in detail and "shorter name" in detail
+    assert name not in detail  # the name is cut, so the message stays readable
+    assert not (settings.data_dir / "uploads").exists() and backend.run_calls == []
+
+
+def test_fr01_a_file_the_server_cannot_store_is_refused_and_leaves_no_half_written_folder(
+    client, backend, settings, monkeypatch
+):
+    write = folders._write_new
+
+    def disk_refuses(path, content):  # the first file is written, the disk refuses the second
+        if path.name == "calls.xlsx":
+            raise OSError(36, "File name too long")
+        write(path, content)
+
+    monkeypatch.setattr(folders, "_write_new", disk_refuses)
+    files = [("files", ("brief.docx", b"brief")), ("files", ("calls.xlsx", b"calls"))]
+
+    response = client.post("/api/runs", files=files, data={"cta_url": LINK})
+
+    assert response.status_code == 400
+    assert response.json()["detail"].startswith('The file "calls.xlsx" could not be saved on the server. Give the')
+    assert list((settings.data_dir / "uploads").iterdir()) == [] and backend.run_calls == []
+
+
+def test_fr01_two_sample_folders_with_the_same_name_are_told_apart_by_their_path(backend, tmp_path):
+    week_b, week_c, kit = tmp_path / "week-b" / "assets", tmp_path / "week-c" / "assets", tmp_path / "kit"
+    for folder in (week_b, week_c, kit):
+        folder.mkdir(parents=True)
+    settings = fast_settings(data_dir=tmp_path / "data", sample_folders=(week_b, week_c, kit, week_b), cta_url=LINK)
+    client = TestClient(create_app(settings))
+
+    samples = client.get("/api/setup").json()["samples"]
+    chosen = client.post("/api/runs", data={"folder": "sample:week-c/assets"})
+
+    assert [sample["name"] for sample in samples] == ["week-b/assets", "week-c/assets", "kit"]  # each listed once
+    assert [sample["ref"] for sample in samples] == ["sample:week-b/assets", "sample:week-c/assets", "sample:kit"]
+    assert chosen.status_code == 200 and backend.run_calls[0]["folder"] == week_c
+    assert client.post("/api/runs", data={"folder": "sample:assets"}).status_code == 400  # no longer ambiguous
+
+
 def test_fr21_only_a_web_link_is_taken_for_the_button(client, backend):
     for link in ("javascript:alert(1)", "ftp://example.com/file", "example.com/blog", "https://", "http://["):
         response = client.post("/api/runs", data={"folder": "sample:week", "cta_url": link})
@@ -564,7 +611,7 @@ def test_fr20_each_edit_is_checked_again(client):
     checks = client.post(f"/api/runs/{run_id}/check", json=texts(body={0: "A revolutionary way to price."})).json()
 
     red = [check for check in checks["checks"] if check["status"] == "red"]
-    assert [(check["requirement"], check["part_label"]) for check in red] == [("FR-19", "Body sentence 1")]
+    assert [(check["requirement"], check["part_label"]) for check in red] == [("FR-19", "Sentence 1")]
     assert checks["blocked"] and checks["approve_label"].startswith("Approve and export: blocked, 1 red check to fix")
 
 
@@ -1034,7 +1081,7 @@ def test_fr33_approval_reads_the_owners_draft_and_a_new_claim_blocks_and_can_be_
     asked = client.post(f"/api/runs/{run_id}/ask", json={"check_id": new_claim["id"], "texts": edited})
 
     assert backend.approval_drafts[-1].body[9].text == SECOND_READ_SENTENCE
-    assert blocked.status_code == 409 and new_claim["blocks"] and new_claim["part_label"] == "Body sentence 10"
+    assert blocked.status_code == 409 and new_claim["blocks"] and new_claim["part_label"] == "Sentence 10"
     assert asked.status_code == 200 and asked.json()["request"]["sentence"] == SECOND_READ_SENTENCE
     assert backend.approvals == []
 
@@ -1063,7 +1110,7 @@ def test_fr33_a_flag_an_approval_read_stored_shows_after_a_reload(client, backen
     checks = client.get(f"/api/runs/{run_id}").json()["checks"]
 
     claim = next(check for check in checks["checks"] if check["requirement"] == "FR-33")
-    assert (claim["status"], claim["part_label"], claim["blocks"]) == ("amber", "Body sentence 4", True)
+    assert (claim["status"], claim["part_label"], claim["blocks"]) == ("amber", "Sentence 4", True)
     assert checks["blocked"] and checks["approve_label"] != "Approve and export"
 
 
@@ -1244,6 +1291,29 @@ def test_fr23_the_kit_goes_from_its_folder_to_the_export(kit_app):
     assert record.approved_at is not None and record.owner_edits == [] and record.minutes_to_approval is not None
 
 
+def test_fr30_the_claims_of_one_sentence_reach_the_inbox_together_with_their_reasons(kit_app):
+    """On the kit, a product fact and a claim the model flags share one sentence: the inbox gets both requests with
+    the reason each was found, so the page shows them as one card and decides the sentence once."""
+    client, _settings = kit_app
+    screen = client.post("/api/runs", data={"folder": "sample:kit", "cta_url": LINK}).json()
+    run_id, draft = screen["pack"]["run_id"], screen["pack"]["draft"]
+    ambers = [check for check in screen["checks"]["checks"] if check["status"] == "amber"]
+    for check in ambers:
+        ask_owner(client, run_id, check["id"], texts_of(draft))
+
+    waiting = inbox(client)["requests"]
+
+    by_sentence: dict[str, list[dict[str, Any]]] = {}
+    for item in waiting:
+        by_sentence.setdefault(item["sentence"], []).append(item)
+    shared = [items for items in by_sentence.values() if len(items) > 1]
+    assert shared and all(item["reason"] for item in waiting)
+    reasons = {item["reason"] for item in shared[0]}
+    assert len(reasons) == len(shared[0]) and reasons <= {check["reason"] for check in ambers}  # one reason each
+    page = client.get("/inbox").text
+    assert "function sentences(requests)" in page and r"${request.run.id}\u0000${request.sentence}" in page
+
+
 def test_fr33_an_edited_kit_draft_cannot_be_read_offline_so_approval_stays_blocked(kit_app):
     client, settings = kit_app
     screen = client.post("/api/runs", data={"folder": "sample:kit", "cta_url": LINK}).json()
@@ -1256,3 +1326,14 @@ def test_fr33_an_edited_kit_draft_cannot_be_read_offline_so_approval_stays_block
     assert response.json()["message"].startswith("Approval stays blocked: the second read of your edited draft")
     assert "Try again" not in response.json()["message"]  # waiting does not give the offline model a recording
     assert runs.load_pack(run_id, settings).run.approved_at is None
+
+
+def test_fr01_a_sample_folder_is_never_named_by_its_drive_or_its_root(backend, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "kit").mkdir()
+    settings = fast_settings(data_dir=tmp_path / "data", sample_folders=(Path("kit"), tmp_path / "kit"))
+
+    names = [sample["name"] for sample in folders.sample_folders(settings)]
+
+    assert names[0] == "kit" and len(set(names)) == 2  # the same folder written two ways is told apart
+    assert not [name for name in names if ":" in name or name.startswith(("/", "\\"))]

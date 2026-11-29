@@ -1,0 +1,116 @@
+<!doctype html>
+<!--
+  The Marketing OS · Sources (FR-04, FR-28, NFR-07).
+  One page, plain JavaScript, inside the shell every page shares. One row per source the apps read, from
+  /api/sources: its owner, its review status (an icon and a word, never a colour alone), its next review and the apps
+  that use it. A row opens to show the status in full, where its owner comes from and the notes the document makes
+  about itself. Every text is inserted as text, never as HTML, because titles and notes come from the week's files.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sources</title>
+<link rel="stylesheet" href="/brand.css">
+<link rel="stylesheet" href="/assets/common.css">
+<style>
+  .toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-2); }
+  .file { display: block; font-size: 13px; color: var(--muted); font-weight: 400; margin: 2px 0 0 22px; overflow-wrap: anywhere; }
+  .mine-mark { font-size: 13px; color: var(--muted); }
+  .details-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px var(--space-3); margin: 0 0 0 22px; font-size: 14px; }
+  .details-grid dt { color: var(--muted); }
+  .details-grid dd { margin: 0; overflow-wrap: anywhere; }
+  td.date { white-space: nowrap; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="shell" id="shell"></header>
+<main id="main" tabindex="-1">
+<div class="page">
+  <div id="shell-blocked" hidden></div>
+  <div id="page-content">
+    <div class="page-head"><div><h1>Sources</h1><p class="meta" id="summary"></p></div></div>
+    <div class="toolbar" id="toolbar" hidden>
+      <label class="check-row" for="mine"><input type="checkbox" id="mine"><span id="mine-label">Only my team's</span></label>
+    </div>
+    <div id="sources"></div>
+  </div>
+</div>
+</main>
+
+<script src="/assets/common.js"></script>
+<script>
+"use strict";
+// $, el, fill, api, icon, chip, rowThatOpens, the states and the shell come from common.js.
+
+const OWNER_FROM = { asset: "Named in the document", config: "Set in the sources configuration", none: "Named nowhere" };
+let team = null;
+let sources = [];
+let asOf = "";
+
+async function load() {
+  $("toolbar").hidden = true;
+  fill($("sources"), skeleton(8, "Loading the sources…"));
+  try {
+    const data = await api("GET", `/api/sources${teamQuery()}`);
+    sources = data.sources || [];
+    asOf = data.as_of || "";
+    render();
+  } catch (error) {
+    fill($("summary"));
+    fill($("sources"), errorState({ title: "The sources could not be loaded", text: error.message, retry: load }));
+  }
+}
+
+function render() {
+  const count = (status) => sources.filter((source) => source.status === status).length;
+  const ownerless = sources.filter((source) => !source.owner).length;
+  fill($("summary"), el("span", {}, counted(sources.length, "source", "sources")),
+    count("overdue") ? el("span", {}, `${count("overdue")} overdue`) : null,
+    ownerless ? el("span", {}, `${ownerless} without an owner`) : null,
+    asOf ? el("span", {}, `As of ${formatDate(asOf)}`) : null);
+  if (!sources.length) {
+    fill($("sources"), emptyState({ iconName: "file", title: "No sources yet", text: "They appear after an app's first run.",
+      actions: [el("a", { class: "action", href: withTeam("/") }, "Go to Weekly Insights", icon("arrow"))] }));
+    return;
+  }
+  $("toolbar").hidden = !team;
+  if (team) $("mine-label").textContent = `Only ${team.name}'s`;
+  const shown = $("mine").checked && team ? sources.filter((source) => source.owner_team === team.id) : sources;
+  if (!shown.length) {
+    fill($("sources"), emptyState({ iconName: "file", title: `${team.name} owns none of these sources` }));
+    return;
+  }
+  fill($("sources"), el("div", { class: "table-panel" }, el("table", {},
+    el("caption", { class: "visually-hidden" }, "Sources: owner, review, next review and the apps that use them. Open a row for its notes."),
+    el("thead", {}, el("tr", {}, ["Source", "Owner", "Review", "Next review", "Used by"].map((name) => el("th", { scope: "col" }, name)))),
+    el("tbody", {}, shown.flatMap(rows)))));
+}
+
+function rows(source) {
+  const name = source.title || capitalised(source.role.replaceAll("_", " "));
+  const yours = team && source.owner_team === team.id;
+  const owner = source.owner
+    ? el("div", {}, el("div", {}, source.owner), source.owner_team_name && source.owner_team_name !== source.owner ? el("div", { class: "small muted" }, source.owner_team_name) : null,
+        yours ? el("div", { class: "mine-mark" }, "Your team") : null)
+    : chip("freshness", "unknown", "No owner");
+  const cells = [el("span", { class: "file" }, source.file_name), owner, chip("freshness", source.status),
+    source.next_review ? el("time", { datetime: source.next_review }, formatDate(source.next_review, true)) : el("span", { class: "muted" }, "Unknown"),
+    source.used_by.join(", ") || el("span", { class: "muted" }, "No app")];
+  const details = el("dl", { class: "details-grid" },
+    el("dt", {}, "Review"), el("dd", {}, source.status_words),
+    el("dt", {}, "Last update"), el("dd", {}, source.last_updated ? formatDate(source.last_updated) : "Not given"),
+    source.version ? [el("dt", {}, "Version"), el("dd", {}, source.version)] : null,
+    el("dt", {}, "Owner"), el("dd", {}, source.owner ? OWNER_FROM[source.owner_from] || "" : "Neither the document nor the configuration names one."),
+    source.notes.length ? [el("dt", {}, "The document says"), el("dd", {}, source.notes.map((text) => el("blockquote", {}, text)))] : null);
+  const [row, detail] = rowThatOpens(name, cells, details, 5);
+  row.cells[3].classList.add("date");
+  return [row, detail];
+}
+
+startShell({ app: "sources", title: "Sources", onTeam: (selected) => { team = selected; load(); } });
+$("mine").addEventListener("change", render);
+</script>
+</body>
+</html>

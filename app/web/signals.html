@@ -1,0 +1,110 @@
+<!doctype html>
+<!--
+  The Marketing OS · Signals (FR-29, NFR-07).
+  One page, plain JavaScript, inside the shell every page shares. The signals routed to the team chosen in "View as",
+  from /api/signals, one row each: its severity (an icon and a word, never a colour alone), what it is, how often it
+  was seen and when last. A row opens to show its evidence, quoted from the week's files with where each quote comes
+  from in words. The signals the team sees for information, about the sources its apps use, come after, apart and
+  quieter, with the team that owns each. Every text is inserted as text, never as HTML.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signals</title>
+<link rel="stylesheet" href="/brand.css">
+<link rel="stylesheet" href="/assets/common.css">
+<style>
+  .kind { display: block; font-size: 13px; color: var(--muted); font-weight: 400; margin: 2px 0 0 22px; }
+  .evidence { list-style: none; display: flex; flex-direction: column; gap: var(--space-2); margin-left: 22px; }
+  .evidence li { display: flex; flex-direction: column; gap: 2px; }
+  .evidence .where { font-size: 13px; color: var(--muted); }
+  .evidence .plain { color: var(--ink); }
+  .info h2 { color: var(--ink-mid); }
+  .info .table-panel { background: transparent; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  td.date { white-space: nowrap; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="shell" id="shell"></header>
+<main id="main" tabindex="-1">
+<div class="page">
+  <div id="shell-blocked" hidden></div>
+  <div id="page-content">
+    <div class="page-head"><div><h1>Signals</h1><p class="meta" id="summary"></p></div></div>
+    <div id="signals"></div>
+  </div>
+</div>
+</main>
+
+<script src="/assets/common.js"></script>
+<script>
+"use strict";
+// $, el, fill, api, icon, chip, rowThatOpens, the states and the shell come from common.js.
+
+let team = null;
+
+async function load() {
+  fill($("summary"));
+  fill($("signals"), skeleton(6, "Loading the signals…"));
+  try {
+    render(await api("GET", `/api/signals${teamQuery()}`));
+  } catch (error) {
+    fill($("signals"), errorState({ title: "The signals could not be loaded", text: error.message, retry: load }));
+  }
+}
+
+function render(data) {
+  const signals = data.signals || [];
+  const own = signals.filter((signal) => !signal.for_information);
+  const info = signals.filter((signal) => signal.for_information);
+  const name = team ? team.name : "your team";
+  const severities = ["high", "medium", "low"].map((key) => [key, own.filter((signal) => signal.severity === key).length]).filter(([, count]) => count);
+  fill($("summary"), el("span", {}, `${counted(own.length, "signal", "signals")} for ${name}`),
+    severities.map(([key, count]) => el("span", {}, `${count} ${key}`)));
+  fill($("signals"),
+    el("section", { class: "section", "aria-labelledby": "own-title" },
+      el("div", { class: "section-title" }, el("h2", { id: "own-title" }, `For ${name}`)),
+      own.length ? table(own, false) : emptyState({ iconName: "bell", heading: "h3", title: "No signal for your team" })),
+    info.length ? el("section", { class: "section info", "aria-labelledby": "info-title" },
+      el("div", { class: "section-title" }, el("h2", { id: "info-title" }, "For information"), el("span", { class: "num small" }, `About the sources your apps use · ${info.length}`)),
+      table(info, true)) : null);
+}
+
+function table(signals, information) {
+  const columns = ["Signal", information ? "Owner" : "Severity", "Seen", "Last seen"];
+  return el("div", { class: "table-panel" }, el("table", {},
+    el("caption", { class: "visually-hidden" }, information ? "Signals for information, with the team that owns each. Open a row for its evidence." : "Your team's signals. Open a row for its evidence."),
+    el("thead", {}, el("tr", {}, columns.map((column) => el("th", { scope: "col", class: column === "Seen" ? "num" : null }, column)))),
+    el("tbody", {}, signals.flatMap((signal) => rows(signal, information)))));
+}
+
+function rows(signal, information) {
+  const cells = [el("span", { class: "kind" }, signal.kind_words),
+    information ? el("span", {}, signal.owner_team_name || "No team") : chip("severity", signal.severity),
+    signal.count > 1 ? `${signal.count} times` : "Once",
+    signal.last_seen ? el("time", { datetime: signal.last_seen }, formatDate(signal.last_seen, true)) : el("span", { class: "muted" }, "Unknown")];
+  const [row, detail] = rowThatOpens(signal.title, cells, evidence(signal), 4);
+  row.cells[2].classList.add("num");
+  row.cells[3].classList.add("date");
+  return [row, detail];
+}
+
+// The evidence: each quote with where it comes from in words. An overdue source's evidence is the date it was last
+// updated, which its label already says, so it is not quoted again.
+function evidence(signal) {
+  const quoted = (item) => item.quote && signal.kind !== "source_overdue";
+  return el("div", { class: "stack" },
+    signal.note ? el("p", { class: "small" }, signal.note) : null,
+    el("ul", { class: "evidence", "aria-label": "Evidence" }, signal.evidence.map((item) => el("li", {},
+      quoted(item) ? el("blockquote", {}, `“${item.quote}”`) : null,
+      el("span", { class: quoted(item) ? "where" : "plain" }, quoted(item) ? `From ${item.label}` : capitalised(item.label))))),
+    el("p", { class: "meta" }, el("span", {}, `First seen ${formatDate(signal.first_seen)}`), signal.source_file ? el("span", {}, `About ${signal.source_file}`) : null));
+}
+
+startShell({ app: "signals", title: "Signals", onTeam: (selected) => { team = selected; load(); } });
+</script>
+</body>
+</html>

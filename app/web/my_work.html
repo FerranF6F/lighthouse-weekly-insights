@@ -1,0 +1,133 @@
+<!doctype html>
+<!--
+  The Marketing OS · My work (FR-27, NFR-07).
+  One page, plain JavaScript, inside the shell every page shares. A plain task list for the team chosen in "View
+  as": what waits for the team (the claims to approve from /api/my-work, and its signals as /api/signals counts
+  them), shown only when something does, then one row per app this week with the week, its status, what it waits on
+  and one action; the earlier runs of an app open under its row. A run that wrote no draft says so in a few words,
+  with the server's reason under "Details". Every text is inserted as text, never as HTML.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My work</title>
+<link rel="stylesheet" href="/brand.css">
+<link rel="stylesheet" href="/assets/common.css">
+<style>
+  .tasks { list-style: none; }
+  .tasks li { display: flex; align-items: center; gap: var(--space-2); padding: 12px var(--space-3); border-bottom: 1px solid var(--stroke); }
+  .tasks li:last-child { border-bottom: 0; }
+  .tasks li > svg { width: 18px; height: 18px; color: var(--muted); flex: none; }
+  .tasks .words { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-weight: 500; color: var(--ink-strong); }
+  .work-table td:last-child { text-align: right; white-space: nowrap; }
+  .earlier { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+  .earlier li { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+  .failed { margin-top: 4px; font-size: 14px; color: var(--muted); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="shell" id="shell"></header>
+<main id="main" tabindex="-1">
+<div class="page">
+  <div id="shell-blocked" hidden></div>
+  <div id="page-content">
+    <div class="page-head"><h1>My work</h1></div>
+    <div id="work"></div>
+  </div>
+</div>
+</main>
+
+<script src="/assets/common.js"></script>
+<script>
+"use strict";
+// $, el, fill, api, icon, chip, the states and the shell come from common.js.
+
+const KIND_ICONS = { approval: "inbox", signal: "bell", source: "file" };
+const FAILED = "No draft: the run stopped before writing one.";
+let team = null;
+
+async function load() {
+  fill($("work"), skeleton(5, "Loading your work…"));
+  const signals = api("GET", `/api/signals${teamQuery()}`).catch(() => null);  // optional: My work shows without it
+  try {
+    render(await api("GET", `/api/my-work${teamQuery()}`), await signals);
+  } catch (error) {
+    fill($("work"), errorState({ title: "Your work could not be loaded", text: error.message, retry: load }));
+  }
+}
+
+// One row per app this week: its latest run, as the API lists them newest first, with the earlier ones under it.
+function weeks(items) {
+  const byApp = new Map();
+  for (const item of items) {
+    if (!byApp.has(item.app)) byApp.set(item.app, { latest: item, earlier: [] });
+    else byApp.get(item.app).earlier.push(item);
+  }
+  return [...byApp.values()];
+}
+
+// What waits for the team: the claims to approve, then its own signals, which the signals page lists.
+function waitingForYou(forYou, signals) {
+  const count = signals && team ? (signals.counts || {})[team.id] || 0 : 0;
+  const own = count ? [{ kind: "signal", count, words: `${counted(count, "signal", "signals")} for your team`, link: "/signals" }] : [];
+  return [...forYou, ...own];
+}
+
+function render(data, signals) {
+  const forYou = waitingForYou(data.for_you || [], signals);
+  const latest = weeks(data.items || []);
+  fill($("work"),
+    forYou.length ? el("section", { class: "section", "aria-labelledby": "for-you-title" },
+      el("div", { class: "section-title" }, el("h2", { id: "for-you-title" }, "Waiting for you")),
+      el("ul", { class: "tasks panel" }, forYou.map((entry) => el("li", {}, icon(KIND_ICONS[entry.kind] || "bell"),
+        el("span", { class: "words" }, entry.words),
+        el("a", { class: "action", href: withTeam(entry.link) }, "Open", el("span", { class: "visually-hidden" }, `: ${entry.words}`), icon("arrow")))))) : null,
+    el("section", { class: "section", "aria-labelledby": "week-title" },
+      el("div", { class: "section-title" }, el("h2", { id: "week-title" }, "This week")),
+      latest.length ? el("div", { class: "table-panel" }, el("table", { class: "work-table" },
+        el("thead", {}, el("tr", {}, ["App", "Week", "Status", "Waiting on", ""].map((name) => el("th", { scope: "col" }, name ? name : el("span", { class: "visually-hidden" }, "Action"))))),
+        el("tbody", {}, latest.flatMap(weekRows)))) : emptyWeek()));
+}
+
+function standing(item) {
+  if (item.status !== "no_draft") return chip("work", item.status);
+  const reason = item.status_words.replace(/^No draft\.\s*/, "");
+  return el("div", {}, chip("work", item.status),
+    el("details", { class: "disclosure failed" }, el("summary", {}, "Details"), el("p", { class: "disclosure-body" }, FAILED, " ", reason)));
+}
+
+function waits(item) {
+  return item.waiting_on.length ? item.waiting_on.map((wait) => el("div", {}, `${wait.what} on ${wait.team_name}`)) : el("span", { class: "muted" }, "Nobody");
+}
+
+function actionFor(item) {
+  const words = item.status === "no_draft" ? "See why" : item.status === "approved" ? "Open" : "Open the draft";
+  return el("a", { class: "action", href: withTeam(item.link) }, words, icon("arrow"));
+}
+
+function weekRows({ latest: item, earlier }) {
+  const week = el("time", { datetime: item.as_of || "" }, item.as_of ? formatDate(item.as_of, true) : "");
+  const cells = [el("div", { class: "muted small" }, item.title), week, standing(item), waits(item), actionFor(item)];
+  if (!earlier.length) return [el("tr", {}, el("td", {}, el("b", {}, appName(item.app)), cells[0]), cells.slice(1).map((cell) => el("td", {}, cell)))];
+  return rowThatOpens(appName(item.app), cells,
+    el("div", {}, el("p", { class: "small muted" }, counted(earlier.length, "earlier run", "earlier runs")),
+      el("ul", { class: "earlier" }, earlier.map((run) => el("li", {}, chip("work", run.status),
+        el("span", { class: "small muted" }, `${run.title} · updated ${formatTime(run.updated_at)}`),
+        el("a", { class: "action small", href: withTeam(run.link) }, "Open", el("span", { class: "visually-hidden" }, ` run ${run.run_id}`)))))), 5);
+}
+
+function emptyWeek() {
+  if (team && !team.apps.includes("weekly_email")) {
+    return emptyState({ iconName: "check", heading: "h3", title: "Nothing in progress", text: "Your team's signals and sources are on their own pages.",
+      actions: [el("a", { class: "action", href: withTeam("/signals") }, "Signals", icon("arrow")), el("a", { class: "action", href: withTeam("/sources") }, "Sources", icon("arrow"))] });
+  }
+  return emptyState({ iconName: "mail", heading: "h3", title: "No email this week yet",
+    actions: [el("a", { class: "button button-secondary button-small", href: withTeam("/") }, "Write this week's email")] });
+}
+
+startShell({ app: "my_work", title: "My work", onTeam: (selected) => { team = selected; load(); } });
+</script>
+</body>
+</html>

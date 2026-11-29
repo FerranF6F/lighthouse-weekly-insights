@@ -417,7 +417,7 @@ def _against_proof_point(
         reason = f"{claim}, in other wording: the brief's owner approves the new wording."
         next_step = f"{rephrase or ''}ask {approver} to approve this sentence, or use the approved wording, {wording}."
         return make_check(part, "FR-16", rule, AMBER, span, reason, next_step[0].upper() + next_step[1:], owner)
-    reason = f"{claim}, in its approved wording and with all its limiting elements."
+    reason = f"{claim}, in its approved wording and with all the details that qualify it."
     return make_check(part, "FR-16", rule, GREEN, span, reason)
 
 
@@ -440,7 +440,7 @@ def _unapproved(part: Part, number: Number, sources: Sources, owner: str, rule: 
     elsewhere = sources.holding(number, [i for i in sources.numbers if i not in part.cited])
     if elsewhere:
         reason += f" It appears in {sources.label(elsewhere[0])}, which this sentence does not cite."
-    next_step = "Remove the number, or use an approved proof point with all its limiting elements."
+    next_step = "Remove the number, or use an approved proof point with all the details that qualify it."
     return make_check(part, "FR-16", rule, RED, span, reason, next_step)
 
 

@@ -1,0 +1,734 @@
+"""The pages of the Marketing OS and the brand they wear (NFR-07, FR-27, FR-28, FR-29), task W4.0.
+
+The brand is read from the brand file on every request, so a test points the routes at a copy and changes it. The
+pages are plain HTML and JavaScript, which only a browser runs: what can be checked without one is checked here (what
+each page shows as text, what it loads, which API it reads, that data is only ever inserted as text), and the rest
+was checked in headless Chrome. Contrast is computed here with the WCAG 2.1 formula, written again from the
+definition rather than taken from the code under test.
+"""
+
+from __future__ import annotations
+
+import colorsys
+import json
+import re
+import shutil
+import socket
+import subprocess
+import threading
+import time
+import tomllib
+import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any, get_args
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.checks import make_check
+from app.checks.parts import whole_draft
+from app.contracts import CheckResult, CheckStatus, Freshness, Signal
+from app.web import pages
+from app.web.export import DEFAULT_BUTTON, hubspot_export
+from app.web.server import create_app
+from app.web.view import CHECK_TITLES, OTHER_CHECKS, check_title, checks_view, evidence_label
+
+from .checks_kit import example_draft
+from .conftest import KIT_DIR, REPO_ROOT, fast_settings
+
+WEB = REPO_ROOT / "app" / "web"
+BRAND = REPO_ROOT / "config" / "brand.toml"
+FONTS = REPO_ROOT / "config" / "brand" / "fonts"
+PAGES = {
+    "/": "Weekly Insights",
+    "/inbox": "Approvals",
+    "/my-work": "My work",
+    "/sources": "Sources",
+    "/signals": "Signals",
+}
+PAGE_FILES = ("page.html", "inbox.html", "my_work.html", "sources.html", "signals.html")
+REQUIREMENT_ID = re.compile(r"\b(?:N?FR|US|D)-\d+\b")
+TONES = {"red", "amber", "warning", "green", "neutral"}  # the tones common.css draws
+LINK = "https://example.com/blog/this-week"
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch) -> TestClient:
+    monkeypatch.chdir(REPO_ROOT)  # the brand file names its logos from the repository folder, like every config path
+    return TestClient(create_app(fast_settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache")))
+
+
+def brand_client(brand: Path, fonts: Path = FONTS) -> TestClient:
+    """Only this module's routes, on a brand file of the test's own."""
+    app = FastAPI()
+    app.include_router(pages.routes(fast_settings(), brand=brand, fonts=fonts))
+    return TestClient(app)
+
+
+def custom_properties(css: str) -> dict[str, str]:
+    return dict(re.findall(r"--([a-z0-9-]+):\s*([^;]+);", css))
+
+
+# ---------------------------------------------------------------- contrast, from the WCAG 2.1 definition
+
+
+def relative_luminance(colour: str) -> float:
+    digits = colour.strip().lstrip("#")
+    digits = "".join(c * 2 for c in digits) if len(digits) == 3 else digits
+    linear = []
+    for i in (0, 2, 4):
+        c = int(digits[i : i + 2], 16) / 255
+        linear.append(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def ratio(one: str, other: str) -> float:
+    a, b = sorted((relative_luminance(one), relative_luminance(other)), reverse=True)
+    return (a + 0.05) / (b + 0.05)
+
+
+def hue(colour: str) -> float:
+    digits = colour.lstrip("#")
+    red, green, blue = (int(digits[i : i + 2], 16) / 255 for i in (0, 2, 4))
+    return colorsys.rgb_to_hsv(red, green, blue)[0] * 360
+
+
+def hue_distance(one: str, other: str) -> float:
+    """How far apart two hues are on the colour wheel, which wraps at 360 degrees."""
+    distance = abs(hue(one) - hue(other)) % 360
+    return min(distance, 360 - distance)
+
+
+# ---------------------------------------------------------------- what common.js holds as data
+
+
+def js_data(name: str) -> Any:
+    """A table common.js writes as data, `const NAME = {...};` or `[...]`, read as JSON."""
+    common = (WEB / "common.js").read_text(encoding="utf-8")
+    return json.loads(re.search(rf"^const {name} = (.*?);$", common, re.MULTILINE | re.DOTALL).group(1))
+
+
+def js_icons() -> dict[str, tuple[str, list[list[Any]]]]:
+    """The icon table of common.js: each name with the Lucide icon it copies and its shapes."""
+    common = (WEB / "common.js").read_text(encoding="utf-8")
+    rows = re.findall(r'^  "([a-z-]+)": (\[.*\]),  // ([a-z-]+)$', common, re.MULTILINE)
+    return {name: (lucide, json.loads(shapes)) for name, shapes, lucide in rows}
+
+
+def svg_shapes(path: Path) -> list[list[Any]]:
+    """The shapes of an SVG file, as the icon table writes them: [tag, attributes]."""
+    return [[child.tag.split("}")[-1], dict(child.attrib)] for child in ET.parse(path).getroot()]
+
+
+# ---------------------------------------------------------------- what a page shows
+
+
+class Shown(HTMLParser):
+    """The text a page shows a person: its text outside scripts, styles and comments, and the attributes a screen
+    reader reads aloud."""
+
+    SPOKEN = {"alt", "title", "placeholder", "aria-label"}
+
+    def __init__(self, page: str) -> None:
+        super().__init__()
+        self.text: list[str] = []
+        self.hidden = 0
+        self.tags: list[tuple[str, dict[str, str | None]]] = []
+        self.feed(page)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.tags.append((tag, dict(attrs)))
+        if tag in ("script", "style"):
+            self.hidden += 1
+        self.text += [value for name, value in attrs if name in self.SPOKEN and value]
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("script", "style"):
+            self.hidden -= 1
+
+    def handle_data(self, data: str) -> None:
+        if not self.hidden:
+            self.text.append(data)
+
+
+def page_script(page: str) -> str:
+    return page.split("<script>", 1)[1]
+
+
+def strings_shown(screen: Any, key: str = "") -> list[str]:
+    """Every string of a screen's JSON that the page can show: all of them but the ids it only sends back."""
+    if key in {"requirement", "id", "run_id", "check_id", "key", "angle_id", "draft_key"}:
+        return []
+    if isinstance(screen, str):
+        return [screen]
+    if isinstance(screen, dict):
+        return [text for name, value in screen.items() for text in strings_shown(value, name)]
+    if isinstance(screen, list):
+        return [text for value in screen for text in strings_shown(value, key)]
+    return []
+
+
+# ---------------------------------------------------------------- NFR-07: the brand comes from its file
+
+
+def test_nfr07_a_colour_changed_in_the_brand_file_changes_the_screens(tmp_path):
+    brand = tmp_path / "brand.toml"
+    brand.write_text(BRAND.read_text(encoding="utf-8").replace('primary = "#ff5a06"', 'primary = "#2255aa"'))
+    before = custom_properties(brand_client(BRAND).get("/brand.css").text)
+
+    response = brand_client(brand).get("/brand.css")
+
+    after = custom_properties(response.text)
+    assert response.headers["content-type"].startswith("text/css") and response.headers["cache-control"] == "no-cache"
+    assert (before["brand-primary"], after["brand-primary"]) == ("#ff5a06", "#2255aa")
+    assert after["brand-primary-text"] != before["brand-primary-text"]
+    common = (WEB / "common.css").read_text(encoding="utf-8")
+    assert "--accent: var(--brand-primary," in common and "--accent-text: var(--brand-primary-text," in common
+    assert "#ff5a06" not in common.lower()  # the screens never write the brand's colour themselves
+
+
+def test_nfr07_every_value_of_the_brand_file_becomes_a_custom_property():
+    raw = tomllib.loads(BRAND.read_text(encoding="utf-8"))
+
+    css = custom_properties(brand_client(BRAND).get("/brand.css").text)
+
+    assert all(css[f"brand-{key.replace('_', '-')}"] == value for key, value in raw["colours"].items())
+    assert (css["brand-button-radius"], css["brand-card-radius"]) == (raw["shape"]["button_radius"], "16px")
+    assert [css[f"brand-space-{n}"] for n in range(1, 8)] == [f"{step}px" for step in raw["shape"]["spacing"]]
+    assert css["brand-font-body"].startswith('"Degular", "DM Sans"') and css["brand-font-body"].endswith("sans-serif")
+
+
+def test_nfr07_the_name_and_the_logo_come_from_the_brand_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(REPO_ROOT)
+    brand = tmp_path / "brand.toml"
+    brand.write_text(
+        '[company]\nname = "Example Hotels"\nproduct = "Example OS"\n[logo]\nmain = "config/brand/logo.svg"\n'
+    )
+
+    names = brand_client(brand).get("/api/brand").json()
+    logo = brand_client(brand).get("/brand/logo/main")
+
+    assert names == {"name": "Example Hotels", "product": "Example OS", "logos": {"main": "/brand/logo/main"}}
+    assert logo.status_code == 200 and logo.headers["content-type"] == "image/svg+xml"
+    assert brand_client(brand).get("/brand/logo/light_background").status_code == 404  # only what the file names
+
+
+def test_nfr07_logos_and_fonts_are_served_by_their_name_never_by_a_path(client):
+    assert client.get("/brand/logo/light_background").status_code == 200
+    font = client.get("/brand/fonts/DMSans-Variable.woff2")
+    assert font.status_code == 200 and font.headers["content-type"] == "font/woff2"
+    for path in ("/brand/logo/unknown", "/brand/logo/..%2Fbrand.toml", "/brand/fonts/fonts.toml",
+                 "/brand/fonts/OFL.txt", "/brand/fonts/..%2F..%2Fbrand.toml", "/brand/fonts/x.woff2"):  # fmt: skip
+        assert client.get(path).status_code == 404, path
+
+
+def test_nfr07_a_value_css_cannot_take_safely_is_left_out_and_named(tmp_path):
+    brand = tmp_path / "brand.toml"
+    brand.write_text(
+        '[colours]\nprimary = "red; } body { display: none"\ncharcoal = "#333645"\n'
+        '[shape]\ncard_radius = "16px */ body {"\n[fonts]\nbody = "Evil\\"; } *{x:y"\n'
+    )
+
+    css = brand_client(brand).get("/brand.css").text
+
+    assert "display: none" not in css and "*{x:y" not in css and "body {" not in css
+    assert "--brand-charcoal: #333645;" in css
+    assert "Left out, not a value CSS can take safely: colours.primary, shape.card_radius, fonts.body." in css
+
+
+def test_nfr07_a_spacing_of_true_is_not_a_length_and_a_woff_font_says_woff(tmp_path):
+    brand = tmp_path / "brand.toml"
+    brand.write_text("[shape]\nspacing = [8, true]\n")
+    fonts = tmp_path / "fonts"
+    fonts.mkdir()
+    (fonts / "fonts.toml").write_text('[[font]]\nfamily = "Plain Sans"\nfile = "plain.woff"\n')
+
+    css = brand_client(brand, fonts).get("/brand.css").text
+
+    assert "--brand-space-" not in css and "shape.spacing" in css  # True is an int in Python, not a length
+    assert 'url("/brand/fonts/plain.woff") format("woff");' in css
+
+
+def test_nfr07_an_unreadable_brand_file_leaves_the_screens_on_their_defaults(tmp_path):
+    missing = brand_client(tmp_path / "no-brand.toml")
+
+    css = missing.get("/brand.css")
+
+    assert css.status_code == 200 and "could not be read" in css.text and "--brand-" not in css.text
+    assert missing.get("/api/brand").json() == {"name": "", "product": "", "logos": {}}
+    assert "var(--brand-background, #" in (WEB / "common.css").read_text(encoding="utf-8")  # a default for each
+
+
+def test_nfr07_the_font_is_free_shipped_with_its_licence_and_declared_for_the_brand_stack():
+    listed = tomllib.loads((FONTS / "fonts.toml").read_text(encoding="utf-8"))["font"]
+
+    css = brand_client(BRAND).get("/brand.css").text
+
+    for font in listed:
+        assert (FONTS / font["file"]).read_bytes()[:4] == b"wOF2"  # a woff2 file
+        assert "SIL Open Font License" in (FONTS / font["licence"]).read_text(encoding="utf-8")
+        assert f'font-family: "{font["family"]}";' in css and f'url("/brand/fonts/{font["file"]}")' in css
+        assert font["family"] in tomllib.loads(BRAND.read_text(encoding="utf-8"))["fonts"]["body"]
+
+
+def test_nfr07_nothing_is_loaded_from_the_internet(client):
+    loaded = re.compile(
+        r"""(?:\b(?:src|href)\s*=\s*["']|url\(\s*["']?|@import\s+["']?|fetch\(\s*["'`])\s*(?:https?:)?//"""
+    )
+    shared = [
+        client.get("/assets/common.js").text,
+        client.get("/assets/common.css").text,
+        client.get("/brand.css").text,
+    ]
+
+    for text in [client.get(path).text for path in PAGES] + shared:
+        assert not loaded.search(text)
+        assert "<link" not in text or all(
+            href.startswith("/") for href in re.findall(r'<link[^>]*href="([^"]+)"', text)
+        )
+
+
+def test_nfr07_the_email_button_wears_the_brand_colour_read_when_the_export_is_made(tmp_path, monkeypatch):
+    draft = example_draft().model_copy(update={"cta_url": LINK})
+    brand = tmp_path / "brand.toml"
+    monkeypatch.setattr(pages, "BRAND", brand)
+
+    brand.write_text('[colours]\nprimary = "#2255aa"\n')
+    changed = hubspot_export(draft, fast_settings()).html
+    brand.write_text('[colours]\nprimary = "red;} a{color:red"\n')
+    unsafe = hubspot_export(draft, fast_settings()).html
+    monkeypatch.setattr(pages, "BRAND", BRAND)
+    real = hubspot_export(draft, fast_settings()).html
+
+    assert "background:#2255aa;" in changed and "red;}" not in unsafe and f"background:{DEFAULT_BUTTON};" in unsafe
+    colours = tomllib.loads(BRAND.read_text(encoding="utf-8"))["colours"]
+    assert f"background:{colours['primary']};color:#ffffff;" in real and "font-size:19px;font-weight:700" in real
+    assert ratio(colours["white"], colours["primary"]) >= 3.0  # large bold text: 3:1 is AA
+
+
+# ---------------------------------------------------------------- NFR-07: contrast
+
+
+def test_nfr07_contrast_is_computed_as_wcag_defines_it():
+    assert round(pages.contrast("#000000", "#ffffff"), 2) == 21.0
+    assert round(pages.contrast("#777", "#fff"), 2) == round(ratio("#777777", "#ffffff"), 2) == 4.48
+    assert pages.contrast("#ff5a06", "#fefbf5") == pytest.approx(ratio("#ff5a06", "#fefbf5"))
+
+
+def test_nfr07_the_brand_text_colours_and_the_placeholders_pass_aa_on_every_surface():
+    colours = tomllib.loads(BRAND.read_text(encoding="utf-8"))["colours"]
+    css = custom_properties(brand_client(BRAND).get("/brand.css").text)
+    surfaces = [colours[name] for name in ("background", "card", "card_strong", "white")]
+
+    for text in (colours["charcoal"], colours["charcoal_dark"], colours["text_muted"], css["brand-primary-text"]):
+        assert min(ratio(text, surface) for surface in surfaces) >= 4.5, text
+    for background in (colours["charcoal"], colours["charcoal_dark"], colours["teal"]):  # white text on them
+        assert ratio(colours["white"], background) >= 4.5, background
+    common = (WEB / "common.css").read_text(encoding="utf-8")
+    assert "input::placeholder, textarea::placeholder { color: var(--muted); }" in common  # muted passes, above
+    assert "--muted: var(--brand-text-muted," in common
+
+
+def test_nfr07_the_focus_ring_stands_out_from_every_surface():
+    colours = tomllib.loads(BRAND.read_text(encoding="utf-8"))["colours"]
+    common = (WEB / "common.css").read_text(encoding="utf-8")
+
+    assert "--focus: var(--brand-blue," in common and ":focus-visible { outline: 3px solid var(--focus)" in common
+    for surface in ("background", "card", "card_strong", "white"):  # WCAG 1.4.11: 3:1 for what is not text
+        assert ratio(colours["blue"], colours[surface]) >= 3.0, surface
+
+
+def test_nfr07_the_brand_orange_is_too_light_for_small_text_so_a_darker_shade_is_used():
+    colours = tomllib.loads(BRAND.read_text(encoding="utf-8"))["colours"]
+
+    shade = pages.text_shade(colours["primary"], [colours["background"], colours["card_strong"]])
+
+    assert ratio(colours["primary"], colours["background"]) < 4.5 <= ratio(shade, colours["card_strong"])
+    assert hue_distance(shade, colours["primary"]) <= 2  # the same orange, darker
+    assert pages.text_shade("#333645", [colours["background"]]) == "#333645"  # a dark colour is kept as it is
+
+
+def test_nfr07_the_primary_button_is_large_bold_text_so_white_on_the_orange_passes():
+    colours = tomllib.loads(BRAND.read_text(encoding="utf-8"))["colours"]
+    rule = re.search(r"\.button-primary \{([^}]*)\}", (WEB / "common.css").read_text(encoding="utf-8")).group(1)
+
+    size = float(re.search(r"font-size:\s*([\d.]+)px", rule).group(1))
+    weight = int(re.search(r"font-weight:\s*(\d+)", rule).group(1))
+
+    assert size >= 18.66 and weight >= 700  # WCAG's large text: 14 pt bold, where 3:1 is AA
+    assert "color: #fff" in rule and ratio(colours["white"], colours["primary"]) >= 3.0
+
+
+def test_nfr07_status_colours_pass_aa_and_stand_apart_from_the_brand_orange():
+    status = custom_properties((WEB / "common.css").read_text(encoding="utf-8").split("}", 1)[0])
+    colours = tomllib.loads(BRAND.read_text(encoding="utf-8"))["colours"]
+
+    for tone in ("red", "amber", "warning", "green", "neutral"):
+        ink, background = status[f"{tone}-ink"], status[f"{tone}-bg"]
+        assert ratio(ink, background) >= 4.5, tone
+        assert min(ratio(ink, colours[name]) for name in ("background", "card", "white")) >= 4.5, tone
+    for tone in ("red", "amber", "green", "warning"):  # the edge and icon of a status is never the brand's orange
+        assert hue_distance(status[f"{tone}-line"], colours["primary"]) >= 15, tone
+    assert hue(status["amber-line"]) - hue(colours["primary"]) >= 15  # amber is a gold, on the yellow side
+
+
+def test_nfr07_the_hue_distance_wraps_around_the_colour_wheel():
+    assert hue_distance("#ff0000", "#ff0010") == pytest.approx(3.75, abs=0.1)  # 0° and 356°: 4° apart, not 356°
+
+
+# ---------------------------------------------------------------- NFR-07: status, apps and icons, as data
+
+
+def test_nfr07_every_status_a_page_shows_has_a_tone_a_word_and_an_icon():
+    states, icons = js_data("STATES"), js_icons()
+    severities = set(get_args(Signal.model_fields["severity"].annotation))
+
+    assert set(states["check"]) == {status.value for status in CheckStatus}
+    assert set(states["work"]) == {"no_draft", "draft_ready", "waiting_on_others", "approved"}  # marketing_os.work
+    assert set(states["request"]) == {"pending", "approved", "rejected", "closed"}  # web.inbox
+    assert set(states["freshness"]) == {status.value for status in Freshness}
+    assert set(states["severity"]) == severities
+    for kind in states.values():
+        for tone, word, icon_name in kind.values():
+            assert tone in TONES and icon_name in icons and word and not re.search(r"\d", word)
+    assert states["freshness"]["overdue"][0] == "warning"  # an overdue source never blocks: not an amber claim
+
+
+def test_fr27_each_team_sees_only_its_apps_in_the_navigation(client):
+    apps = {app["id"] for app in js_data("APPS")}
+
+    teams = client.get("/api/teams").json()["teams"]
+
+    assert all(set(team["apps"]) <= apps for team in teams)  # every app a team can see has its place
+    seen = {team["id"]: set(team["apps"]) for team in teams}
+    assert "weekly_email" not in seen["field_marketing"] and "approvals" in seen["product_marketing"]
+    common = (WEB / "common.js").read_text(encoding="utf-8")
+    assert "APPS.filter((app) => !team || team.apps.includes(app.id))" in common
+
+
+def test_nfr07_the_icons_are_lucide_s_copied_unchanged_with_their_licence():
+    folder = WEB / "icons"
+    table = js_icons()
+
+    shapes = {path.stem: svg_shapes(path) for path in folder.glob("*.svg")}
+
+    assert "ISC License" in (folder / "LICENSE").read_text(encoding="utf-8")
+    assert {lucide for lucide, _ in table.values()} | {"chevron-down"} == set(shapes)  # only the icons used
+    assert all(drawn == shapes[lucide] for lucide, drawn in table.values())  # each as its file draws it
+    chevron = shapes["chevron-down"][0][1]["d"]  # common.css draws it as a mask, for selects and folds
+    assert f"%3Cpath d='{chevron}'/%3E" in (WEB / "common.css").read_text(encoding="utf-8")
+    pages_text = " ".join((WEB / name).read_text(encoding="utf-8") for name in ("common.js", *PAGE_FILES))
+    used = set(re.findall(r'icon\("([a-z-]+)"\)', pages_text)) | {state[2] for kind in js_data("STATES").values()
+                                                                    for state in kind.values()}  # fmt: skip
+    assert used <= set(table)
+
+
+# ---------------------------------------------------------------- NFR-07: plain words, shown as text
+
+
+@pytest.mark.parametrize("path", PAGES)
+def test_nfr07_no_requirement_id_appears_on_a_page(client, path):
+    page = client.get(path)
+
+    shown = " ".join(Shown(page.text).text)
+
+    assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
+    assert not REQUIREMENT_ID.findall(shown) and "limiting element" not in shown.lower()
+    code = re.sub(r"//.*", "", page_script(page.text))  # the script without its comments
+    assert not REQUIREMENT_ID.findall(code) and ".requirement" not in code  # a check's id is never put on the page
+    assert not re.search(r"\b[Cc]ode (?:is|suggests|knows)\b", shown + code)  # the app, not "code", on the screen
+
+
+def test_nfr07_no_requirement_id_reaches_the_screen_on_the_kit(tmp_path):
+    settings = fast_settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache", sample_folders=(KIT_DIR,))
+    client = TestClient(create_app(settings))
+
+    screen = client.post("/api/runs", data={"folder": "sample:kit", "cta_url": LINK}).json()
+
+    shown = strings_shown(screen)
+    assert screen["pack"]["draft"] and screen["checks"]["checks"]
+    assert [text for text in shown if REQUIREMENT_ID.search(text)] == []
+    assert [text for text in shown if "limiting element" in text.lower() or "second read" in text.lower()] == []
+    assert {check["title"] for check in screen["checks"]["checks"]} <= set(CHECK_TITLES.values())
+    left_out = [item["label"] for group in screen["pack"]["ignored"]["groups"] for item in group["items"]]
+    assert left_out and not [label for label in left_out if re.search(r"#t?\d", label)]  # never a transcript's id
+    assert "call transcript 1" in left_out or any(label.startswith("call transcript ") for label in left_out)
+
+
+def test_nfr07_each_kind_of_check_has_a_plain_title():
+    assert check_title("FR-16") == "Numbers and proof points" and check_title("FR-17").startswith("Promises")
+    assert check_title("FR-99") == OTHER_CHECKS
+    assert all(not REQUIREMENT_ID.search(title) and not re.search(r"\d", title) for title in CHECK_TITLES.values())
+
+
+def test_nfr07_the_groups_that_block_approval_come_first():
+    part = whole_draft(example_draft())
+    result = CheckResult(
+        checks=[
+            make_check(part, "FR-15", "body words", CheckStatus.GREEN, "", "136 words (120–150)."),
+            make_check(part, "FR-04", "overdue", CheckStatus.WARNING, "", "The brief is overdue.", "Ask its owner."),
+            make_check(part, "FR-19", "banned word", CheckStatus.RED, "x", '"x" is a word not to use.', "Use another."),
+            make_check(part, "FR-15", "subject length", CheckStatus.RED, "", "The subject is too long.", "Shorten it."),
+        ]
+    )
+
+    view = checks_view(result, [], frozenset())
+
+    assert [(group["title"], group["status"], group["open"]) for group in view["groups"]] == [
+        ("Words to avoid", "red", 1),  # as serious as Format, and listed before it
+        ("Format", "red", 1),
+        ("Sources", "warning", 1),
+    ]
+    assert view["blocking_reasons"] == ["2 red checks to fix"]
+    assert view["approve_label"] == "Approve and export: blocked, 2 red checks to fix"
+
+
+@pytest.mark.parametrize("path", PAGES)
+def test_nfr07_markup_from_the_data_is_shown_as_text(client, path):
+    script = page_script(client.get(path).text)
+    common = client.get("/assets/common.js").text
+
+    for markup in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser", "createRange"):
+        assert markup not in script and markup not in common
+    assert "node.append(child)" in common and "createElementNS" in common  # text nodes, and icons shape by shape
+    if path == "/":  # the export's preview is the one place HTML is shown: in a frame that runs nothing
+        assert 'sandbox=""' in client.get(path).text and script.count("srcdoc") == 1
+    else:
+        assert "srcdoc" not in script
+
+
+@pytest.mark.parametrize("path", PAGES)
+def test_nfr07_every_page_wears_the_shell_and_works_by_keyboard(client, path):
+    page = client.get(path).text
+    tags = Shown(page).tags
+
+    assert '<html lang="en">' in page and 'name="viewport"' in page
+    assert '<link rel="stylesheet" href="/brand.css">' in page and '<script src="/assets/common.js"></script>' in page
+    assert '<header class="shell" id="shell"></header>' in page and 'id="shell-blocked"' in page
+    assert 'startShell({ app: "' in page and f'title: "{PAGES[path]}"' in page
+    assert ("a", {"class": "skip-link", "href": "#main"}) in tags and ("main", {"id": "main", "tabindex": "-1"}) in tags
+    labelled = {attrs.get("for") for tag, attrs in tags if tag == "label"}
+    for tag, attrs in tags:  # every control has a label, or a name of its own
+        if tag in ("input", "select", "textarea") and attrs.get("type") != "radio" or tag == "select":
+            assert attrs.get("id") in labelled or attrs.get("aria-label"), (path, attrs)
+        if attrs.get("aria-label") and tag in ("div", "span"):  # a name on a plain box needs a role to be read
+            assert attrs.get("role"), (path, attrs)
+    headings = [int(tag[1]) for tag, _ in tags if re.fullmatch(r"h[1-6]", tag)]
+    assert headings[0] == 1 and all(
+        later - earlier <= 1 for earlier, later in zip(headings, headings[1:], strict=False)
+    )
+
+
+# ---------------------------------------------------------------- the pages on the agreed API
+
+
+def test_fr27_my_work_is_a_task_list_from_its_api(client):
+    script = page_script(client.get("/my-work").text)
+
+    assert "/api/my-work${teamQuery()}" in script and "/api/signals${teamQuery()}" in script
+    assert '["App", "Week", "Status", "Waiting on", ""]' in script  # one row per app: week, status, waits, action
+    assert "forYou.length ? el(" in script  # "Waiting for you" only when something waits
+    assert 'counted(earlier.length, "earlier run", "earlier runs")' in script  # the earlier runs, under the row
+    assert 'el("summary", {}, "Details")' in script and "No draft: the run stopped before writing one." in script
+    assert 'chip("work", item.status)' in script  # the status from the shared table
+
+
+def test_fr27_my_work_items_give_the_week_they_are_for(tmp_path):
+    settings = fast_settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache", sample_folders=(KIT_DIR,))
+    client = TestClient(create_app(settings))
+    client.post("/api/runs", data={"folder": "sample:kit", "cta_url": LINK})
+
+    (item,) = client.get("/api/my-work?team=demand_generation").json()["items"]
+
+    assert item["as_of"] == settings.as_of.isoformat()
+
+
+def test_fr28_the_sources_page_is_a_table_whose_rows_open_on_the_notes(client):
+    script = page_script(client.get("/sources").text)
+
+    assert "/api/sources${teamQuery()}" in script
+    assert '["Source", "Owner", "Review", "Next review", "Used by"]' in script
+    assert "rowThatOpens(name, cells, details, 5)" in script and "source.notes" in script
+    assert 'chip("freshness", source.status)' in script and '"No owner"' in script
+
+
+def test_fr29_the_signals_page_lists_the_team_s_own_then_the_rest_for_information(client):
+    script = page_script(client.get("/signals").text)
+
+    assert "/api/signals${teamQuery()}" in script
+    assert "!signal.for_information" in script and '"For information"' in script
+    assert 'information ? "Owner" : "Severity", "Seen", "Last seen"' in script
+    assert "rowThatOpens(signal.title, cells, evidence(signal), 4)" in script and "item.label" in script
+    assert 'signal.kind !== "source_overdue"' in script  # an overdue source's date is said, not quoted
+
+
+def test_fr29_signal_evidence_is_named_in_words_never_by_an_id(tmp_path):
+    settings = fast_settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache", sample_folders=(KIT_DIR,))
+    client = TestClient(create_app(settings))
+    client.post("/api/runs", data={"folder": "sample:kit", "cta_url": LINK})
+
+    signals = client.get("/api/signals?team=product_marketing").json()["signals"]
+
+    labels = [evidence["label"] for signal in signals for evidence in signal["evidence"]]
+    assert labels and not [label for label in labels if re.search(r"#t?\d|^(?:PP|KM)\d", label)]
+    assert {"positioning brief: proof point 1", "positioning brief: key message 2", "call transcript 3"} <= set(labels)
+    assert any(label.startswith("blog post: ") for label in labels)
+    (overdue,) = [signal for signal in signals if signal["kind"] == "source_overdue"]
+    assert overdue["evidence"][0]["label"] == "positioning brief: last updated 14 August 2026"
+
+
+def test_fr29_evidence_code_cannot_place_is_named_by_its_file():
+    assert evidence_label("a1b2c3d4#7", None, "04 Last email.docx") == "04 Last email.docx: section 7"
+    assert evidence_label("row-12", None, "calls.xlsx") == "calls.xlsx: row-12"  # an export's own call id
+    assert evidence_label("brief", None) == "positioning brief"
+    assert evidence_label("calls.xlsx", None, "calls.xlsx") == "calls.xlsx"
+
+
+def test_fr22_the_review_screen_puts_the_draft_beside_what_blocks(client):
+    page = client.get("/").text
+    script = page_script(page)
+
+    assert page.index('id="draft-panel"') < page.index('class="side"')  # the draft first, the checks beside it
+    for tab in ("why", "ignored", "manual", "sources", "files-panel"):
+        assert f'aria-controls="{tab}"' in page and f'id="{tab}"' in page
+    assert 'counted(passing.length, "check passes", "checks pass")' in script  # passing checks fold into one line
+    assert 'if (check.status === "green") continue;' in script  # a part with no finding stays quiet
+    assert "rememberRun(pack.run_id, state.folder)" in script  # the navigation brings the owner back here
+
+
+def test_fr27_the_pages_keep_today_s_links_working(client):
+    assert '<h1 id="page-title">Weekly Insights</h1>' in client.get("/").text  # the inbox links to /#run=<id>
+    assert "<h1>Approvals</h1>" in client.get("/inbox").text
+    assert client.get("/my-work").status_code == client.get("/sources").status_code == 200
+
+
+def test_nfr07_the_shared_files_stay_the_only_assets(client, tmp_path):
+    copy = tmp_path / "fonts"
+    shutil.copytree(FONTS, copy)
+    (copy / "fonts.toml").write_text('[[font]]\nfamily = "X"\nfile = "../brand.toml"\n')
+
+    assert brand_client(BRAND, copy).get("/brand/fonts/..%2Fbrand.toml").status_code == 404
+    assert "@font-face" not in brand_client(BRAND, copy).get("/brand.css").text  # a path is never a font's file
+
+
+# ---------------------------------------------------------------- in a browser, when there is one
+
+
+def find_chrome() -> str | None:
+    """Chrome or Chromium on this machine, or None."""
+    for name in ("chrome", "google-chrome", "chromium", "chromium-browser"):
+        if found := shutil.which(name):
+            return found
+    windows = Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
+    return str(windows) if windows.is_file() else None
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+@pytest.fixture
+def served_kit(tmp_path, monkeypatch):
+    """The app on a local port, with one kit run done, for a real browser to open."""
+    import uvicorn  # noqa: PLC0415 - only this fixture serves over a socket
+
+    monkeypatch.chdir(REPO_ROOT)
+    settings = fast_settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache", sample_folders=(KIT_DIR,))
+    server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=free_port(), log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.05)
+    base = f"http://127.0.0.1:{server.config.port}"
+    run_id = httpx.post(f"{base}/api/runs", data={"folder": "sample:kit", "cta_url": LINK}, timeout=60).json()
+    yield base, run_id["pack"]["run_id"]
+    server.should_exit = True
+    thread.join(10)
+
+
+def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requirement_id(served_kit, tmp_path):
+    """A smoke test in a real browser: each page, rendered with its data at tablet width, fits its width and shows
+    no requirement id, no "null" and no "undefined". Skipped where there is no Chrome."""
+    chrome = find_chrome()
+    if chrome is None:
+        pytest.skip("Chrome is not installed here")
+    sync_client = pytest.importorskip("websockets.sync.client")
+    base, run_id = served_kit
+    port = free_port()
+    browser = subprocess.Popen(  # noqa: S603 - a fixed browser on this machine, with fixed arguments
+        [
+            chrome,
+            "--headless=new",
+            "--disable-gpu",
+            "--no-first-run",
+            "--disable-background-networking",
+            "--disable-component-update",
+            "--disable-sync",
+            f"--remote-debugging-port={port}",
+            f"--user-data-dir={tmp_path / 'chrome'}",
+            "about:blank",
+        ],  # fmt: skip
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        socket_url = devtools_page(port)
+        with sync_client.connect(socket_url, max_size=2**24, open_timeout=20) as devtools:
+            call = devtools_caller(devtools)
+            call("Emulation.setDeviceMetricsOverride", width=768, height=1000, deviceScaleFactor=1, mobile=False)
+            for path in ["/", f"/#run={run_id}&folder=sample:kit", "/inbox", "/my-work", "/sources", "/signals"]:
+                for team in ("demand_generation", "product_marketing"):
+                    joiner = "&" if "#" in path else "#"
+                    call("Page.navigate", url=f"{base}{path}{joiner}team={team}")
+                    width, inner, text = rendered(call)
+                    assert width <= inner, (path, team, width)
+                    assert not REQUIREMENT_ID.search(text), (path, team)
+                    assert not {"null", "undefined", "NaN"} & set(re.findall(r"\w+", text)), (path, team)
+    finally:
+        browser.terminate()
+        browser.wait(10)
+
+
+def devtools_page(port: int) -> str:
+    """The DevTools address of the browser's first page, once it is listening."""
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        try:
+            targets = httpx.get(f"http://127.0.0.1:{port}/json", timeout=2).json()
+            return next(target["webSocketDebuggerUrl"] for target in targets if target["type"] == "page")
+        except (httpx.HTTPError, StopIteration, ValueError):
+            time.sleep(0.2)
+    raise AssertionError("Chrome did not open its DevTools port")
+
+
+def devtools_caller(devtools: Any) -> Any:
+    """A function that sends one DevTools command and returns its result, skipping the events in between."""
+    counter = iter(range(1, 10**6))
+
+    def call(method: str, **params: Any) -> dict[str, Any]:
+        number = next(counter)
+        devtools.send(json.dumps({"id": number, "method": method, "params": params}))
+        while True:
+            message = json.loads(devtools.recv(timeout=30))
+            if message.get("id") == number:
+                return message.get("result", {})
+
+    return call
+
+
+def rendered(call: Any) -> tuple[int, int, str]:
+    """The page's width, the window's and the text it shows, once its scripts have drawn it."""
+    expression = "[document.documentElement.scrollWidth, innerWidth, document.body.innerText]"
+    for _ in range(40):
+        time.sleep(0.25)
+        state = call("Runtime.evaluate", expression="document.readyState", returnByValue=True)
+        if state.get("result", {}).get("value") == "complete":
+            break
+    time.sleep(1.0)  # the API calls of the page, and the shell's
+    value = call("Runtime.evaluate", expression=expression, returnByValue=True)["result"]["value"]
+    return value[0], value[1], value[2]

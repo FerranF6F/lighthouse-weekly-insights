@@ -207,7 +207,9 @@ def test_fr29_every_signal_has_the_fields_agreed_with_the_page(kit):
     assert set(page) == {"signals", "counts"} and page["signals"]
     assert all(set(item) == agreed for item in page["signals"])
     assert all(
-        set(evidence) == {"ref", "quote", "source_file"} for item in page["signals"] for evidence in item["evidence"]
+        set(evidence) == {"ref", "quote", "source_file", "label"}  # the label is the page's, W4.0
+        for item in page["signals"]
+        for evidence in item["evidence"]
     )
 
 

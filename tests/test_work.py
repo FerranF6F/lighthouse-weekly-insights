@@ -146,6 +146,7 @@ def test_fr27_after_an_ask_pmm_demand_generation_sees_the_draft_waiting_on_pmm(c
         "app": "weekly_email",
         "title": "Weekly Insights · Independents",
         "run_id": "run-1",
+        "as_of": KIT_AS_OF.isoformat(),  # the week, as My work lists it (W4.0)
         "status": "waiting_on_others",
         "status_words": "Draft ready · 1 approval waiting on Product Marketing",
         "waiting_on": [
