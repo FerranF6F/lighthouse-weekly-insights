@@ -3,9 +3,11 @@ how untrusted data is wrapped for a prompt (FR-08)."""
 
 from __future__ import annotations
 
+import pytest
+
 from app.contracts import Section
 from app.llm.data import DATA_RULE, render_sections, wrap_data
-from app.text import carries_on, is_verbatim, word_count
+from app.text import carries_on, is_verbatim, with_neighbours, word_count
 
 EN_DASH, RIGHT_QUOTE, NO_BREAK_SPACE = chr(0x2013), chr(0x2019), chr(0x00A0)
 
@@ -75,3 +77,26 @@ def test_fr08_a_line_carries_on_a_sentence_the_line_before_left_open():
     assert not carries_on('She said "stop."', "and then left")  # a closing quote after the full stop
     assert not carries_on("We use it every day", "It works.")  # a new sentence starts in capitals
     assert not carries_on("", "the next email") and not carries_on(opened, "")
+
+
+@pytest.mark.parametrize(
+    ("removed", "taken"),
+    [
+        ({2}, {1, 2, 3}),  # one line on each side, and not line 4, although its sentence goes on from line 3
+        ({0}, {0}),  # nothing before the first line, and its sentence ends there
+        ({5}, {5}),  # nothing after the last line, and the line before ends its sentence
+        ({2, 4}, {1, 2, 3, 4}),  # a line between two removed lines is taken once
+        (set(), set()),
+    ],
+)
+def test_fr08_with_neighbours_takes_one_line_on_each_side_that_is_part_of_the_sentence(removed, taken):
+    texts = [
+        "The rates look right.",
+        "One more thing, and",
+        "the line in the middle, and",
+        "the rest of it, and",
+        "then something else.",
+        "A new sentence.",
+    ]
+
+    assert with_neighbours(texts, removed) == taken
