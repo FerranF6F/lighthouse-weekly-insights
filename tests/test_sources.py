@@ -29,7 +29,7 @@ from app.contracts import (
     SignalKind,
     SourceInfo,
 )
-from app.knowledge.sources import freshness, with_every_source
+from app.knowledge.sources import freshness, source_signals, with_every_source
 from app.marketing_os.runs import save_pack
 from app.marketing_os.sources import ATTENTION
 from app.web.server import create_app
@@ -41,6 +41,8 @@ from .conftest import KIT_AS_OF, KIT_DIR, fast_settings
 from .os_helpers import UNREADABLE_TEAMS, read_by, two_apps_settings
 
 RULES_NOTE = "Synthetic document for interview purposes."  # the note the kit's rules make about themselves
+RULES_TITLE = "Email writing rules and pre-send checklist: Weekly Insights (Independents)"
+SOURCE_KINDS = {SignalKind.SOURCE_OVERDUE, SignalKind.SOURCE_WITHOUT_OWNER}
 DAY = dt.date(2027, 3, 15)
 
 
@@ -94,6 +96,35 @@ def test_fr04_the_kit_rules_still_show_no_owner_and_their_own_note(kit):
 
     assert (rules.owner, rules.owner_from, rules.review_rhythm, rules.status) == ("", "none", "", Freshness.UNKNOWN)
     assert rules.notes == [RULES_NOTE]
+
+
+def test_fr04_the_kit_rules_name_no_owner_so_they_are_a_signal(kit):  # D-41
+    [unowned] = [signal for signal in kit.signals if signal.kind is SignalKind.SOURCE_WITHOUT_OWNER]
+
+    assert (unowned.source_file, unowned.source_owner) == (FILES[AssetRole.RULES], "")
+    assert unowned.title == f'"{RULES_TITLE}" names no owner: nobody is asked to keep it current.'
+
+
+def test_fr04_the_kit_blog_post_has_its_owner_from_config_and_no_review_rhythm_so_no_signal(kit):  # D-41
+    blog = by_role(kit.sources)[AssetRole.BLOG_POST]
+
+    assert (blog.owner, blog.owner_from, blog.review_rhythm, blog.status) == (
+        "Content",
+        "config",
+        "",
+        Freshness.UNKNOWN,
+    )
+    assert not [
+        signal for signal in kit.signals if signal.source_file == blog.file_name and signal.kind in SOURCE_KINDS
+    ]
+
+
+def test_fr04_every_overdue_kit_source_is_named_by_its_title_or_by_its_kind_and_file(kit):
+    titles = {signal.source_file: signal.title for signal in kit.signals if signal.kind is SignalKind.SOURCE_OVERDUE}
+
+    export = FILES[AssetRole.CALL_EXPORT]  # its rows give no title
+    assert titles[export].startswith(f"The call export ({export}) is overdue for its weekly review")
+    assert titles[FILES[AssetRole.BRIEF]].startswith('"Positioning brief: Independents, Pricing Manager" is overdue')
 
 
 def test_fr04_every_overdue_kit_source_is_a_signal_to_the_owner_it_names(kit):
@@ -291,7 +322,60 @@ def test_fr04_a_file_the_sources_config_leaves_out_shows_no_owner_even_with_an_o
     for source in knowledge.sources:
         assert (source.owner, source.owner_from, source.review_rhythm) == ("", "none", "")
         assert source.status is Freshness.UNKNOWN  # no rhythm: code never guesses one
-    assert knowledge.signals == []
+    assert [signal.kind for signal in knowledge.signals] == [SignalKind.SOURCE_WITHOUT_OWNER] * 2  # D-41: one each
+
+
+@pytest.mark.parametrize(
+    ("role", "title", "named"),
+    [
+        (AssetRole.CALL_EXPORT, "", "The call export (week.xlsx)"),
+        (AssetRole.CALL_TRANSCRIPTS, "", "The call transcripts file (week.xlsx)"),
+        (AssetRole.RULES, "", "The email rules document (week.xlsx)"),
+        (AssetRole.CALL_EXPORT, "Calls of the week", '"Calls of the week"'),
+    ],
+)
+def test_fr04_a_source_signal_names_its_source_by_its_title_or_else_by_its_kind_and_file(role, title, named):
+    updated = DAY - dt.timedelta(days=30)
+    source = SourceInfo(
+        role=role,
+        file_name="week.xlsx",
+        title=title,
+        last_updated=updated,
+        review_rhythm="weekly",
+        status=Freshness.OVERDUE,
+    )
+
+    overdue, unowned = source_signals(source)  # overdue, and naming no owner: two signals
+
+    assert overdue.kind is SignalKind.SOURCE_OVERDUE and overdue.title.startswith(f"{named} is overdue for its weekly")
+    assert unowned.kind is SignalKind.SOURCE_WITHOUT_OWNER
+    assert unowned.title == f"{named} names no owner: nobody is asked to keep it current."
+
+
+def test_fr04_a_source_without_owner_is_the_same_signal_next_week_until_someone_owns_it():  # D-41, FR-29
+    this_week = SourceInfo(role=AssetRole.RULES, file_name="rules.docx", title="Rules")
+    next_week = SourceInfo(role=AssetRole.RULES, file_name="rules v2.docx", title="Rules, revised", last_updated=DAY)
+    owned = next_week.model_copy(update={"owner": "Brand", "owner_from": "config"})
+
+    [first], [again] = source_signals(this_week), source_signals(next_week)
+
+    assert first.key == again.key and first.source_file == "rules.docx" and again.source_file == "rules v2.docx"
+    assert source_signals(owned) == []
+
+
+def test_fr04_a_source_with_an_owner_and_no_review_rhythm_is_unknown_and_raises_no_signal():  # D-41: a blog post
+    updated = DAY - dt.timedelta(days=400)
+    blog = SourceInfo(
+        role=AssetRole.BLOG_POST,
+        file_name="blog.docx",
+        last_updated=updated,
+        owner="Content",
+        owner_from="config",
+        status=freshness(updated, "", DAY),
+    )
+
+    assert blog.status is Freshness.UNKNOWN and source_signals(blog) == []
+    assert status_words(blog, None) == "Unknown: no review rhythm is stated or configured."
 
 
 def test_fr04_the_sources_the_knowledge_step_compiled_are_kept_and_marked_as_read_by_the_app(tmp_path):
@@ -342,6 +426,14 @@ def test_fr28_the_rules_show_no_owner_and_their_own_note(page):
     assert (rules["status"], rules["next_review"]) == ("unknown", None)
     assert rules["status_words"] == "Unknown: no review rhythm is stated or configured."
     assert rules["notes"] == [RULES_NOTE]
+
+
+def test_fr28_the_blog_post_shows_its_owner_from_config_and_why_its_freshness_is_unknown(page):  # D-41
+    blog = entry(page, "blog_post")
+
+    assert (blog["owner"], blog["owner_team_name"], blog["owner_from"]) == ("Content", "Brand and Content", "config")
+    assert (blog["status"], blog["next_review"]) == ("unknown", None)
+    assert blog["status_words"] == "Unknown: no review rhythm is stated or configured."
 
 
 def test_fr28_the_call_files_and_the_previous_email_show_their_configured_owners(page):

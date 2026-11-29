@@ -4,7 +4,9 @@ Owner and review rhythm come from the document when it states them, otherwise fr
 otherwise there is no owner: the app never guesses one. A document states its owner only with an English owner label
 right before the name ("Owner: …", "Maintained by …"); a byline is not one. The next review is the last update plus
 one rhythm period; a source is due in the 14 days before that date, or in the last half of its period when that is
-shorter (D-40), and overdue after it, on the configured "as of" date. An overdue source becomes a signal to its owner.
+shorter (D-40), and overdue after it, on the configured "as of" date. An overdue source becomes a signal to its owner;
+a source that names no owner becomes a signal too, so that someone is asked to keep it current (D-41). A signal names
+a source by its title, or by its kind and its file when it has none.
 
 The brief, the rules and the blog post are read with the model's help (`compile_source`). The call files and the
 previous email are sources too, built by code alone after that step (`with_every_source`), so the model's request
@@ -48,6 +50,14 @@ _OWNER_LABEL = r"\b(?:owner|owned by|maintained by|maintainer)\s*[:|-]?\s*"
 _TOP_LINES = 2
 _YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
 _MANY_PER_RUN = (AssetRole.CALL_EXPORT, AssetRole.CALL_TRANSCRIPTS)  # roles a run may hold several files of
+_KINDS = {  # a source with no title of its own, as a signal's title names it with its file
+    AssetRole.BRIEF: "the positioning brief",
+    AssetRole.BLOG_POST: "the blog post",
+    AssetRole.RULES: "the email rules document",
+    AssetRole.CALL_EXPORT: "the call export",
+    AssetRole.CALL_TRANSCRIPTS: "the call transcripts file",
+    AssetRole.PREVIOUS_EMAIL: "the previous email",
+}
 
 
 def read_sources_config(path: Path) -> dict[str, Any]:
@@ -62,8 +72,8 @@ def read_sources_config(path: Path) -> dict[str, Any]:
 def compile_source(
     about: DocumentFacts, document: Document, role: AssetRole, config: dict[str, Any], as_of: date, check: Verifier
 ) -> tuple[SourceInfo, list[Signal]]:
-    """The source with what its document says about itself, verified, its freshness on the "as of" date, and the
-    overdue signal if it is overdue."""
+    """The source with what its document says about itself, verified, its freshness on the "as of" date, and its
+    signals: overdue, or naming no owner."""
     file_name = document.asset.file_name
     version = _VERSION_WORD.sub("", check.one(about.version, document, "The version"))
     date_text = check.one(about.date, document, "The date")
@@ -101,7 +111,7 @@ def compile_source(
         status=freshness(last_updated, rhythm, as_of),
         notes=check.copied(about.notes, document, "A note"),
     )
-    return info, _overdue_signal(info)
+    return info, source_signals(info)
 
 
 def with_every_source(
@@ -112,8 +122,8 @@ def with_every_source(
     app: str,
     settings: Settings,
 ) -> Knowledge:
-    """The knowledge with a source for each call file and for the previous email, the overdue signal of each, and
-    every source marked as read by the app (FR-04, FR-28, FR-29).
+    """The knowledge with a source for each call file and for the previous email, the signals of each (overdue, or
+    naming no owner), and every source marked as read by the app (FR-04, FR-28, FR-29).
 
     `calls` are the calls code read from the call files, whatever their segment: a source is shared by every app
     (D-05), so its freshness cannot depend on one email's audience. A call file was last updated on its newest call;
@@ -126,7 +136,7 @@ def with_every_source(
         source.model_copy(update={"used_by": list(dict.fromkeys([*source.used_by, app]))})
         for source in [*knowledge.sources, *added]
     ]
-    signals = [signal for source in added for signal in _overdue_signal(source)]
+    signals = [signal for source in added for signal in source_signals(source)]
     return knowledge.model_copy(update={"sources": sources, "signals": [*knowledge.signals, *signals]})
 
 
@@ -182,21 +192,24 @@ def freshness(last_updated: date | None, rhythm: str, as_of: date) -> Freshness:
     return Freshness.CURRENT
 
 
+def source_signals(info: SourceInfo) -> list[Signal]:
+    """What needs action about a source: overdue for its review (to its owner), naming no owner (to the email's
+    owner team, by the routing table), or both."""
+    return [*_overdue_signal(info), *_no_owner_signal(info)]
+
+
 def _overdue_signal(info: SourceInfo) -> list[Signal]:
     """The signal to the source's owner. Its evidence is the source's role and the last update code read from it
     (as YYYY-MM-DD, whatever the model copied around the date), so the same overdue source gives the same signal next
-    week, even renamed or saved again, and an updated one a new signal. A call file is named by its file name instead,
-    since a run may hold several files of one role: two of them with the same newest date are two signals."""
+    week, even renamed or saved again, and an updated one a new signal."""
     if info.status is not Freshness.OVERDUE or info.last_updated is None:
         return []
-    name = f'"{info.title}"' if info.title else info.file_name
     review = next_review(info.last_updated, info.review_rhythm)
     title = (
-        f"{name} is overdue for its {info.review_rhythm} review: last updated {spoken(info.last_updated)}, "
+        f"{_named(info)} is overdue for its {info.review_rhythm} review: last updated {spoken(info.last_updated)}, "
         f"next review {spoken(review)}."
     )
-    ref = info.file_name if info.role in _MANY_PER_RUN else info.role.value
-    evidence = Evidence(ref=ref, quote=info.last_updated.isoformat())
+    evidence = Evidence(ref=_ref(info), quote=info.last_updated.isoformat())
     return [
         Signal.create(
             SignalKind.SOURCE_OVERDUE,
@@ -207,3 +220,28 @@ def _overdue_signal(info: SourceInfo) -> list[Signal]:
             source_owner=info.owner,
         )
     ]
+
+
+def _no_owner_signal(info: SourceInfo) -> list[Signal]:
+    """The signal for a source that names no owner, in its document or the sources configuration (D-41). Its
+    evidence is the source's role alone, so the same source gives the same signal next week until someone owns it."""
+    if info.owner:
+        return []
+    title = f"{_named(info)} names no owner: nobody is asked to keep it current."
+    evidence = Evidence(ref=_ref(info))
+    return [Signal.create(SignalKind.SOURCE_WITHOUT_OWNER, title, "medium", [evidence], source_file=info.file_name)]
+
+
+def _ref(info: SourceInfo) -> str:
+    """What a source's signal points to: its role, or its file name for a call file, since a run may hold several
+    files of one role and each is a signal of its own."""
+    return info.file_name if info.role in _MANY_PER_RUN else info.role.value
+
+
+def _named(info: SourceInfo) -> str:
+    """A source as a signal's title names it, at the start of the sentence: its title in quotes, or, when it has
+    none, its kind and its file ("The call export (calls.xlsx)")."""
+    if info.title:
+        return f'"{info.title}"'
+    kind = _KINDS.get(info.role, "the source")
+    return f"{kind[0].upper()}{kind[1:]} ({info.file_name})"

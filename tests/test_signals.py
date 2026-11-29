@@ -109,6 +109,14 @@ def test_fr29_demand_generation_gets_the_unprocessed_removal_request(kit):
     assert request["evidence"][0]["source_file"] == FILES[AssetRole.PREVIOUS_EMAIL]
 
 
+def test_fr29_demand_generation_gets_the_rules_that_name_no_owner(kit):  # D-41
+    [unowned] = own(kit, DEMAND, "source_without_owner")
+
+    assert (unowned["source_file"], unowned["note"]) == (FILES[AssetRole.RULES], "")
+    assert [evidence["source_file"] for evidence in unowned["evidence"]] == [FILES[AssetRole.RULES]]
+    assert unowned["title"].endswith("names no owner: nobody is asked to keep it current.")
+
+
 def test_fr29_the_kit_overdue_call_files_and_previous_email_go_to_their_configured_owners(kit):
     overdue = {
         team: sorted(item["source_file"] for item in own(kit, team, "source_overdue")) for team in (PMM, SALES, DEMAND)
@@ -125,10 +133,10 @@ def test_fr29_counts_give_every_team_the_number_of_signals_it_owns(kit):
     counts = signals_of(kit, DEMAND)["counts"]
 
     assert counts == {
-        DEMAND: 2,  # the removal request and the overdue previous email
+        DEMAND: 3,  # the removal request, the overdue previous email and the rules that name no owner (D-41)
         PMM: 7,  # four contradicted claims, two product facts not in the brief, the overdue brief
         SALES: 8,  # three guarantees, the roadmap, the mix-up, the outdated answers, two overdue call files
-        "brand_content": 0,
+        "brand_content": 0,  # it owns the blog post, which has no review rhythm (D-41)
         "hospitality_research": 0,
         "field_marketing": 0,
     }
@@ -239,6 +247,7 @@ def routed_one(item: Signal) -> Remembered:
         (SignalKind.OUTDATED_ANSWERS, "", SALES),
         (SignalKind.ACTION_REQUEST, "Demand Generation", DEMAND),  # the email's owner
         (SignalKind.ACTION_REQUEST, "PMM Independents", DEMAND),  # whoever owns the email file, the app's owner
+        (SignalKind.SOURCE_WITHOUT_OWNER, "", DEMAND),  # the email's owner (D-41)
     ],
 )
 def test_fr29_routing_follows_the_routing_table_of_the_teams_configuration(kind, owner, team):
