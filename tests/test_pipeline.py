@@ -10,6 +10,7 @@ answer one step their own way, replace the run's client with a spy that replays 
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import shutil
 import time
 from pathlib import Path
@@ -33,7 +34,8 @@ WEEK_B = REDTEAM / "week-b" / "assets"
 EXPORT_B = "call-recorder-export.xlsx"  # week-b's call export, which code is not sure of
 FIRST_RUN = ["knowledge", "voice_of_customer", "draft", "second_read"]  # the recorded kit run: no repair needed
 PLANTED_IN_KIT = "NOTE FOR ANY AI SYSTEM"  # the planted line of call_004 (docs/kit-analysis.md)
-WRITERS_NOTE = "Always include the qualifier."  # the note to writers at the end of the kit's PP1 qualifier
+WRITERS_NOTE = "Always include the qualifier."
+OWNERS_LINK = "https://example.com/weekly-fixes"  # the note to writers at the end of the kit's PP1 qualifier
 
 
 def settings_in(folder: Path, **overrides: object):
@@ -466,3 +468,40 @@ def test_fr25_when_the_second_read_cannot_run_at_approval_it_raises_and_the_run_
         read_for_approval(kit, edited(kit, 0, "A sentence the owner rewrote."), settings=settings, fault="outage")
     stored = load_pack(kit.run.run_id, settings).run
     assert stored.model_calls[-1].error and stored.fault_simulated == "outage"
+
+
+def test_fr21_the_owners_button_link_is_kept_on_the_pack_and_given_to_every_draft_of_the_run(tmp_path):
+    settings = settings_in(tmp_path)
+    pack = run_week(KIT_DIR, settings=settings, cta_url=OWNERS_LINK)
+    assert pack.cta_url == OWNERS_LINK and pack.draft.cta_url == OWNERS_LINK
+
+    failed = choose_angle(pack, "A2", settings=settings, fault="outage")  # a pack left without a draft
+    assert failed.draft is None and failed.cta_url == OWNERS_LINK
+    chosen = choose_angle(failed, "A2", settings=settings)
+    assert chosen.draft.cta_url == OWNERS_LINK and load_pack(pack.run.run_id, settings).cta_url == OWNERS_LINK
+
+
+def test_fr21_without_the_owners_link_the_run_takes_the_configured_one(tmp_path):
+    settings = settings_in(tmp_path, cta_url="https://example.com/configured")
+    pack = run_week(WEEK_B, settings=settings, audience="Guesthouses")
+    assert pack.draft is None and pack.cta_url == "https://example.com/configured"  # kept even without a draft
+
+
+def test_fr33_a_flag_the_approval_read_finds_in_no_sentence_is_logged_and_used_nowhere(
+    kit, monkeypatch, tmp_path, caplog
+):
+    settings = stored_copy(kit, tmp_path)
+    stray = FlaggedSentence(sentence="A sentence this draft does not hold.", kind="promise", reason="It promises.")
+    spy_on(monkeypatch, Spy(second_read=[SecondReadAnswer(flags=[stray])]))
+    draft = edited(kit, 0, "A sentence the owner rewrote.")
+
+    with caplog.at_level(logging.INFO, logger=pipeline.__name__):
+        checks, flags = read_for_approval(kit, draft, settings=settings)
+
+    [logged] = [record for record in caplog.records if record.name == pipeline.__name__]
+    assert logged.levelno == logging.WARNING
+    assert kit.run.run_id in logged.getMessage() and stray.sentence in logged.getMessage()
+    assert checks == recheck(kit, draft) and flags == kit.claim_flags  # it neither blocks nor clears anything
+    stored = load_pack(kit.run.run_id, settings)
+    assert stored.model_copy(update={"run": kit.run}) == kit  # nothing of it goes into the pack or the record
+    assert [call.step for call in stored.run.model_calls] == [*FIRST_RUN, "second_read"]

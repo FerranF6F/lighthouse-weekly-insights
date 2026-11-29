@@ -23,6 +23,7 @@ model.
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import uuid
 from pathlib import Path
 
@@ -68,6 +69,8 @@ CITABLE_DOCUMENTS = (AssetRole.BRIEF, AssetRole.BLOG_POST)  # the documents a se
 SECOND_READ_RULE = "second read"  # the rule second_read.py names its checks with: a check rebuilt with it keeps its id
 DRAFT_ITEMS = {"draft", SECOND_READ_STEP}  # refs of ignored items about one draft, not about the run's evidence
 
+log = logging.getLogger(__name__)
+
 
 def run_week(
     folder: Path,
@@ -87,9 +90,9 @@ def run_week(
     without a draft whose `error` says why in plain words; the evidence is still shown (FR-25). A role for a file the
     folder does not hold, or one the file cannot take, raises ValueError.
     """
-    pack, client = _compile(folder, settings, audience, roles or {}, fault)
+    pack, client = _compile(folder, settings, audience, roles or {}, cta_url, fault)
     if client is not None and not pack.error:
-        pack = _drafted(pack, client, settings, cta_url or settings.cta_url)
+        pack = _drafted(pack, client, settings)
     return _saved(pack, client, settings, fault)
 
 
@@ -103,7 +106,7 @@ def compile_week(
 ) -> ReviewPack:
     """The same run without the draft: the week a draft given as a file is checked against (FR-26), recorded and
     stored like any run. Its `error` is empty when the week was compiled."""
-    pack, client = _compile(folder, settings, audience, roles or {}, fault)
+    pack, client = _compile(folder, settings, audience, roles or {}, "", fault)
     return _saved(pack, client, settings, fault)
 
 
@@ -113,7 +116,6 @@ def choose_angle(pack: ReviewPack, angle_id: str, *, settings: Settings, fault: 
     if not any(angle.id == angle_id for angle in pack.angles):
         raise ValueError(f"This run has no angle {angle_id!r} to draft.")
     knowledge, voc = _week_of(pack)
-    cta_url = pack.draft.cta_url if pack.draft else settings.cta_url
     evidence = [item for item in pack.ignored if item.ref not in DRAFT_ITEMS]  # the last draft's items go with it
     base = pack.model_copy(update={"draft": None, "checks": None, "claim_flags": [], "ignored": evidence, "error": ""})
     client = None
@@ -132,7 +134,7 @@ def choose_angle(pack: ReviewPack, angle_id: str, *, settings: Settings, fault: 
     except LLMError as exc:
         chosen = base.model_copy(update={"error": _failed("writing the draft for the angle you picked", exc)})
     else:
-        chosen = _with_draft(base, result, cta_url)
+        chosen = _with_draft(base, result)
     return _saved(chosen, client, settings, fault)
 
 
@@ -151,7 +153,8 @@ def read_for_approval(
 ) -> tuple[CheckResult, list[ClaimFlag]]:
     """What approval checks: the code checks, then the second read again when the draft differs from the one in
     the pack (FR-20, FR-33). The command line checks a draft given as a file the same way (FR-26). Raises LLMError
-    when the second read cannot run; approval then stays blocked and the screen says so (FR-25)."""
+    when the second read cannot run; approval then stays blocked and the screen says so (FR-25). A flag that points
+    to no sentence of the draft is logged and used nowhere: it can neither block nor clear anything."""
     checks = recheck(pack, draft)
     _, flags = _second_read_kept(pack, draft)
     if pack.draft is not None and _texts(draft) == _texts(pack.draft):
@@ -160,9 +163,11 @@ def read_for_approval(
     client: LLMClient | None = None
     try:
         client = build_client(settings, fault=fault)
-        added, new_flags, _ = second_read(client, draft, knowledge)
+        added, new_flags, dropped = second_read(client, draft, knowledge)
     finally:  # answered or failed, the request belongs in the run's record (FR-34)
         _add_to_stored_run(pack, client, settings, fault)
+    for item in dropped:  # FR-33: ignored and logged
+        log.warning("Run %s, second read at approval: %s Flagged: %r", pack.run.run_id, item.reason, item.detail)
     flags += [flag for flag in new_flags if flag not in flags]
     return CheckResult(checks=_unique_checks([*checks.checks, *added])), flags
 
@@ -171,10 +176,11 @@ def read_for_approval(
 
 
 def _compile(
-    folder: Path, settings: Settings, audience: str, roles: dict[str, AssetRole], fault: str | None
+    folder: Path, settings: Settings, audience: str, roles: dict[str, AssetRole], cta_url: str, fault: str | None
 ) -> tuple[ReviewPack, LLMClient | None]:
     """The week without its draft, and the run's client when the model was reached. Wherever the run stops, the
-    pack holds what was gathered so far and `error` says why (FR-25)."""
+    pack holds what was gathered so far and `error` says why (FR-25). The button's link is the owner's, or the
+    configured one, kept on the pack so that a draft for another angle gets it too (FR-21)."""
     assets = _with_owner_roles(read_assets(folder), roles)
     record = RunRecord(
         run_id=uuid.uuid4().hex[:12],
@@ -185,6 +191,7 @@ def _compile(
     pack = ReviewPack(
         run=record,
         assets=[_summary(asset) for asset in assets],
+        cta_url=cta_url or settings.cta_url,
         ignored=[*ignored_assets(assets), *_left_to_owner(assets)],
     )
     call_assets = [asset for asset in assets if asset.role in CALL_ROLES and asset.role_confident]
@@ -445,7 +452,7 @@ def _banners(
 # ---------------------------------------------------------------- the draft
 
 
-def _drafted(pack: ReviewPack, client: LLMClient, settings: Settings, cta_url: str) -> ReviewPack:
+def _drafted(pack: ReviewPack, client: LLMClient, settings: Settings) -> ReviewPack:
     """The pack with the angles and the checked draft of the first one, or with the reason there is none."""
     knowledge, voc = _week_of(pack)
     try:
@@ -459,13 +466,13 @@ def _drafted(pack: ReviewPack, client: LLMClient, settings: Settings, cta_url: s
         )
     except LLMError as exc:
         return pack.model_copy(update={"error": _failed("writing the draft", exc)})
-    return _with_draft(pack, result, cta_url)
+    return _with_draft(pack, result)
 
 
-def _with_draft(pack: ReviewPack, result: DraftResult, cta_url: str) -> ReviewPack:
-    """The pack with a drafting result: the angles, the draft with the button's link, its checks and flags. When
-    the angle drafted was set aside, there is no draft and the error says what the owner can do."""
-    draft = result.draft.model_copy(update={"cta_url": cta_url}) if result.draft else None
+def _with_draft(pack: ReviewPack, result: DraftResult) -> ReviewPack:
+    """The pack with a drafting result: the angles, the draft with the run's button link, its checks and flags.
+    When the angle drafted was set aside, there is no draft and the error says what the owner can do."""
+    draft = result.draft.model_copy(update={"cta_url": pack.cta_url}) if result.draft else None
     reasons = [item.reason for item in result.ignored if item.ref == "draft"]
     return pack.model_copy(
         update={
