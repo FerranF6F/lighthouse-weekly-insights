@@ -60,6 +60,7 @@ def _item(
         "app": EMAIL_APP,
         "title": f"{app_name} · {pack.audience}" if pack.audience else app_name,
         "run_id": run.run_id,
+        "as_of": run.as_of.isoformat(),  # the week the run was for, as My work lists it
         "status": status,
         "status_words": words,
         "waiting_on": waits,
