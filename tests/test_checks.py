@@ -1,12 +1,13 @@
 """The checker on the kit: references (FR-13), always-red claims (FR-17), product facts not in the brief (FR-18),
-banned words (FR-19) and the re-check on every edit (FR-20)."""
+banned words (FR-19), the re-check on every edit and the overdue source warning, which does not block (FR-20)."""
 
 from __future__ import annotations
 
+import datetime as dt
 import time
 
 from app.checks import check_draft
-from app.contracts import AssetRole, BannedWord, CheckStatus
+from app.contracts import AssetRole, BannedWord, CheckStatus, Freshness
 
 from .checks_kit import (
     APPROVAL_MODE_INDEX,
@@ -302,6 +303,37 @@ def test_fr20_the_example_draft_is_blocked_only_by_its_product_fact_claim():
     [blocking] = run_checks(example_draft()).blocking()
 
     assert blocking.requirement == "FR-18" and blocking.index == APPROVAL_MODE_INDEX
+
+
+def test_fr20_the_overdue_brief_warning_does_not_block():
+    result = run_checks(example_draft())  # the kit's brief: last updated 14 August 2026, reviewed quarterly
+
+    [warning] = checks_of(result, "FR-04")
+    assert warning.status is WARNING and warning.part == "draft"
+    assert "Positioning brief: Independents, Pricing Manager" in warning.reason
+    assert "quarterly" in warning.reason and BRIEF_OWNER in warning.reason
+    assert BRIEF_OWNER in warning.next_step
+    assert warning not in result.blocking()
+
+
+def test_fr20_a_source_that_is_due_or_current_gives_no_warning():
+    for status in (Freshness.DUE, Freshness.CURRENT, Freshness.UNKNOWN):
+        knowledge = kit_knowledge()
+        knowledge.sources[0].status = status
+
+        assert checks_of(run_checks(example_draft(), knowledge), "FR-04") == [], status
+
+
+def test_fr20_every_overdue_source_is_named_and_one_without_an_owner_says_so():
+    knowledge = kit_knowledge()
+    rules = knowledge.sources[1]
+    rules.status, rules.review_rhythm, rules.last_updated = Freshness.OVERDUE, "monthly", dt.date(2026, 9, 1)
+
+    warnings = checks_of(run_checks(example_draft(), knowledge), "FR-04")
+
+    assert [w.status for w in warnings] == [WARNING, WARNING]
+    assert "Email writing rules" in warnings[1].reason and "no owner" in warnings[1].reason
+    assert "1 September 2026" in warnings[1].reason and "monthly" in warnings[1].reason
 
 
 def test_fr20_checks_rerun_on_the_kit_in_under_half_a_second():
