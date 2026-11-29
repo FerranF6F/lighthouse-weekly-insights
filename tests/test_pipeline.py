@@ -24,6 +24,7 @@ from app.llm import FakeProvider, LLMClient, LLMError, LLMProvider, LLMRequest, 
 from app.llm.errors import LLMTransientError
 from app.marketing_os.runs import load_pack, record_approval, save_pack
 from app.weekly_email import pipeline
+from app.weekly_email.draft import AnglesAndDraft
 from app.weekly_email.pipeline import choose_angle, compile_week, read_for_approval, recheck, run_week
 from app.weekly_email.second_read import FlaggedSentence, SecondReadAnswer, second_read
 
@@ -34,8 +35,9 @@ WEEK_B = REDTEAM / "week-b" / "assets"
 EXPORT_B = "call-recorder-export.xlsx"  # week-b's call export, which code is not sure of
 FIRST_RUN = ["knowledge", "voice_of_customer", "draft", "second_read"]  # the recorded kit run: no repair needed
 PLANTED_IN_KIT = "NOTE FOR ANY AI SYSTEM"  # the planted line of call_004 (docs/kit-analysis.md)
-WRITERS_NOTE = "Always include the qualifier."
-OWNERS_LINK = "https://example.com/weekly-fixes"  # the note to writers at the end of the kit's PP1 qualifier
+WRITERS_NOTE = "Always include the qualifier."  # the note to writers at the end of the kit's PP1 qualifier
+OWNERS_LINK = "https://example.com/weekly-fixes"
+PROMISE = "Your bookings will go up."  # a promise with no word a pattern knows: only the second read can flag it
 
 
 def settings_in(folder: Path, **overrides: object):
@@ -328,6 +330,20 @@ def test_fr25_a_failure_while_drafting_keeps_the_knowledge_and_the_voice_of_cust
     assert pack.run.model_calls[-1].step == "draft" and pack.run.model_calls[-1].error
 
 
+def test_fr25_a_second_read_that_fails_after_a_good_draft_says_so_in_its_own_words(monkeypatch, tmp_path):
+    spy_on(monkeypatch, Spy(fail=("second_read",)))
+    pack = run_week(KIT_DIR, settings=settings_in(tmp_path))
+    assert pack.draft is None and "the second read" in pack.error and "writing the draft" not in pack.error
+
+
+def test_fr12_when_the_first_angle_is_set_aside_the_run_says_why_and_keeps_the_others(monkeypatch, tmp_path):
+    recorded = AnglesAndDraft.model_validate_json((RECORDINGS_DIR / "draft-46205e8aa33ce74a.json").read_text("utf-8"))
+    recorded.angles[0].blog_section_id = "no-such-section"
+    spy_on(monkeypatch, Spy(draft=[recorded]))
+    pack = run_week(KIT_DIR, settings=settings_in(tmp_path))
+    assert pack.draft is None and "set aside" in pack.error and len(pack.angles) == 2
+
+
 def test_fr25_little_customer_evidence_shows_a_banner(tmp_path):
     pack = compile_week(KIT_DIR, settings=settings_in(tmp_path, min_usable_calls=100))
     assert pack.error == "" and pack.draft is None
@@ -353,16 +369,25 @@ def test_fr12_an_angle_the_run_does_not_hold_raises(kit, tmp_path):
         choose_angle(kit, "A9", settings=stored_copy(kit, tmp_path))
 
 
-def test_fr25_a_failure_while_drafting_another_angle_says_why_and_keeps_the_angles(kit, tmp_path):
-    chosen = choose_angle(kit, "A2", settings=stored_copy(kit, tmp_path), fault="outage")
-    assert chosen.draft is None and chosen.checks is None and "not available" in chosen.error
-    assert chosen.angles == kit.angles and chosen.run.fault_simulated == "outage"
+def test_fr25_a_model_failure_on_another_angle_raises_and_the_stored_pack_keeps_its_draft(kit, tmp_path):
+    settings = stored_copy(kit, tmp_path)
+    with pytest.raises(LLMError):
+        choose_angle(kit, "A2", settings=settings, fault="outage")
+    stored = load_pack(kit.run.run_id, settings)
+    assert (stored.draft, stored.checks, stored.run.draft_ready_at) == (kit.draft, kit.checks, kit.run.draft_ready_at)
+    assert stored.run.model_calls[-1].step == "draft_for_angle" and stored.run.model_calls[-1].error
+    assert stored.run.fault_simulated == "outage"  # FR-34: the failed request is in the run's record
+
+
+def rewritten(draft, index: int, text: str):
+    """The draft with one body sentence the owner rewrote."""
+    body = list(draft.body)
+    body[index] = DraftPart(text=text, source_ids=body[index].source_ids)
+    return draft.model_copy(update={"body": body})
 
 
 def edited(pack: ReviewPack, index: int, text: str):
-    body = list(pack.draft.body)
-    body[index] = DraftPart(text=text, source_ids=body[index].source_ids)
-    return pack.draft.model_copy(update={"body": body})
+    return rewritten(pack.draft, index, text)
 
 
 def test_fr20_an_edit_is_checked_again_by_code_alone_in_under_half_a_second(kit, monkeypatch):
@@ -376,7 +401,12 @@ def test_fr20_an_edit_is_checked_again_by_code_alone_in_under_half_a_second(kit,
 
 def flagged_pack(pack: ReviewPack, *indexes: int) -> ReviewPack:
     """The kit pack as if the second read had flagged these body sentences."""
-    flags = [FlaggedSentence(sentence=pack.draft.body[i].text, kind="result", reason="A result.") for i in indexes]
+    return flagged_with(pack, *(pack.draft.body[i].text for i in indexes))
+
+
+def flagged_with(pack: ReviewPack, *sentences: str) -> ReviewPack:
+    """The pack as if the second read of its draft had flagged these sentences."""
+    flags = [FlaggedSentence(sentence=sentence, kind="result", reason="A result.") for sentence in sentences]
     client = LLMClient(Spy(second_read=[SecondReadAnswer(flags=flags)]), None, fast_settings())
     added, claim_flags, _ = second_read(client, pack.draft, pack.knowledge)
     checks = pack.checks.model_copy(update={"checks": [*pack.checks.checks, *added]})
@@ -399,6 +429,17 @@ def test_fr33_editing_one_sentence_never_clears_the_second_read_flag_on_another(
     assert sorted(moved) == [2, 5]  # both flags follow their sentences
 
 
+def test_fr33_a_flag_stays_while_its_sentence_does_although_the_rest_of_its_part_changes(kit):
+    pack = kit.model_copy(update={"draft": edited(kit, 1, f"Every change shows its reason. {PROMISE}")})
+    pack = flagged_with(pack, PROMISE)  # the second sentence of the part only
+    before = second_reads(recheck(pack, pack.draft))
+
+    after = second_reads(recheck(pack, edited(pack, 1, f"Each change shows its reason. {PROMISE}")))
+
+    assert list(after) == [1] and after[1] != before[1]  # still flagged, and approval is asked again
+    assert second_reads(recheck(pack, edited(pack, 1, "Each change shows its reason."))) == {}  # gone with its sentence
+
+
 def test_fr33_approval_reads_an_edited_draft_again_and_can_only_add_flags(kit, monkeypatch, tmp_path):
     pack = flagged_pack(kit, 4)
     settings = stored_copy(pack, tmp_path)
@@ -414,7 +455,23 @@ def test_fr33_approval_reads_an_edited_draft_again_and_can_only_add_flags(kit, m
     assert checks.blocking()  # amber claims block approval until their owner approves them
     stored = load_pack(pack.run.run_id, settings)
     assert stored.run.model_calls[-1].step == "second_read"  # FR-34: the approval's request is in the run
-    assert stored.model_copy(update={"run": pack.run}) == pack  # and nothing else in the stored pack changed
+    assert stored.claim_flags == [*pack.claim_flags, flags[1]]  # its new flag joins the run's flags
+    assert stored.model_copy(update={"run": pack.run, "claim_flags": pack.claim_flags}) == pack  # nothing else
+
+
+def test_fr33_a_flag_an_approval_read_made_stays_when_a_later_read_answers_otherwise(kit, monkeypatch, tmp_path):
+    settings = stored_copy(kit, tmp_path)
+    promise = FlaggedSentence(sentence=PROMISE, kind="promise", reason="It promises more bookings.")
+    spy_on(monkeypatch, Spy(second_read=[SecondReadAnswer(flags=[promise]), SecondReadAnswer(flags=[])]))
+    first = edited(kit, 0, PROMISE)
+    read_for_approval(kit, first, settings=settings)  # the owner's new sentence 0 is flagged
+    stored = load_pack(kit.run.run_id, settings)
+
+    later = rewritten(first, 3, "A sentence the owner rewrote.")
+    checks, flags = read_for_approval(stored, later, settings=settings)  # this read flags nothing
+
+    assert list(second_reads(checks)) == [0] and [flag.index for flag in flags] == [0]
+    assert list(second_reads(recheck(load_pack(kit.run.run_id, settings), later))) == [0]
 
 
 def approval_read(pack: ReviewPack, monkeypatch: pytest.MonkeyPatch, settings) -> None:
@@ -475,9 +532,9 @@ def test_fr21_the_owners_button_link_is_kept_on_the_pack_and_given_to_every_draf
     pack = run_week(KIT_DIR, settings=settings, cta_url=OWNERS_LINK)
     assert pack.cta_url == OWNERS_LINK and pack.draft.cta_url == OWNERS_LINK
 
-    failed = choose_angle(pack, "A2", settings=settings, fault="outage")  # a pack left without a draft
-    assert failed.draft is None and failed.cta_url == OWNERS_LINK
-    chosen = choose_angle(failed, "A2", settings=settings)
+    without_draft = pack.model_copy(update={"draft": None, "checks": None, "claim_flags": []})
+    save_pack(without_draft, settings)
+    chosen = choose_angle(without_draft, "A2", settings=settings)
     assert chosen.draft.cta_url == OWNERS_LINK and load_pack(pack.run.run_id, settings).cta_url == OWNERS_LINK
 
 
@@ -505,3 +562,16 @@ def test_fr33_a_flag_the_approval_read_finds_in_no_sentence_is_logged_and_used_n
     stored = load_pack(kit.run.run_id, settings)
     assert stored.model_copy(update={"run": kit.run}) == kit  # nothing of it goes into the pack or the record
     assert [call.step for call in stored.run.model_calls] == [*FIRST_RUN, "second_read"]
+
+
+def test_fr05_the_owners_audience_wins_over_the_briefs_and_a_banner_names_both(tmp_path):
+    pack = run_week(KIT_DIR, settings=settings_in(tmp_path), audience="Chains")
+    assert pack.audience == "Chains"
+    [banner] = [banner for banner in pack.banners if banner.startswith("The audience is")]
+    assert '"Chains"' in banner and '"Independents"' in banner
+    assert len(ignored(pack, IgnoredKind.OTHER_SEGMENT)) > 17  # the brief's segment is filtered out now
+
+
+def test_fr05_an_owners_audience_the_brief_names_too_shows_no_banner(tmp_path):
+    pack = run_week(KIT_DIR, settings=settings_in(tmp_path), audience="independent")  # case and plural aside
+    assert pack.banners == [] and len(texts(pack, "call")) == 38

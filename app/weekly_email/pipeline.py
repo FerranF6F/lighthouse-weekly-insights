@@ -28,9 +28,9 @@ import uuid
 from pathlib import Path
 
 from ..calls import clean_calls
+from ..calls.parse import segment_matches
 from ..calls.quarantine import instruction_reason, line_text, quarantined
-from ..checks import check_draft, make_check, reading_order
-from ..checks.parts import Part
+from ..checks import check_draft, find_span, reading_order
 from ..config import Settings
 from ..contracts import (
     Asset,
@@ -56,18 +56,27 @@ from ..contracts import (
 from ..ingest import AssetsNotReadyError, ignored_assets, override_role, read_assets, require_assets
 from ..ingest.assets import ONE_PER_RUN
 from ..knowledge import compile_knowledge, knowledge_provenance
+from ..knowledge.answer import STEP as KNOWLEDGE_STEP
 from ..llm import LLMClient, LLMError, build_client
 from ..marketing_os.runs import load_pack, save_pack
+from ..text import is_verbatim
 from ..voc import voice_of_customer
-from .draft import draft_for_angle, write_draft
+from ..voc.request import STEP as VOC_STEP
+from .draft import ANGLE_STEP, DRAFT_STEP, REPAIR_STEP, draft_for_angle, write_draft
 from .second_read import STEP as SECOND_READ_STEP
-from .second_read import second_read
+from .second_read import claim_check, second_read
 
 CALL_ROLES = (AssetRole.CALL_EXPORT, AssetRole.CALL_TRANSCRIPTS)
 DOCUMENTS = (AssetRole.BRIEF, AssetRole.RULES, AssetRole.BLOG_POST, AssetRole.PREVIOUS_EMAIL)  # they reach a model
 CITABLE_DOCUMENTS = (AssetRole.BRIEF, AssetRole.BLOG_POST)  # the documents a sentence may cite (FR-13, FR-16)
-SECOND_READ_RULE = "second read"  # the rule second_read.py names its checks with: a check rebuilt with it keeps its id
 DRAFT_ITEMS = {"draft", SECOND_READ_STEP}  # refs of ignored items about one draft, not about the run's evidence
+FAILING_STEPS = {  # what each request was doing, for the reason there is no draft (FR-25)
+    KNOWLEDGE_STEP: "compiling the brief, the rules and the blog post",
+    VOC_STEP: "reading the calls and the replies",
+    DRAFT_STEP: "writing the draft",
+    ANGLE_STEP: "writing the draft for the angle you picked",
+    REPAIR_STEP: "repairing the draft",
+}
 
 log = logging.getLogger(__name__)
 
@@ -84,11 +93,12 @@ def run_week(
     """One run: read the folder, compile the knowledge, clean the calls, hear the customers, write and check the
     draft for the first angle, and record and store the run.
 
-    `audience` is the owner's segment when the brief names none (FR-05); `roles` maps a file name to the role the
-    owner picked (FR-01); `cta_url` is the button's link, by default the configured one (FR-21); `fault` simulates a
-    model fault (FR-25). A missing document, a file whose role the owner must pick, or a model failure gives a pack
-    without a draft whose `error` says why in plain words; the evidence is still shown (FR-25). A role for a file the
-    folder does not hold, or one the file cannot take, raises ValueError.
+    `audience` is the owner's segment: it wins over the one the brief names, and a banner says so when they differ
+    (FR-05); `roles` maps a file name to the role the owner picked (FR-01); `cta_url` is the button's link, by
+    default the configured one (FR-21); `fault` simulates a model fault (FR-25). A missing document, a file whose
+    role the owner must pick, or a model failure gives a pack without a draft whose `error` says why in plain words;
+    the evidence is still shown (FR-25). A role for a file the folder does not hold, or one the file cannot take,
+    raises ValueError.
     """
     pack, client = _compile(folder, settings, audience, roles or {}, cta_url, fault)
     if client is not None and not pack.error:
@@ -112,12 +122,12 @@ def compile_week(
 
 def choose_angle(pack: ReviewPack, angle_id: str, *, settings: Settings, fault: str | None = None) -> ReviewPack:
     """The same run with the draft for another angle the owner picked: its checks and its second read (FR-12,
-    NFR-02). The angles stay as they were. Raises ValueError for an angle the pack does not hold."""
+    NFR-02). The angles stay as they were. Raises ValueError for an angle the pack does not hold. Raises LLMError
+    when the model fails, once the request is added to the stored run's record; the stored pack keeps its draft, its
+    checks and the time that draft was ready (FR-25, FR-34)."""
     if not any(angle.id == angle_id for angle in pack.angles):
         raise ValueError(f"This run has no angle {angle_id!r} to draft.")
     knowledge, voc = _week_of(pack)
-    evidence = [item for item in pack.ignored if item.ref not in DRAFT_ITEMS]  # the last draft's items go with it
-    base = pack.model_copy(update={"draft": None, "checks": None, "claim_flags": [], "ignored": evidence, "error": ""})
     client = None
     try:
         client = build_client(settings, fault=fault)
@@ -131,45 +141,61 @@ def choose_angle(pack: ReviewPack, angle_id: str, *, settings: Settings, fault: 
             angles=pack.angles,
             angle_id=angle_id,
         )
-    except LLMError as exc:
-        chosen = base.model_copy(update={"error": _failed("writing the draft for the angle you picked", exc)})
-    else:
-        chosen = _with_draft(base, result)
-    return _saved(chosen, client, settings, fault)
+    except LLMError:
+        _add_to_stored_run(pack, client, settings, fault)
+        raise
+    evidence = [item for item in pack.ignored if item.ref not in DRAFT_ITEMS]  # the last draft's items go with it
+    base = pack.model_copy(update={"draft": None, "checks": None, "claim_flags": [], "ignored": evidence, "error": ""})
+    return _saved(_with_draft(base, result), client, settings, fault)
 
 
 def recheck(pack: ReviewPack, draft: Draft) -> CheckResult:
-    """The checks of a draft the owner edited, by code alone and in well under half a second (FR-20). An amber
-    claim from the second read stays while the text of its part is unchanged, so editing one sentence never clears
-    the flag on another (FR-33)."""
+    """The checks of a draft the owner edited, by code alone and in well under half a second (FR-20). Every
+    second-read flag of the run, from the generated draft or from an approval read, stays while its sentence is still
+    word for word in a part of the same name (any body sentence: the owner may add or remove sentences). Its amber
+    claim is rebuilt on that part, so a part that changed asks for the approval again, and editing one sentence never
+    clears the flag on another (FR-33)."""
     knowledge, voc = _week_of(pack)
-    code = check_draft(draft, knowledge, pack.source_texts, voc.competitor_names if voc else [])
-    kept, _ = _second_read_kept(pack, draft)
+    code = check_draft(draft, knowledge, pack.source_texts, voc.competitor_names)
+    kept, _ = _flags_kept(pack, draft, knowledge)
     return CheckResult(checks=_unique_checks([*code.checks, *kept]))
 
 
 def read_for_approval(
     pack: ReviewPack, draft: Draft, *, settings: Settings, fault: str | None = None
 ) -> tuple[CheckResult, list[ClaimFlag]]:
-    """What approval checks: the code checks, then the second read again when the draft differs from the one in
-    the pack (FR-20, FR-33). The command line checks a draft given as a file the same way (FR-26). Raises LLMError
-    when the second read cannot run; approval then stays blocked and the screen says so (FR-25). A flag that points
-    to no sentence of the draft is logged and used nowhere: it can neither block nor clear anything."""
-    checks = recheck(pack, draft)
-    _, flags = _second_read_kept(pack, draft)
-    if pack.draft is not None and _texts(draft) == _texts(pack.draft):
+    """What approval checks: the code checks, the run's second-read flags whose sentences the draft still holds (as
+    `recheck` keeps them), and, when the draft differs from the one the run wrote, the second read again (FR-20,
+    FR-33). That read can only add: its new flags join the stored pack's flags and its request the run's record,
+    and nothing else in the stored pack changes (FR-34). Returns the checks and the kept and new flags. The command
+    line checks a draft given as a file the same way (FR-26). Raises LLMError when the second read cannot run;
+    approval then stays blocked and the screen says so (FR-25). A flag that points to no sentence of the draft is
+    logged and used nowhere: it can neither block nor clear anything."""
+    current = load_pack(pack.run.run_id, settings) or pack  # the stored flags, which an earlier read may have grown
+    knowledge, _ = _week_of(current)
+    checks = recheck(current, draft)
+    _, flags = _flags_kept(current, draft, knowledge)
+    if unchanged_draft(current, draft):
         return checks, flags
-    knowledge, _ = _week_of(pack)
     client: LLMClient | None = None
+    added: list[Check] = []
+    new_flags: list[ClaimFlag] = []
+    dropped: list[IgnoredItem] = []
     try:
         client = build_client(settings, fault=fault)
         added, new_flags, dropped = second_read(client, draft, knowledge)
     finally:  # answered or failed, the request belongs in the run's record (FR-34)
-        _add_to_stored_run(pack, client, settings, fault)
+        _add_to_stored_run(current, client, settings, fault, new_flags)
     for item in dropped:  # FR-33: ignored and logged
         log.warning("Run %s, second read at approval: %s Flagged: %r", pack.run.run_id, item.reason, item.detail)
     flags += [flag for flag in new_flags if flag not in flags]
     return CheckResult(checks=_unique_checks([*checks.checks, *added])), flags
+
+
+def unchanged_draft(pack: ReviewPack, draft: Draft) -> bool:
+    """Whether the draft holds exactly the texts of the draft the run wrote: its second read then still holds, and
+    approval asks the model nothing again (FR-33)."""
+    return pack.draft is not None and _texts(draft) == _texts(pack.draft)
 
 
 # ---------------------------------------------------------------- the week up to the draft
@@ -212,7 +238,7 @@ def _compile(
     try:
         knowledge = compile_knowledge(brief, rules, blog, client, settings)
     except LLMError as exc:
-        error = _failed("compiling the brief, the rules and the blog post", exc)
+        error = _failed(exc)
         return _evidence(pack, call_assets, audience, settings, citable, error=error), client
     audience = audience.strip() or knowledge.claims.audience_segment
     calls = clean_calls(call_assets, audience)
@@ -228,7 +254,7 @@ def _compile(
     try:
         voc = voice_of_customer(calls, previous, knowledge, client)
     except LLMError as exc:
-        error = _failed("reading the calls and the replies", exc)
+        error = _failed(exc)
         return _evidence(pack, call_assets, audience, settings, citable, knowledge, calls.calls, error=error), client
     kept, removed = _without_flagged(calls.calls, voc.instruction_flags)
     pack = pack.model_copy(
@@ -265,7 +291,7 @@ def _evidence(
         update={
             "audience": audience,
             "source_texts": _source_texts(citable or [], calls, roles, knowledge),
-            "banners": _banners(audience, calls, call_assets, pack.voc, settings),
+            "banners": _banners(audience, knowledge, calls, call_assets, pack.voc, settings),
             "error": error,
         }
     )
@@ -361,7 +387,7 @@ def _from_cache(brief: Asset, rules: Asset, blog: Asset, client: LLMClient, sett
         return []
     return [
         ModelCall(
-            step="knowledge",
+            step=KNOWLEDGE_STEP,
             provider="cache",
             model=settings.llm_model,
             answered_by=provenance.answered_by,
@@ -421,11 +447,23 @@ def _source_texts(
 
 
 def _banners(
-    audience: str, calls: list[Call], call_assets: list[Asset], voc: VoiceOfCustomer | None, settings: Settings
+    audience: str,
+    knowledge: Knowledge | None,
+    calls: list[Call],
+    call_assets: list[Asset],
+    voc: VoiceOfCustomer | None,
+    settings: Settings,
 ) -> list[str]:
-    """What the owner must know before reading the draft: an audience that is unknown or kept no call (FR-05), and
-    little customer evidence, by the same rule drafting uses (FR-12, FR-25)."""
+    """What the owner must know before reading the draft: an audience that is unknown, that is not the brief's, or
+    that kept no call (FR-05), and little customer evidence, by the same rule drafting uses (FR-12, FR-25). The
+    owner's audience and the brief's differ when the rule that matches calls to the audience tells them apart."""
     banners = []
+    brief_segment = knowledge.claims.audience_segment if knowledge else ""
+    if audience and brief_segment and not segment_matches(audience, brief_segment):
+        banners.append(
+            f'The audience is "{audience}", as you gave it, not "{brief_segment}", the segment the brief names: the '
+            f'calls were kept for "{audience}".'
+        )
     if not audience:
         banners.append(
             "The audience is unknown, so the calls were kept whatever their segment. Give the audience to keep only "
@@ -465,7 +503,7 @@ def _drafted(pack: ReviewPack, client: LLMClient, settings: Settings) -> ReviewP
             source_texts=pack.source_texts,
         )
     except LLMError as exc:
-        return pack.model_copy(update={"error": _failed("writing the draft", exc)})
+        return pack.model_copy(update={"error": _failed(exc)})
     return _with_draft(pack, result)
 
 
@@ -486,53 +524,39 @@ def _with_draft(pack: ReviewPack, result: DraftResult) -> ReviewPack:
     )
 
 
-def _for_drafting(voc: VoiceOfCustomer | None) -> VoiceOfCustomer:
+def _for_drafting(voc: VoiceOfCustomer) -> VoiceOfCustomer:
     """What drafting may read of the voice of customer: the themes with their verified quotes and the competitor
     names. Rep statements, flagged lines and the ignored list stay out, as they may quote planted or wrong text."""
-    if voc is None:
-        return VoiceOfCustomer()
     return VoiceOfCustomer(themes=voc.themes, competitor_names=voc.competitor_names)
 
 
-def _week_of(pack: ReviewPack) -> tuple[Knowledge, VoiceOfCustomer | None]:
-    if pack.knowledge is None:
-        raise ValueError("This run has no compiled week to draft or check against: " + (pack.error or "run it again."))
+def _week_of(pack: ReviewPack) -> tuple[Knowledge, VoiceOfCustomer]:
+    """The compiled week: the knowledge and the voice of customer, without which a draft can be neither written nor
+    checked (the competitors named in the calls come from the voice of customer, FR-17)."""
+    if pack.knowledge is None or pack.voc is None:
+        raise ValueError("This run has no compiled week to draft or check against. " + (pack.error or "Run it again."))
     return pack.knowledge, pack.voc
 
 
 # ---------------------------------------------------------------- checks after an edit
 
 
-def _second_read_kept(pack: ReviewPack, draft: Draft) -> tuple[list[Check], list[ClaimFlag]]:
-    """The second read's amber claims and flags whose part the edited draft still holds word for word (FR-33). A
-    body sentence that moved, because one before it was added or removed, keeps its flag at its new place."""
-    if pack.draft is None:
-        return [], []
-    before = {(part.name, part.index): part.text for part in reading_order(pack.draft)}
-    after = reading_order(draft)
-
-    def now_at(name: str, index: int | None) -> Part | None:
-        same = [part for part in after if part.name == name and part.text == before.get((name, index))]
-        return next((part for part in same if part.index == index), same[0] if same else None)
-
-    checks = [
-        _placed(check, part)
-        for check in (pack.checks.checks if pack.checks else [])
-        if check.requirement == "FR-33" and (part := now_at(check.part, check.index))
-    ]
-    flags = [
-        flag.model_copy(update={"index": part.index})
-        for flag in pack.claim_flags
-        if (part := now_at(flag.part, flag.index))
-    ]
-    return checks, flags
-
-
-def _placed(check: Check, part: Part) -> Check:
-    """The same second-read claim on the part that now holds its sentence: on an unchanged part, the same id, so an
-    approval the owner already gave still covers it."""
-    rule, status, approver = SECOND_READ_RULE, check.status, check.approver
-    return make_check(part, check.requirement, rule, status, check.span, check.reason, check.next_step, approver)
+def _flags_kept(pack: ReviewPack, draft: Draft, knowledge: Knowledge) -> tuple[list[Check], list[ClaimFlag]]:
+    """Every second-read flag of the run whose sentence a part of the same name still holds word for word, moved to
+    that part, with its amber claim rebuilt there (FR-33). A body flag may land on any body sentence, because the
+    owner may add or remove sentences; on an unchanged part the claim keeps its id, so an approval already given
+    still covers it."""
+    checks: list[Check] = []
+    flags: list[ClaimFlag] = []
+    for part in reading_order(draft):
+        for flag in pack.claim_flags:
+            if flag.part != part.name or not is_verbatim(flag.sentence, part.text):
+                continue
+            kept = flag.model_copy(update={"index": part.index, "sentence": find_span(flag.sentence, part.text)})
+            if kept not in flags:
+                flags.append(kept)
+                checks.append(claim_check(part, kept, knowledge))
+    return _unique_checks(checks), flags
 
 
 def _unique_checks(checks: list[Check]) -> list[Check]:
@@ -561,11 +585,21 @@ def _saved(pack: ReviewPack, client: LLMClient | None, settings: Settings, fault
     return pack
 
 
-def _add_to_stored_run(pack: ReviewPack, client: LLMClient | None, settings: Settings, fault: str | None) -> None:
-    """Add a second read at approval to the stored run record: its request and the fault simulated. Nothing else in
-    the pack changes: it still holds the generated draft and its checks. A pack never stored is stored with them."""
+def _add_to_stored_run(
+    pack: ReviewPack,
+    client: LLMClient | None,
+    settings: Settings,
+    fault: str | None,
+    flags: list[ClaimFlag] | None = None,
+) -> None:
+    """Add a request that made no new draft to the stored run: the request and the fault simulated to its record,
+    and the new second-read flags, if any, after the ones the pack holds. Read from the store first, so nothing
+    another call added is lost; only ever added to, so a later read can never clear a flag (FR-33, FR-34). Nothing
+    else in the pack changes. A pack never stored is stored with them."""
     stored = load_pack(pack.run.run_id, settings) or pack
-    save_pack(stored.model_copy(update={"run": _with_calls(stored.run, client, settings, fault)}), settings)
+    grown = [*stored.claim_flags, *(flag for flag in flags or [] if flag not in stored.claim_flags)]
+    record = _with_calls(stored.run, client, settings, fault)
+    save_pack(stored.model_copy(update={"run": record, "claim_flags": grown}), settings)
 
 
 def _with_calls(record: RunRecord, client: LLMClient | None, settings: Settings, fault: str | None) -> RunRecord:
@@ -590,8 +624,16 @@ def _by_status(checks: CheckResult | None) -> dict[str, int]:
     return {status.value: sum(check.status is status for check in checks.checks) for status in CheckStatus}
 
 
-def _failed(doing: str, exc: LLMError) -> str:
-    return f"There is no draft. The model failed while {doing}. {exc.message}"
+def _failed(exc: LLMError) -> str:
+    """Why there is no draft, in plain words: the request that failed, and why. A second read that fails after a good
+    draft says so, as the draft cannot be reviewed without it."""
+    step = exc.call.step if exc.call else ""
+    if step == SECOND_READ_STEP:
+        return (
+            "There is no draft. It was written, but the second read, which checks every draft against the brief before "
+            f"review, failed. {exc.message}"
+        )
+    return f"There is no draft. The model failed while {FAILING_STEPS.get(step, 'answering')}. {exc.message}"
 
 
 def _now() -> dt.datetime:
