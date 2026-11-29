@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..calls import clean_calls
-from ..calls.parse import segment_matches
+from ..calls.parse import export_calls, segment_matches, transcript_calls
 from ..calls.quarantine import instruction_reason, line_text, quarantined
 from ..checks import check_draft, find_span, reading_order
 from ..config import Settings
@@ -43,6 +43,7 @@ from ..contracts import (
     AssetRole,
     AssetSummary,
     Call,
+    CallLine,
     Check,
     CheckResult,
     CheckStatus,
@@ -90,9 +91,10 @@ HIDDEN = (
     "so this text never reaches a model; the rest of the document is kept."
 )
 CARRIED = (
-    "Removed with the line after it, which carries on this line's sentence and was removed as an instruction. Data is "
+    "Removed with the line next to it, which was removed as an instruction: the two are parts of one sentence. Data is "
     "never obeyed; the rest is kept."
 )
+NEIGHBOUR = "it and the quarantined line next to it are parts of one sentence"  # the code layer's words, for a document
 FLAGGED = (
     "Flagged by the model as an instruction to an AI system or to whoever writes the email, and found word for word "
     "in this source: removed before drafting. Data is never obeyed; the rest is kept."
@@ -296,7 +298,8 @@ def _compile(
     if stop:
         return _evidence(pack, call_assets, audience, settings, error=stop), None
 
-    screened = [_screened(_confirmed(assets, role)) for role in DOCUMENTS]
+    written = [_confirmed(assets, role) for role in DOCUMENTS]  # as the files hold them: the order of their lines
+    screened = [_screened(document) for document in written]
     brief, rules, blog, previous = (document for document, _ in screened)
     assert brief is not None and rules is not None and blog is not None  # require_assets made sure
     quarantine = [item for _, items in screened for item in items]
@@ -314,11 +317,13 @@ def _compile(
     model_calls = _from_cache(brief, rules, blog, client, settings)  # asked with the documents the model read
     flagged = {(flag.ref, flag.line) for flag in knowledge.instruction_flags}
     (brief, out_of_brief), (_, out_of_rules), (blog, out_of_blog) = (
-        _without_lines(document, flagged, FLAGGED, by_section=False) for document in (brief, rules, blog)
+        _without_lines(document, flagged, FLAGGED, source=source, by_section=False)
+        for document, source in zip((brief, rules, blog), written[:3], strict=True)
     )
     citable = [brief, blog]  # neither a draft nor the drafting model sees a flagged line
     audience = audience.strip() or knowledge.claims.audience_segment
     calls = clean_calls(call_assets, audience)
+    gone = [item for item in [*pack.ignored, *calls.ignored] if item.kind is IgnoredKind.QUARANTINED_LINE]
     pack = pack.model_copy(
         update={
             "run": pack.run.model_copy(update={"model_calls": model_calls}),
@@ -326,7 +331,14 @@ def _compile(
             "blog_sections": blog.sections,
             "sources": knowledge.sources,
             "signals": knowledge.signals,
-            "ignored": [*pack.ignored, *knowledge.ignored, *out_of_brief, *out_of_rules, *out_of_blog, *calls.ignored],
+            "ignored": [
+                *pack.ignored,
+                *_not_already_removed(knowledge.ignored, gone),
+                *out_of_brief,
+                *out_of_rules,
+                *out_of_blog,
+                *calls.ignored,
+            ],
         }
     )
     try:
@@ -334,16 +346,18 @@ def _compile(
     except LLMError as exc:
         error = _failed(exc)
         return _evidence(pack, call_assets, audience, settings, citable, knowledge, calls.calls, error=error), client
-    kept, out_of_calls = _without_flagged(calls.calls, voc.instruction_flags)
+    kept, out_of_calls = _without_flagged(calls.calls, voc.instruction_flags, _as_written(call_assets, audience))
     flagged_replies = {(flag.ref, flag.line) for flag in voc.instruction_flags}
-    out_of_replies = _without_lines(previous, flagged_replies, FLAGGED)[1] if previous else []  # never drafted from
+    out_of_replies = (  # never drafted from: only shown
+        _without_lines(previous, flagged_replies, FLAGGED, source=written[3])[1] if previous else []
+    )
     pack = pack.model_copy(
         update={
             "voc": voc,
             "signals": [*pack.signals, *voc.signals],
             "ignored": [
                 *pack.ignored,
-                *voc.ignored,
+                *_not_already_removed(voc.ignored, gone),
                 *out_of_calls,
                 *out_of_replies,
                 *_unused_replies(previous, voc, out_of_replies),
@@ -454,8 +468,8 @@ def _hidden(assets: list[Asset]) -> list[IgnoredItem]:
 
 def _screened(asset: Asset | None) -> tuple[Asset | None, list[IgnoredItem]]:
     """FR-08, the code layer, on a document that will reach a model: every heading or line that reads as an
-    instruction to an AI system, or to whoever writes the email, is removed and reported, with the lines before it
-    that it carries on; the rest of the document is kept."""
+    instruction to an AI system, or to whoever writes the email, is removed and reported, with its neighbours that
+    are parts of its sentence; the rest of the document is kept."""
     if asset is None:
         return None, []
 
@@ -463,58 +477,94 @@ def _screened(asset: Asset | None) -> tuple[Asset | None, list[IgnoredItem]]:
         why = instruction_reason(text)
         return quarantined(asset.file_name, why, what, text, rest="document") if why else None
 
-    return _without(asset, removal)
+    def neighbour(_: Section, text: str) -> IgnoredItem:
+        return quarantined(asset.file_name, NEIGHBOUR, "line", text, rest="document")
+
+    return _without(asset, removal, neighbour, asset)
 
 
 def _without_lines(
-    asset: Asset, flagged: set[tuple[str, str]], reason: str, *, by_section: bool = True
+    asset: Asset, flagged: set[tuple[str, str]], reason: str, *, source: Asset | None = None, by_section: bool = True
 ) -> tuple[Asset, list[IgnoredItem]]:
     """FR-08, the model layer, on a document: every heading or line flagged as (section id, line) is removed and
-    reported with `reason`, with the lines before it that it carries on. Reports name the section, or with
-    `by_section=False` the file, as the code layer's do."""
+    reported with `reason`, with its neighbours in `source` (the document as written, before code removed anything)
+    that are parts of its sentence. Reports name the section, or with `by_section=False` the file, as the code
+    layer's do."""
+
+    def ref(section: Section) -> str:
+        return section.id if by_section else asset.file_name
 
     def removal(section: Section, text: str, _: str) -> IgnoredItem | None:
         if (section.id, text) not in flagged:
             return None
-        ref = section.id if by_section else asset.file_name
-        return IgnoredItem(kind=IgnoredKind.QUARANTINED_LINE, ref=ref, reason=reason, detail=text)
+        return IgnoredItem(kind=IgnoredKind.QUARANTINED_LINE, ref=ref(section), reason=reason, detail=text)
 
-    return _without(asset, removal)
+    def neighbour(section: Section, text: str) -> IgnoredItem:
+        return IgnoredItem(kind=IgnoredKind.QUARANTINED_LINE, ref=ref(section), reason=CARRIED, detail=text)
+
+    return _without(asset, removal, neighbour, source or asset)
 
 
 def _without(
-    asset: Asset, removal: Callable[[Section, str, str], IgnoredItem | None]
+    asset: Asset,
+    removal: Callable[[Section, str, str], IgnoredItem | None],
+    neighbour: Callable[[Section, str], IgnoredItem],
+    source: Asset,
 ) -> tuple[Asset, list[IgnoredItem]]:
     """The document without every heading and line that `removal` reports, given the section, the text and what it
-    is ("heading" or "line"). A removed line takes with it the line before when it carries on that line's sentence,
-    and so on back (FR-08); a heading takes nothing. The reports come in document order."""
+    is ("heading" or "line"), and without their neighbours in `source` that are parts of their sentence, which
+    `neighbour` reports (FR-08); a heading takes nothing. The reports come in document order."""
+    written = {section.id: section.lines for section in source.sections}
     ignored: list[IgnoredItem] = []
     sections = []
     for section in asset.sections:
         heading = removal(section, section.heading, "heading") if section.heading else None
         found = {n: item for n, line in enumerate(section.lines) if (item := removal(section, line, "line"))}
-        taken = _carried_back(section.lines, set(found))
-        reports: dict[int, IgnoredItem] = {}
-        for n in sorted(taken, reverse=True):  # a carried line is reported under the ref of the line it goes with
-            reports[n] = found.get(n) or _carried(reports[n + 1].ref, section.lines[n])
-        ignored += [*([heading] if heading else []), *(reports[n] for n in sorted(reports))]
+        taken = _neighbours_in_source(section.lines, written.get(section.id, section.lines), set(found), str)
+        ignored += [heading] if heading else []
+        ignored += [found[n] if n in found else neighbour(section, section.lines[n]) for n in sorted(taken)]
         lines = [line for n, line in enumerate(section.lines) if n not in taken]
         sections.append(section.model_copy(update={"heading": "" if heading else section.heading, "lines": lines}))
     return asset.model_copy(update={"sections": sections}), ignored
 
 
-def _carried_back(texts: list[str], removed: set[int]) -> set[int]:
-    """The removed positions, each with the line before it when the removed line carries on that line's sentence
-    (`carries_on`), and so on back: a sentence split over lines is removed whole (FR-08)."""
+def _neighbours_in_source[T](kept: list[T], source: list[T], found: set[int], text: Callable[[T], str]) -> set[int]:
+    """The positions in `kept` of the found lines and of their neighbours that are parts of their sentence, one line
+    on each side (`with_neighbours`), read in the source's order: code may already have removed lines, and two lines
+    left next to each other were not always neighbours. A neighbour already removed is not taken again. `kept` is
+    the source with some lines removed; if it is not, its own order is used."""
+    positions = _positions(kept, source)
+    if positions is None:
+        positions, source = list(range(len(kept))), kept
+    at = {position: n for n, position in enumerate(positions)}
+    taken = with_neighbours([text(line) for line in source], {positions[n] for n in found})
+    return {at[position] for position in taken if position in at}
+
+
+def _positions[T](kept: list[T], source: list[T]) -> list[int] | None:
+    """Where each kept line stands in the source: the first equal line after the one before it; None when a kept line
+    is not in the source in that order."""
+    positions: list[int] = []
+    start = 0
+    for line in kept:
+        start = next((n for n in range(start, len(source)) if source[n] == line), -1)
+        if start < 0:
+            return None
+        positions.append(start)
+        start += 1
+    return positions
+
+
+def with_neighbours(texts: list[str], removed: set[int]) -> set[int]:
+    """The removed positions, with the line just before and the line just after each one when the two are parts of
+    one sentence (`carries_on`). One line on each side and no further."""
     taken = set(removed)
-    for n in range(len(texts) - 1, 0, -1):
-        if n in taken and carries_on(texts[n - 1], texts[n]):
+    for n in removed:
+        if n > 0 and carries_on(texts[n - 1], texts[n]):
             taken.add(n - 1)
+        if n + 1 < len(texts) and carries_on(texts[n], texts[n + 1]):
+            taken.add(n + 1)
     return taken
-
-
-def _carried(ref: str, text: str) -> IgnoredItem:
-    return IgnoredItem(kind=IgnoredKind.QUARANTINED_LINE, ref=ref, reason=CARRIED, detail=text)
 
 
 def _from_cache(brief: Asset, rules: Asset, blog: Asset, client: LLMClient, settings: Settings) -> list[ModelCall]:
@@ -534,29 +584,53 @@ def _from_cache(brief: Asset, rules: Asset, blog: Asset, client: LLMClient, sett
     ]
 
 
-def _without_flagged(calls: list[Call], flags: list[InstructionFlag]) -> tuple[list[Call], list[IgnoredItem]]:
+def _without_flagged(
+    calls: list[Call], flags: list[InstructionFlag], written: dict[str, list[CallLine]] | None = None
+) -> tuple[list[Call], list[IgnoredItem]]:
     """FR-08, the model layer, on the calls: every line the voice-of-customer step flagged as an instruction, which
-    code found word for word, is removed before drafting with the lines before it that it carries on, and the rest
-    of its call is kept. A line is compared as it was written, with its speaker label, so a new speaker's turn never
-    carries on the line before. Flagged replies to the previous email are reported by `_without_lines`."""
+    code found word for word, is removed before drafting with its neighbours that are parts of its sentence, and the
+    rest of its call is kept. Neighbours are read in `written`, each call's lines as its file holds them, since
+    cleaning may have removed the line between two kept ones; the texts are compared without speakers' labels, as
+    the code layer compares them. Flagged replies to the previous email are reported by `_without_lines`."""
     flagged = {(flag.ref, flag.line) for flag in flags}
     kept: list[Call] = []
     removed: list[IgnoredItem] = []
     for call in calls:
         found = {n for n, line in enumerate(call.lines) if (call.id, line.text) in flagged}
-        written = [line_text(line) for line in call.lines]
-        taken = _carried_back(written, found)
+        source = (written or {}).get(call.id, call.lines)
+        taken = _neighbours_in_source(call.lines, source, found, lambda line: line.text)
         removed += [
             IgnoredItem(
                 kind=IgnoredKind.QUARANTINED_LINE,
                 ref=call.id,
                 reason=FLAGGED if n in found else CARRIED,
-                detail=call.lines[n].text if n in found else written[n],
+                detail=call.lines[n].text if n in found else line_text(call.lines[n]),
             )
             for n in sorted(taken)
         ]
         kept.append(call.model_copy(update={"lines": [line for n, line in enumerate(call.lines) if n not in taken]}))
     return kept, removed
+
+
+def _as_written(call_assets: list[Asset], audience: str) -> dict[str, list[CallLine]]:
+    """Each call's lines as its file holds them, before cleaning removed any: where a line's neighbours are."""
+    read = {AssetRole.CALL_EXPORT: export_calls, AssetRole.CALL_TRANSCRIPTS: transcript_calls}
+    return {
+        call.id: call.lines
+        for asset in call_assets
+        if asset.role in read
+        for call in read[asset.role](asset, audience)[0]
+    }
+
+
+def _not_already_removed(ignored: list[IgnoredItem], gone: list[IgnoredItem]) -> list[IgnoredItem]:
+    """The items without the flags that point at text code had already removed (FR-08): such a line is shown once, as
+    code removed it, never also as an unverified flag."""
+    return [
+        item
+        for item in ignored
+        if item.kind is not IgnoredKind.UNVERIFIED_FLAG or not any(is_verbatim(item.detail, g.detail) for g in gone)
+    ]
 
 
 def _unused_replies(previous: Asset | None, voc: VoiceOfCustomer, removed: list[IgnoredItem]) -> list[IgnoredItem]:
