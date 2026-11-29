@@ -58,6 +58,7 @@ from .checks_kit import (
     example_draft,
     kit_knowledge,
     kit_source_texts,
+    transcript_id,
 )
 from .conftest import KIT_AS_OF, KIT_DIR, fast_settings
 
@@ -254,6 +255,16 @@ def amber_id(checks: dict[str, Any]) -> str:
 # ---------------------------------------------------------------- the pack (FR-22)
 
 
+def test_fr22_a_transcript_source_is_named_by_its_number_not_its_id(client, backend):
+    draft = example_draft()
+    draft.body[6] = draft.body[6].model_copy(update={"source_ids": [transcript_id(2)]})
+    backend.next_pack = kit_pack(draft=draft, checks=code_checks(draft))
+
+    (source,) = start(client)["pack"]["draft"]["body"][6]["sources"]
+
+    assert (source["id"], source["label"]) == (transcript_id(2), "call transcript 2") and source["text"]
+
+
 def test_fr22_the_page_holds_every_part_of_the_review_screen(client):
     page = client.get("/").text
 
@@ -272,6 +283,8 @@ def test_fr22_a_run_on_a_sample_folder_shows_the_whole_pack(client, backend, set
     assert pack["draft"]["body"][PP1_INDEX]["sources"] == [
         {"id": "PP1", "label": "proof point PP1", "text": next(t.text for t in kit_source_texts() if t.id == "PP1")}
     ]
+    labels = [source["label"] for source in pack["draft"]["body"][6]["sources"]]
+    assert labels == ["call_005 (call export)", "call_018 (call export)"]
     assert pack["why_angle"]["title"] == "See changes before they go live"
     assert pack["why_angle"]["evidence"] == "2 calls ask about this (1 in en, 1 in nl)."
     assert pack["why_angle"]["quotes"][0]["english"] == "I want to see it."

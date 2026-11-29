@@ -7,6 +7,7 @@ come from the pack (every check carries its reason and next step); this module o
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from typing import Any
 
@@ -77,6 +78,7 @@ IGNORED_WORDS = {  # (one, more than one)
     ),
 }
 EXCERPT = 600  # characters of a source shown under a part
+TRANSCRIPT = re.compile(r"#t(\d+)$")  # a call from a transcript document: "<asset key>#t<n>" (contracts.Call)
 DETAIL = 300  # characters of an ignored item's detail
 
 
@@ -203,7 +205,11 @@ def _source(source_id: str, text: SourceText | None) -> dict[str, str]:
     if text.kind == "proof_point":
         label = f"proof point {source_id}"
     elif text.kind == "call":
-        label = f"call {source_id}"
+        number = TRANSCRIPT.search(source_id) if text.role is AssetRole.CALL_TRANSCRIPTS else None
+        if number:
+            label = f"call transcript {number.group(1)}"
+        else:
+            label = f"{source_id} (call export)" if text.role is AssetRole.CALL_EXPORT else f"call {source_id}"
     else:
         heading = text.text.strip().splitlines()[0] if text.text.strip() else source_id
         label = f"{ROLE_NAMES[text.role] if text.role else 'document'}: {_cut(heading, 60)}"
