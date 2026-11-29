@@ -51,7 +51,8 @@ def is_verbatim(fragment: str, source: str) -> bool:
 def carries_on(previous: str, line: str) -> bool:
     """Whether the line carries on a sentence the previous line left open: the previous line ends with no full stop,
     question mark or exclamation mark, and the line starts in lower case, as when one sentence is split over two
-    lines. A line removed as an instruction takes such a previous line with it (FR-08)."""
+    lines. A line removed as an instruction takes with it the line before or after when one carries on the other
+    (FR-08)."""
     before, after = normalise(previous), normalise(line)
     return bool(before and after) and not _SENTENCE_END.search(before) and after[0].islower()
 
