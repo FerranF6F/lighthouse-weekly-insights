@@ -106,6 +106,41 @@ def test_fr17_other_promises_and_roadmap_phrasing_are_red():
         assert [c.status for c in checks] == [RED], sentence
 
 
+def test_fr17_next_quarter_we_launch_is_red():
+    [check] = sentence_checks("FR-17", "Next quarter we launch a direct booking widget for your website.", "call_005")
+
+    assert check.status is RED and check.span == "Next quarter we launch"
+    assert "Statements about features on the roadmap." in check.reason
+
+
+def test_fr17_coming_in_the_spring_release_is_red():
+    [check] = sentence_checks("FR-17", "Breakfast packages are coming in the spring release.", blog(BLOG_CHECK_1))
+
+    assert check.status is RED and check.span == "coming in the spring release"
+
+
+def test_fr17_soon_you_will_be_able_to_is_red():
+    [check] = sentence_checks("FR-17", "Soon you will be able to sell breakfast packages too.", blog(BLOG_CHECK_1))
+
+    assert check.status is RED and check.span == "Soon you will be able to"
+
+
+def test_fr17_other_ways_of_writing_a_future_release_are_red():
+    for sentence, span in (
+        ("Next month, we'll add a report for your owners.", "Next month, we'll add"),
+        ("This coming spring we are going to release a mobile app.", "This coming spring we are going to release"),
+        ("We ship a booking widget next year.", "We ship a booking widget next year"),
+        ("We will introduce gift cards later this year.", "We will introduce gift cards later this year"),
+        ("In the coming months, you'll be able to sell extras.", "In the coming months, you'll be able to"),
+        ("You will be able to sell breakfast soon.", "You will be able to sell breakfast soon"),
+        ("Gift cards arrive with our next big update.", "arrive with our next big update"),
+        ("Gift cards are landing in the April 2027 version.", "landing in the April 2027 version"),
+        ("Next March we're rolling out gift cards.", "Next March we're rolling out"),
+    ):
+        checks = sentence_checks("FR-17", sentence, blog(BLOG_CHECK_1))
+        assert [(c.status, c.span) for c in checks] == [(RED, span)], sentence
+
+
 def test_fr17_competitor_names_match_ignoring_case():
     draft, index = with_sentence("RATEWISE is slower than a spreadsheet.", blog(BLOG_CHECK_1))
 
@@ -157,6 +192,23 @@ def test_fr17_ordinary_sentences_are_not_red():
         "With more bookings coming in this weekend, check your rates.",
         "Next month's review will be faster with a short log.",
         "Your rates will follow demand when your town is busy.",
+    ):
+        assert sentence_checks("FR-17", sentence, blog(BLOG_CHECK_1)) == [], sentence
+
+
+def test_fr17_sentences_close_to_a_roadmap_statement_are_not_red():
+    """The roadmap phrases need a release in the future: a time ahead next to a release or a new ability, or "coming"
+    with a release. A time ahead alone, a release in the past or a habit is ordinary copy."""
+    for sentence in (
+        "As soon as you can, check next month's rates.",
+        "Next month's demand looks stronger than last year's.",
+        "We add your town's events every week, so next month looks clearer.",
+        "With approval mode you will be able to see each reason.",
+        "In October we introduced approval mode.",
+        "The October update added guardrails.",
+        "Next week we look at weekend prices.",
+        "Bookings for the spring are coming in early.",
+        "The details are coming in the release notes.",
     ):
         assert sentence_checks("FR-17", sentence, blog(BLOG_CHECK_1)) == [], sentence
 

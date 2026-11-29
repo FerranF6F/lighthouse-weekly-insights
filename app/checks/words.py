@@ -29,6 +29,22 @@ _WHEN = (
     rf"(?:Q[1-4]|{_MONTHS}|{_SEASONS}|20\d\d|(?:early|late|mid)[\s-](?:{_MONTHS}|{_SEASONS}|20\d\d)"
     r"|the\s+(?:next|coming)\s+(?:weeks|months|quarter|year|release|version|update))"
 )
+# A release in the future, written as a time ahead next to something new: "next quarter we launch", "we ship it next
+# year", "soon you will be able to". Each half alone is ordinary copy ("next month's demand", "we add your events
+# every week", "you will be able to see each reason"), so a sentence is red only when both are there: the time right
+# before the new thing, or at the end of its clause. Weeks are left out on purpose: in a weekly email "next week we
+# ..." usually announces the next issue. What is left to a person: an event rather than a feature ("next month we
+# launch our webinars") is red too, which fails on the safe side.
+_AHEAD = (
+    rf"(?:(?<!as\s)soon|(?:next|this\s+coming)\s+(?:month|quarter|year|season|{_SEASONS}|{_MONTHS})"
+    r"|later\s+this\s+(?:month|quarter|year)|in\s+the\s+(?:coming|next)\s+(?:months|quarters|year))"
+)
+_NEW = (
+    rf"(?:we(?:\s+will|['{RIGHT_QUOTE}]ll|\s+are\s+going\s+to|\s+plan\s+to)?\s+"
+    r"(?:launch|release|ship|add|introduce|roll\s+out|unveil)"
+    rf"|we(?:\s+are|['{RIGHT_QUOTE}]re)\s+(?:launching|releasing|shipping|adding|introducing|rolling\s+out|unveiling)"
+    rf"|(?:you|guests|hotels|owners|everyone)(?:\s+will|['{RIGHT_QUOTE}]ll)\s+be\s+able\s+to)"
+)
 # A promise without a number needs a result noun: "will boost your bookings" is a promise, while "will raise your
 # rates when demand is high" describes the product. RevPAR is the hotel industry's standard revenue measure.
 GUARANTEE_PATTERNS = [
@@ -50,6 +66,11 @@ ROADMAP_PATTERNS = [
     r"\b(?:upcoming|planned|future)\s+(?:features?|releases?|versions?|updates?)\b",
     r"\bin\s+the\s+(?:pipeline|works)\b",
     r"\bnext\s+(?:release|version)\b",
+    rf"\b{_AHEAD},?\s+{_NEW}\b",  # "Next quarter we launch", "Soon you will be able to"
+    rf"\b{_NEW}\b[^.!?]*?\b{_AHEAD}\b(?=\s*(?:[,;.!?]|$))",  # "We ship a booking widget next year."
+    # "coming in the spring release", "arriving with our next update": the release, not a season, says it is new
+    r"\b(?:coming|arriv(?:e|es|ing)|land(?:s|ing)?|due)\s+(?:in|with)\s+(?:the|our|an?)\s+(?:[\w-]+\s+){0,2}?"
+    r"(?:release|update|version)s?\b(?!\s+notes)",
 ]
 # A result number after these words is a promise: "you will get 10% more", "at least 10% more".
 _FUTURE = re.compile(rf"(?:\bwill|\b\w+['{RIGHT_QUOTE}]ll|\bgoing\s+to)\b[^.!?]*$", re.IGNORECASE)
