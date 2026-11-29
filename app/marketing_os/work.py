@@ -2,12 +2,16 @@
 and what waits on the team itself.
 
 A team that sees the email app gets its latest runs, newest first, each with where it stands: no draft, draft ready,
-waiting on other teams' approvals, or approved. A request waits on its owner while it is pending and its run is not
-approved (`approvals.waiting`), the rule the inbox lists by, so My work and the inbox always count the same. A
-request names its owner as the week's brief does ("PMM, hotels"); it belongs to the team whose owner name it
-contains (`teams.team_for_owner`, FR-29). An owner that matches no team, or no owner at all, goes to the email app's
-owner team with a note, so no request waits on nobody. What waits on a team is counted for approvals only: signals
-and sources are stored and routed by FR-29, and are not counted here yet.
+waiting on other teams' approvals, or approved. The teams that approve a run's claims or own a source it reads see
+that run too, read-only, with the reason in plain words, so they learn of the week's email while it is still a
+draft, before it goes out (D-41); each item's `role` tells these apart.
+
+A request waits on its owner while it is pending and its run is not approved (`approvals.waiting`), the rule the inbox
+lists by, so My work and the inbox always count the same. A request names its owner as the week's brief does ("PMM,
+hotels"); it belongs to the team whose owner name it contains (`teams.team_for_owner`, FR-29). An owner that matches
+no team, or no owner at all, goes to the email app's owner team with a note, so no request waits on nobody. What waits
+on a team is counted for approvals only: signals and sources are stored and routed by FR-29, and are not counted here
+yet.
 """
 
 from __future__ import annotations
@@ -18,29 +22,62 @@ from typing import Any
 from urllib.parse import quote
 
 from ..config import Settings
-from ..contracts import ApprovalRequest, ReviewPack, Team, TeamsConfig
+from ..contracts import ApprovalRequest, CheckStatus, ReviewPack, Team, TeamsConfig
 from . import approvals, runs, teams
 
 EMAIL_APP = "weekly_email"  # the app whose runs `runs.py` stores: the only app with work in progress so far
 
 
 def my_work(team: Team, config: TeamsConfig, settings: Settings) -> dict[str, Any]:
-    """What My work shows for this team (docs/design.md, "Wave 4: screens and API"): its email runs, if it sees the
-    email app, and the claims that wait on its decision."""
-    everything = approvals.inbox(settings)  # read once: every request, for the counts and the dates
+    """What My work shows for this team (docs/design.md, "Wave 4: screens and API"): the email runs it has a part in,
+    each with its role, the team's own work first and each group newest first, and the claims that wait on its
+    decision."""
+    everything = approvals.inbox(settings)  # read once: every request, for the counts, the roles and the dates
     waiting = approvals.waiting(everything, settings)
-    packs = runs.recent_packs(settings) if EMAIL_APP in team.apps else []
-    return {
-        "team": {"id": team.id, "name": team.name},
-        "items": [_item(pack, everything, waiting, config) for pack in packs],
-        "for_you": _for_you(team, waiting, config),
-    }
+    items = []
+    for pack in runs.recent_packs(settings):  # newest first
+        asked = [request for request in everything if request.run_id == pack.run.run_id]
+        role, why = _role(team, pack, asked, config)
+        if role:
+            items.append({**_item(pack, asked, waiting, config), "role": role, "role_words": why})
+    items.sort(key=lambda item: item["role"] != "owner")  # stable: owner items first, each group still newest first
+    return {"team": {"id": team.id, "name": team.name}, "items": items, "for_you": _for_you(team, waiting, config)}
+
+
+def _role(team: Team, pack: ReviewPack, asked: list[ApprovalRequest], config: TeamsConfig) -> tuple[str, str]:
+    """Why this team sees a run, and the reason in plain words. "owner": it works on the email app, the run is its
+    own work, and no reason is needed. "approver": it approves claims of the run, because a request was sent to it or
+    an amber claim of the draft names it as approver, even before anyone asks. "source_owner": the run reads a source
+    it owns. A team that approves and owns a source is an approver, and the words say both. ("", "") when the team
+    has no part in the run."""
+    if EMAIL_APP in team.apps:
+        return "owner", ""
+    checks = pack.checks.checks if pack.checks else []
+    approvers = [request.owner_team for request in asked]
+    approvers += [check.approver for check in checks if check.status is CheckStatus.AMBER]
+    approves = any(_placed(owner, config)[0].id == team.id for owner in approvers)
+    owned = [source.role.value.replace("_", " ") for source in pack.sources if _owns(team, source.owner, config)]
+    reasons = ["you approve its claims"] if approves else []
+    if owned:
+        reasons.append(f"it reads your {_listed(list(dict.fromkeys(owned)))}")
+    if not reasons:
+        return "", ""
+    words = " and ".join(reasons)
+    return "approver" if approves else "source_owner", words[0].upper() + words[1:]
+
+
+def _owns(team: Team, owner: str, config: TeamsConfig) -> bool:
+    """Whether a source's owner, as its document or the sources configuration names it, belongs to this team. An
+    owner that matches no team belongs to none: a source is not routed by default the way a claim is."""
+    found = teams.team_for_owner(owner, config)
+    return found is not None and found.id == team.id
 
 
 def _item(
-    pack: ReviewPack, everything: list[ApprovalRequest], waiting: list[ApprovalRequest], config: TeamsConfig
+    pack: ReviewPack, asked: list[ApprovalRequest], waiting: list[ApprovalRequest], config: TeamsConfig
 ) -> dict[str, Any]:
-    """One run as My work shows it: where it stands in plain words, and whose approvals it waits on."""
+    """One run as My work shows it: where it stands in plain words, and whose approvals it waits on. `asked` holds
+    every request of the run, `waiting` those of every run that still wait on a decision."""
     run = pack.run
     waits = _waits([request for request in waiting if request.run_id == run.run_id], config)
     if run.approved_at is not None:
@@ -52,7 +89,6 @@ def _item(
         words = "Draft ready · " + "; ".join(f"{wait['what']} waiting on {wait['team_name']}" for wait in waits)
     else:
         status, words = "draft_ready", "Draft ready for review"
-    asked = [request for request in everything if request.run_id == run.run_id]
     moments = [run.started_at, run.draft_ready_at, run.approved_at]
     moments += [moment for request in asked for moment in (request.created_at, request.decided_at)]
     app_name = next((app.name for app in config.apps if app.id == EMAIL_APP), EMAIL_APP)
@@ -135,6 +171,11 @@ def _whose(owner: str, note: str) -> str:
     """The owner, when given, and the note, when there is one: " for Lifecycle Marketing (no team matches this
     owner)"."""
     return (f" for {owner}" if owner else "") + (f" ({note})" if note else "")
+
+
+def _listed(names: list[str]) -> str:
+    """ "call transcripts and call export": names joined as a sentence lists them."""
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
 def _counted(count: int, noun: str) -> str:
