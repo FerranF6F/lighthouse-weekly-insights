@@ -31,10 +31,11 @@ from fastapi.testclient import TestClient
 
 from app.checks import make_check
 from app.checks.parts import whole_draft
-from app.contracts import CheckResult, CheckStatus, Freshness, Signal
+from app.contracts import CheckResult, CheckStatus, Evidence, Freshness, Signal, SignalKind
 from app.web import pages
 from app.web.export import DEFAULT_BUTTON, hubspot_export
 from app.web.server import create_app
+from app.web.sources import NEXT_STEPS, OUTDATED_WITHOUT_DATE, next_step
 from app.web.view import CHECK_TITLES, OTHER_CHECKS, STATUS_WORDS, check_title, checks_view, evidence_label
 
 from .checks_kit import example_draft
@@ -52,6 +53,7 @@ PAGES = {
 }
 PAGE_FILES = ("page.html", "inbox.html", "my_work.html", "sources.html", "signals.html")
 REQUIREMENT_ID = re.compile(r"\b(?:N?FR|US|D)-\d+\b")
+CLAIM_ID = re.compile(r"\b(?:PP|KM|PF)\d+\b")  # the ids code gives the brief's claims and the product facts
 TONES = {"red", "amber", "warning", "green", "neutral"}  # the tones common.css draws
 CODE_WORDS = re.compile(r"\b(?:[Cc]ode (?:is|was|suggests|knows|could|cannot|can|did|does)|by code)\b")
 LINK = "https://example.com/blog/this-week"
@@ -61,6 +63,16 @@ LINK = "https://example.com/blog/this-week"
 def client(tmp_path, monkeypatch) -> TestClient:
     monkeypatch.chdir(REPO_ROOT)  # the brand file names its logos from the repository folder, like every config path
     return TestClient(create_app(fast_settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache")))
+
+
+@pytest.fixture(scope="module")
+def kit_client(tmp_path_factory) -> TestClient:
+    """The app after one kit run, shared by the tests that only read what it shows."""
+    folder = tmp_path_factory.mktemp("kit")
+    settings = fast_settings(data_dir=folder / "data", cache_dir=folder / "cache", sample_folders=(KIT_DIR,))
+    client = TestClient(create_app(settings))
+    client.post("/api/runs", data={"folder": "sample:kit", "cta_url": LINK})
+    return client
 
 
 def brand_client(brand: Path, fonts: Path = FONTS) -> TestClient:
@@ -162,7 +174,7 @@ def page_script(page: str) -> str:
 
 def strings_shown(screen: Any, key: str = "") -> list[str]:
     """Every string of a screen's JSON that the page can show: all of them but the ids it only sends back."""
-    if key in {"requirement", "id", "run_id", "check_id", "key", "angle_id", "draft_key"}:
+    if key in {"requirement", "id", "run_id", "check_id", "key", "angle_id", "draft_key", "ref", "source_ids"}:
         return []
     if isinstance(screen, str):
         return [screen]
@@ -624,6 +636,66 @@ def test_fr29_signal_evidence_is_named_in_words_never_by_an_id(tmp_path):
     assert overdue["evidence"][0]["label"] == "positioning brief: last updated 14 August 2026"
 
 
+@pytest.mark.parametrize("path", ["/api/signals?team=", "/api/approvals?decided=true&team=", "/api/my-work?team="])
+@pytest.mark.parametrize("team", ["product_marketing", "sales_enablement", "demand_generation"])
+def test_nfr07_no_claim_id_reaches_a_page_from_the_os_apis(kit_client, path, team):
+    shown = strings_shown(kit_client.get(f"{path}{team}").json())
+
+    assert [text for text in shown if CLAIM_ID.search(text) or REQUIREMENT_ID.search(text)] == []
+
+
+def test_nfr07_no_claim_id_reaches_the_review_screen_on_the_kit(kit_client):
+    run_id = kit_client.get("/api/my-work?team=demand_generation").json()["items"][0]["run_id"]
+
+    shown = strings_shown(kit_client.get(f"/api/runs/{run_id}").json())
+
+    assert shown and [text for text in shown if CLAIM_ID.search(text)] == []
+
+
+def test_fr29_every_signal_kind_says_what_to_do_next_in_a_few_words_and_in_a_sentence():
+    assert set(NEXT_STEPS) == set(SignalKind)
+    for short, sentence in NEXT_STEPS.values():
+        assert len(short.split()) <= 6 and not short.endswith(".")  # a row's few words
+        assert sentence.endswith(".") and sentence[0].isupper() and short.split()[0] in sentence  # its sentence
+
+
+def test_fr29_on_the_kit_every_signal_says_what_to_do_next(kit_client):
+    signals = [
+        signal
+        for team in ("product_marketing", "sales_enablement", "demand_generation")
+        for signal in kit_client.get(f"/api/signals?team={team}").json()["signals"]
+    ]
+
+    assert signals and all(signal["next_step_short"] and signal["next_step"] for signal in signals)
+    assert all("{" not in signal["next_step"] for signal in signals)
+    (outdated,) = {signal["key"]: signal for signal in signals if signal["kind"] == "outdated_answers"}.values()
+    assert outdated["next_step"].endswith("the product fact changed on 1 October 2026.")  # approval mode came in
+
+
+def test_fr29_outdated_answers_whose_fact_has_no_date_still_say_what_to_do():
+    evidence = [Evidence(ref="c1", quote="q")]
+    signal = Signal.create(SignalKind.OUTDATED_ANSWERS, "Rep answers made outdated", "medium", evidence)
+
+    assert next_step(signal, None) == OUTDATED_WITHOUT_DATE
+
+
+def test_fr29_rep_signals_with_the_same_title_stand_apart_in_their_rows(kit_client):
+    signals = kit_client.get("/api/signals?team=sales_enablement").json()["signals"]
+
+    guarantees = [signal for signal in signals if signal["title"] == "A rep promised a guaranteed result"]
+    assert len(guarantees) == 3 and len({signal["detail"] for signal in guarantees}) == 3
+    assert any(signal["detail"].startswith('call_012 (call export): "And we guarantee') for signal in guarantees)
+    assert all(signal["detail"] == "" for signal in signals if signal["kind"] != "rep_issue")  # titles say the rest
+
+
+def test_fr29_the_signals_page_shows_what_to_do_next_and_what_sets_a_rep_s_signal_apart(client):
+    script = page_script(client.get("/signals").text)
+
+    assert "`Next: ${signal.next_step_short}`" in script and "information ? null" in script  # in the team's own rows
+    assert '"What to do next: "' in script and "signal.next_step)" in script  # in a sentence, in an open row
+    assert 'signal.detail ? el("span", { class: "kind" }, signal.detail) : null' in script
+
+
 def test_fr29_evidence_code_cannot_place_is_named_by_its_file():
     assert evidence_label("a1b2c3d4#7", None, "04 Last email.docx") == "04 Last email.docx: section 7"
     assert evidence_label("row-12", None, "calls.xlsx") == "calls.xlsx: row-12"  # an export's own call id
@@ -703,8 +775,9 @@ def served_kit(tmp_path, monkeypatch):
 @pytest.mark.skipif(NO_BROWSER, reason="needs Chrome and the websockets package")
 def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requirement_id(served_kit, tmp_path):
     """A smoke test in a real browser: each page, rendered with its data at tablet width, fits its width and shows
-    no requirement id, no "null" and no "undefined"; the review screen draws its draft. Each page is opened from a
-    blank one, so that a page that only changes its address's hash is still loaded afresh."""
+    no requirement id, no id code gives a claim ("PP1", "KM2"), no "null" and no "undefined", also once every row and
+    fold is opened; the review screen draws its draft. Each page is opened from a blank one, so that a page that only
+    changes its address's hash is still loaded afresh."""
     from websockets.sync import client as sync_client  # noqa: PLC0415 - only this test talks to a browser
 
     chrome = find_chrome()
@@ -740,8 +813,10 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
                     assert width <= inner, (path, team, width)
                     if "run=" in path and team == "demand_generation":  # the draft, its checks and the action
                         assert "Sentence 1" in text and "Approve and export" in text and "Checks" in text
-                    assert not REQUIREMENT_ID.search(text), (path, team)
-                    assert not {"null", "undefined", "NaN"} & set(re.findall(r"\w+", text)), (path, team)
+                    opened = call("Runtime.evaluate", expression=OPEN_ALL, returnByValue=True)["result"]["value"]
+                    for shown in (text, opened):
+                        assert not REQUIREMENT_ID.search(shown) and not CLAIM_ID.search(shown), (path, team)
+                        assert not {"null", "undefined", "NaN"} & set(re.findall(r"\w+", shown)), (path, team)
             side_by_side = (
                 "(() => { const draft = document.getElementById('draft-panel').getBoundingClientRect();"
                 " const side = document.querySelector('.side').getBoundingClientRect();"
@@ -757,6 +832,14 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
     finally:
         browser.terminate()
         browser.wait(10)
+
+
+# Opens every row that opens and every fold of the page, then gives the text it shows.
+OPEN_ALL = (
+    "(() => { document.querySelectorAll('.opener[aria-expanded=\"false\"]').forEach((b) => b.click());"
+    " document.querySelectorAll('details').forEach((d) => { d.open = true; });"
+    " return document.body.innerText; })()"
+)
 
 
 def devtools_page(port: int) -> str:

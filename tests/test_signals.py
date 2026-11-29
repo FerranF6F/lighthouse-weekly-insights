@@ -201,6 +201,7 @@ def test_fr29_every_signal_has_the_fields_agreed_with_the_page(kit):
     agreed = {
         "key", "kind", "kind_words", "title", "severity", "owner_team", "owner_team_name", "for_information", "note",
         "evidence", "source_file", "count", "first_seen", "last_seen", "run_id",
+        "detail", "next_step_short", "next_step",  # the page's, W4.0 (D-41)
     }  # fmt: skip
     page = signals_of(kit, DEMAND)
 

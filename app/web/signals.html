@@ -2,10 +2,12 @@
 <!--
   The Marketing OS · Signals (FR-29, NFR-07).
   One page, plain JavaScript, inside the shell every page shares. The signals routed to the team chosen in "View as",
-  from /api/signals, one row each: its severity (an icon and a word, never a colour alone), what it is, how often it
-  was seen and when last. A row opens to show its evidence, quoted from the week's files with where each quote comes
-  from in words. The signals the team sees for information, about the sources its apps use, come after, apart and
-  quieter, with the team that owns each. Every text is inserted as text, never as HTML.
+  from /api/signals, one row each: its severity (an icon and a word, never a colour alone), what it is, what to do
+  next in a few words, how often it was seen and when last; a rep's signal also names the call and the start of what
+  the rep said, so that two alike stand apart. A row opens to show what to do next in a sentence, then its evidence,
+  quoted from the week's files with where each quote comes from in words. The signals the team sees for information,
+  about the sources its apps use, come after, apart and quieter, with the team that owns each. Every text is
+  inserted as text, never as HTML.
 -->
 <html lang="en">
 <head>
@@ -16,6 +18,8 @@
 <link rel="stylesheet" href="/assets/common.css">
 <style>
   .kind { display: block; font-size: 13px; color: var(--muted); font-weight: 400; margin: 2px 0 0 22px; }
+  .next { display: block; font-size: 13px; color: var(--ink-mid); margin: 2px 0 0 22px; }
+  .next-step { margin-left: 22px; }
   .evidence { list-style: none; display: flex; flex-direction: column; gap: var(--space-2); margin-left: 22px; }
   .evidence li { display: flex; flex-direction: column; gap: 2px; }
   .evidence .where { font-size: 13px; color: var(--muted); }
@@ -82,7 +86,9 @@ function table(signals, information) {
 }
 
 function rows(signal, information) {
-  const cells = [el("span", { class: "kind" }, signal.kind_words),
+  const under = [signal.detail ? el("span", { class: "kind" }, signal.detail) : null,
+    information ? null : el("span", { class: "next" }, `Next: ${signal.next_step_short}`)];
+  const cells = [under,
     information ? el("span", {}, signal.owner_team_name || "No team") : chip("severity", signal.severity),
     signal.count > 1 ? `${signal.count} times` : "Once",
     signal.last_seen ? el("time", { datetime: signal.last_seen }, formatDate(signal.last_seen, true)) : el("span", { class: "muted" }, "Unknown")];
@@ -92,11 +98,14 @@ function rows(signal, information) {
   return [row, detail];
 }
 
-// The evidence: each quote with where it comes from in words. An overdue source's evidence is the date it was last
-// updated, which its label already says, so it is not quoted again.
+// An open row: what to do next (for a signal seen for information, what its owner does next), then the evidence,
+// each quote with where it comes from in words. An overdue source's evidence is the date it was last updated, which
+// its label already says, so it is not quoted again.
 function evidence(signal) {
   const quoted = (item) => item.quote && signal.kind !== "source_overdue";
+  const who = signal.for_information ? `What ${signal.owner_team_name || "its owner"} does next: ` : "What to do next: ";
   return el("div", { class: "stack" },
+    el("p", { class: "next-step" }, el("strong", {}, who), signal.next_step),
     signal.note ? el("p", { class: "small" }, signal.note) : null,
     el("ul", { class: "evidence", "aria-label": "Evidence" }, signal.evidence.map((item) => el("li", {},
       quoted(item) ? el("blockquote", {}, `“${item.quote}”`) : null,
