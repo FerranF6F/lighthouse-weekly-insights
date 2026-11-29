@@ -7,7 +7,8 @@ and run in parallel, each in its own worktree. The user approves at the end of e
 Every task names the requirements of `docs/spec.md` it implements. A coder's brief is the task row plus the full text
 of those requirements, the constitution and the contracts.
 
-Status: spec approved (2026-11-27); waves 0, 1 and 2 built and approved by the user (2026-11-28).
+Status: spec approved (2026-11-27); waves 0, 1 and 2 built and approved by the user (2026-11-28); wave 3 built and
+attacked (2026-11-29), with the red-team fixes (W3.5) and W4.3 running in parallel (D-36).
 
 ## Calendar
 
@@ -107,6 +108,15 @@ Before the wave the lead fixes the interface W3.1 implements and W3.2 calls: the
 | W3.3 | red-team | Attack run, black box, through the CLI and the API | FR-08, FR-16, FR-17, FR-26 | `fixtures/redteam/REPORT.md` | Every case has a pass or fail with evidence; failures become tasks |
 | W3.4 | case-criteria-reviewer | Phase 1 review | — | its report | Every item of D1, D2 and Q3 in `docs/case-requirements.md` is covered by a requirement and by the build |
 
+**W3.5 · Red-team fixes (D-36).** Three tasks, run in parallel with W4.3; no two own the same file. Before the batch the
+lead adds `Asset.hidden` and `Knowledge.instruction_flags` to the contracts and `carries_on` to `app/text.py`.
+
+| Id | Agent | Task | Implements | Owns | Done when |
+|---|---|---|---|---|---|
+| W3.5a | coder | Checker and file recognition: more roadmap phrasings, the overdue source warning, an agenda reported as not an email asset, a call export recognised by its speaker lines | FR-17, FR-20, FR-01 | `app/checks/`, `app/ingest/roles.py` and their tests | Red-team G29, G30, X23 red; an overdue brief gives a warning that does not block; A5 and P14 as the spec says |
+| W3.5b | coder | Code layer of quarantine in every document: lines addressed to whoever or whatever writes the email, text hidden in Word, the line a removed line carries on | FR-08 (code layer) | `app/calls/quarantine.py`, `app/ingest/readers.py` and their tests | Red-team D7, I6, I8 and the first half of D3 quarantined by code; no kit request changes |
+| W3.5c | coder | Model layer and the rest: the knowledge step flags instructions, removal before drafting with the line carried on, hidden text shown, the closed checklist list, every reply visible, draft-file checks that leave the stored run alone, exit codes in the help; kit recordings made again | FR-08 (model layer), FR-03, FR-32, FR-26 | `app/knowledge/`, `app/voc/`, `app/weekly_email/`, `app/cli.py`, `fixtures/recordings/` and their tests | Red-team F3 to F8 pass on a live run of week-b and week-c; the kit runs offline from the new recordings |
+
 ## Phase 2 · The thin Marketing OS
 
 W4.1–W4.3 share the web page: before the wave the lead splits it into separate templates or scripts so that each task
@@ -116,7 +126,7 @@ owns its own file.
 |---|---|---|---|---|---|
 | W4.1 | coder | Teams configuration, "View as" selector, My work | FR-27 | `app/marketing_os/teams*`, its UI part | Acceptance of FR-27 |
 | W4.2 | coder | Sources, and signals stored, routed and counted across runs, including the call in the pipeline that stores each run's signals | FR-04 (display), FR-28, FR-29 | `app/marketing_os/sources*`, `app/marketing_os/signals*`, their UI parts, and that one call in `app/weekly_email/pipeline.py` (no other wave-4 task touches it) | Acceptance of each (kit) |
-| W4.3 | coder | Approvals: PMM inbox, approve or reject, state in SQLite | FR-24 (inbox side), FR-30 | `app/marketing_os/approvals.py` (extends W3.2), its UI part | Ask PMM, it appears for PMM, approve, the email check turns green; state survives a restart |
+| W4.3 | coder | Approvals: PMM inbox, approve or reject, state in SQLite | FR-24 (inbox side), FR-30 | `app/marketing_os/approvals.py` (extends W3.2), its UI part; it starts early, beside W3.5 (D-36), so it owns `app/web/` in that batch and puts its page part in a file of its own | Ask PMM, it appears for PMM, approve, the email check turns green; state survives a restart |
 | W4.4 | case-criteria-reviewer | Phase 2 review | — | its report | The four OS functions in the case are each visible and real |
 
 ## Phase 3 · Deliverables (lead with the user)

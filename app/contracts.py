@@ -61,6 +61,7 @@ class Asset(Contract):
     sections: list[Section] = []  # documents
     columns: list[str] = []  # spreadsheets: the header row, as written
     rows: list[dict[str, str]] = []  # spreadsheets: one record per non-empty row; dates as YYYY-MM-DD
+    hidden: list[str] = []  # documents: text hidden in the file, kept out of sections; quarantined and shown (FR-08)
 
 
 class AssetSummary(Contract):
@@ -210,6 +211,7 @@ class Knowledge(Contract):
     sources: list[SourceInfo] = []
     ignored: list[IgnoredItem] = []  # extracted items dropped because they are not verbatim in their source
     signals: list[Signal] = []  # overdue sources and product facts not in the brief
+    instruction_flags: list[InstructionFlag] = []  # lines of the brief, rules or blog post the model flagged (FR-08)
 
 
 # ---------------------------------------------------------------- step 3 · clean the calls
@@ -329,7 +331,7 @@ class ActionRequest(Contract):
 class InstructionFlag(Contract):
     """A line the model flagged as an instruction to an AI system, removed before drafting (FR-08)."""
 
-    ref: str  # a call id, or the section id of a reply to the previous email
+    ref: str  # a call id, or a section id: a reply to the previous email, or the brief, the rules or the blog post
     line: str  # must match a line of that call or section verbatim
 
 

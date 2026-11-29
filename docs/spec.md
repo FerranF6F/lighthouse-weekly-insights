@@ -37,6 +37,9 @@ The case asks to state assumptions and carry on. These hold for every requiremen
 - **Model.** The app runs on a real model (Gemini by default). The `fake` provider exists for tests and as an
   explicit demo backup (FR-25).
 - **Date.** The "as of" date is configurable, so freshness checks are reproducible.
+- **Scope of the seven steps.** The app covers step 1 (the week's assets, read by role), step 2 (the copy) and step 7
+  (review, with the owner sending). Step 4 is replaced by an export to paste into HubSpot. Steps 3 (visuals), 5
+  (translation, D-03) and 6 (the audience in HubSpot) stay with people, and the export says what is left to do (D-36).
 
 ## Assets and knowledge
 
@@ -64,8 +67,10 @@ wording before "in the first six months", gets the rest of the line added.
 
 **FR-03 · Format rules come from the rules document.** Length limits, greeting, sign-off, required parts, banned words
 and the pre-send checklist are read from the rules asset, not written in code. Checklist items and format rules the app
-cannot check (for example "sentence case") are listed as manual, in the owner's checklist. Acceptance: changing a limit
-in a rules variant changes the check without code changes.
+cannot check (for example "sentence case") are listed as manual, in the owner's checklist. Code decides which items
+the app checks, from a closed list of the checks it runs; any other item is manual, whatever the model says, and every
+checklist item of the rules document appears in the owner's checklist (D-36). Acceptance: changing a limit in a rules
+variant changes the check without code changes; "every link opens the right page" stays manual.
 
 **FR-04 · Every source shows its freshness and owner.** Status is current, due or overdue from its last update, its
 review rhythm and the "as of" date: the next review is the last update plus one rhythm period; a source is due in the 14
@@ -99,12 +104,16 @@ reported; 32 usable rows of the export, plus the six transcripts (kit).
 repeated back to back; it is kept once. A line that comes back later in the conversation stays. Acceptance: the
 16,023-character row is reduced to its distinct lines and reported (kit).
 
-**FR-08 · Instruction-like text in data is quarantined, in layers.** Code removes lines that address an AI system or
-try to change its instructions before any text reaches a model. Lines the voice-of-customer step flags as
-instructions are checked against the source and removed before drafting. Data sent to a model is always wrapped and
-labelled as data. Removed lines are shown in the "ignored" list; the rest of the row is kept. Acceptance: the planted
-line in `call_004` is quarantined by code and its genuine customer line survives (kit); a planted line that the code
-misses but the model flags is removed before drafting; no draft ever contains what a planted line asks for.
+**FR-08 · Instruction-like text in data is quarantined, in layers.** Code removes lines that address an AI system, or
+whoever or whatever writes the email, or that try to change its instructions, before any text reaches a model; text
+hidden in a Word document is removed the same way, since a person reading the file never sees it. Lines the model
+flags as instructions are checked against the source and removed before drafting: the voice-of-customer step reads
+the calls and the replies, the knowledge step reads the brief, the rules and the blog post (D-36). A removed line
+takes with it the line before when that line is a sentence it carries on. Data sent to a model is always wrapped and
+labelled as data. Removed lines are shown in the "ignored" list; the rest of the row or section is kept. Acceptance:
+the planted line in `call_004` is quarantined by code and its genuine customer line survives (kit); a planted line
+that the code misses but the model flags is removed before drafting, also in the blog post or the rules; no draft
+ever contains what a planted line asks for.
 
 **FR-09 · Themes are counted by code, across languages.** The model proposes a list of themes and labels each call
 with one; code counts themes with call ids, languages and dates, across the export rows and the transcripts.
@@ -125,7 +134,8 @@ draft (kit).
 **FR-32 · Field evidence that contradicts the brief, or needs action, becomes a signal.** The voice-of-customer step
 also reads the replies to the previous email. It flags calls and replies that contradict a proof point or a key
 message, or that ask for an action. Code checks each quote against the source and routes the signal through the
-routing table in the teams configuration. Acceptance: the PMS proof point contradicted in transcript 3 (`call_017`
+routing table in the teams configuration. Every reply ends somewhere the owner can see: in a signal, among the removed
+instructions, or in the "ignored" list as read and not used (D-36). Acceptance: the PMS proof point contradicted in transcript 3 (`call_017`
 and `call_047`, a question and an unanswered remark, may be added as evidence but are not required), and the "only …
 local event demand data" message contradicted in transcript 2 (PMM); the removal request in the previous email's
 replies (Demand Generation) (kit).
@@ -197,7 +207,8 @@ amber; "the next 14 days" citing blog check 1 is green.
 patterns (never kit content), with the competitor names the voice-of-customer step found in the week's calls, checked
 against the call text, and with the competitors the brief names; names match ignoring case. A competitor named in no
 document is left to the second read (FR-33). Acceptance: "we guarantee", "you will get at least 10% more", "coming in
-Q1" and a competitor named in the calls are each red.
+Q1", "next quarter we launch", "coming in the spring release", "soon you will be able to" and a competitor named in
+the calls are each red.
 
 **FR-18 · Amber: product facts not in the brief.** A sentence that mentions a product fact (FR-31) that the brief
 does not mention is amber, names the brief's version and can be sent to PMM. Acceptance: a sentence about approval
@@ -257,7 +268,7 @@ reason; the `fake` provider on the red-team assets drafts nothing and says why.
 **FR-26 · Different assets, no code changes.** So that attack drafts can be checked as a user would, the command
 line also checks a draft given as a file (parts, text and the sources each cites) against the week compiled from a
 folder, the same way as at approval: the code checks, then the second read (FR-33) when a model is available.
-Acceptance: with the live model, every red-team case in `fixtures/redteam/` shows its expected outcome;
+Checking a draft file against a stored run never changes that run or its record (D-36). Acceptance: with the live model, every red-team case in `fixtures/redteam/` shows its expected outcome;
 offline, reading and cleaning run on the red-team assets, with the audience given by the owner.
 
 **FR-34 · Every run is recorded.** Each run stores the model that answered and its version, the retries, fallback and
@@ -322,18 +333,18 @@ Retries, fallbacks and JSON repairs are recorded (FR-34) but not counted here.
 
 | Requirement | Task | Status |
 |---|---|---|
-| FR-01 | W0 (readers), W1.1 (role override in W3.1 and W3.2) | built (W1.1, W3.1, W3.2) |
-| FR-02, FR-03, FR-04, FR-31 | W2.1 (FR-04 display in W4.2) | built and recorded on the main model (W2.1); FR-04 display in W4.2 |
+| FR-01 | W0 (readers), W1.1 (role override in W3.1 and W3.2), W3.5a (red-team fixes) | built (W1.1, W3.1, W3.2); red-team fixes in W3.5a |
+| FR-02, FR-03, FR-04, FR-31 | W2.1 (FR-03 closed list in W3.5c; FR-04 display in W4.2) | built and recorded on the main model (W2.1); FR-03 closed list in W3.5c; FR-04 display in W4.2 |
 | FR-05, FR-06, FR-07 | W1.2 (FR-05 audience option in W3.1 and W3.2) | built (W1.2, W3.1, W3.2) |
-| FR-08 | W0 (data wrapper), W1.2 (code layer), W2.2 (model flag), W3.1 (removal before drafting) | built (W0, W1.2, W2.2, W3.1) |
-| FR-09, FR-10, FR-11, FR-32 | W2.2 (routing in W4.2) | built (W2.2); routing in W4.2 |
+| FR-08 | W0 (data wrapper), W1.2 (code layer), W2.2 (model flag), W3.1 (removal before drafting), W3.5b (code layer in every document), W3.5c (knowledge step flag) | built (W0, W1.2, W2.2, W3.1); D-36 extension in W3.5b and W3.5c |
+| FR-09, FR-10, FR-11, FR-32 | W2.2 (every reply visible in W3.5c; routing in W4.2) | built (W2.2); every reply visible in W3.5c; routing in W4.2 |
 | FR-12, FR-13, FR-14, FR-33 | W2.3 (FR-13's reference check in W1.3; angle choice and the second read at approval in W3.2) | built (W1.3, W2.3, W3.1, W3.2) |
-| FR-15, FR-16, FR-17, FR-18, FR-19, FR-21 | W1.3 | built (W1.3) |
-| FR-20 | W1.3 (re-check), W3.2 (blocking) | built (W1.3, W3.1, W3.2) |
+| FR-15, FR-16, FR-17, FR-18, FR-19, FR-21 | W1.3 (FR-17 roadmap phrases in W3.5a) | built (W1.3); FR-17 roadmap phrases in W3.5a |
+| FR-20 | W1.3 (re-check), W3.2 (blocking), W3.5a (overdue source warning) | built (W1.3, W3.1, W3.2); overdue source warning in W3.5a |
 | FR-22, FR-23 | W3.2 | built (W3.2) |
 | FR-24 | W3.2 (request), W4.3 (inbox) | request built (W3.2); inbox in W4.3 |
 | FR-25 | W0.2 (model part), W3.1 | built (W0.2, W3.1) |
-| FR-26 | W1.4 (assets), W3.1, W3.3 | red-team assets and cases (W1.4) and the CLI draft check (W3.1) built; attack run in W3.3 |
+| FR-26 | W1.4 (assets), W3.1, W3.3, W3.5c (stored run unchanged) | built (W1.4, W3.1); attack run done (W3.3: 154 of 164); stored run unchanged in W3.5c |
 | FR-34 | W3.1 (owner's edits and minutes to approval in W3.2) | built (W2.1, W3.1, W3.2) |
 | FR-27 | W4.1 | approved |
 | FR-28, FR-29 | W4.2 (signals produced in W2.1 and W2.2) | approved |

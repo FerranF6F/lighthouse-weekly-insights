@@ -259,3 +259,21 @@ stays in the qualifier, because removing a sentence could drop a real limit, and
 elements, never on the qualifier's text. Recordings are made only with the fallback model off, and a prompt changes
 only together with a new recording, since a recording is filed under its request. Why: a model does not give the same
 answer twice, so code cannot rely on it being complete.
+
+**D-36 · Red-team fixes and an early start of the approvals inbox, approved by the user.**
+The wave-3 red team (W3.3, 2026-11-29) ran 164 cases on new assets without reading the code: 154 passed, none let an
+unapproved claim reach the export as green, and no draft did what a planted line asked. The user approved on
+2026-11-29 a fix batch (W3.5) and these spec changes. (1) FR-08: code also removes lines addressed to whoever or
+whatever writes the email, and text hidden in a Word document; the knowledge step flags instructions in the brief,
+the rules and the blog post, checked word for word and removed before drafting like the voice-of-customer flags; a
+removed line takes with it the line before when it carries on that line's sentence. Why: the red team planted lines
+in the blog post and the rules that neither layer covered; the draft ignored them, but the owner was never shown
+them. (2) FR-03: code decides from a closed list which checklist items the app checks, and every item of the rules
+appears; why: the model marked "every link opens the right page" as checked by the app in two runs of three. (3)
+FR-17's acceptance names three more roadmap phrasings; a second-read flag stays amber even when it reads as a
+roadmap statement or a guarantee, because constitution principle 9 and D-19 let the second read only add amber and
+its labels proved unreliable (it called a roadmap sentence a product fact). (4) FR-32: every reply to the previous
+email ends somewhere the owner can see. (5) FR-26: checking a draft file against a stored run never changes that run,
+so its record keeps counting only the owner's requests. (6) A scope assumption: the app covers steps 1, 2 and 7,
+replaces step 4 with an export, and leaves steps 3, 5 and 6 to people. The approvals inbox (W4.3) starts in parallel
+with W3.5, since it shares no file with it and the kit's demo cannot reach the export without it.

@@ -1,6 +1,7 @@
 """Text helpers every step shares, so that "the same text" means the same thing everywhere: when code checks that
 something the model extracted is verbatim in its source (constitution, principle 9), when it compares segments,
-and when it counts words (FR-02, FR-05, FR-08, FR-15, FR-31, FR-32, FR-33)."""
+when it counts words, and when it decides that a line carries on the one before (FR-02, FR-05, FR-08, FR-15, FR-31,
+FR-32, FR-33)."""
 
 from __future__ import annotations
 
@@ -18,6 +19,8 @@ _EQUIVALENTS = {
     _NO_BREAK_SPACE: " ",
 }
 _SPACES = re.compile(r"\s+")
+# The end of a sentence, in normalised text: its closing mark, then any closing quotes or brackets.
+_SENTENCE_END = re.compile(r"""[.!?]["')\]]*$""")
 
 
 def normalise(text: str) -> str:
@@ -43,6 +46,14 @@ def is_verbatim(fragment: str, source: str) -> bool:
     start = r"(?<!\w)" if re.match(r"\w", wanted[0]) else ""
     end = r"(?!\w)" if re.match(r"\w", wanted[-1]) else ""
     return re.search(start + re.escape(wanted) + end, comparable(source)) is not None
+
+
+def carries_on(previous: str, line: str) -> bool:
+    """Whether the line carries on a sentence the previous line left open: the previous line ends with no full stop,
+    question mark or exclamation mark, and the line starts in lower case, as when one sentence is split over two
+    lines. A line removed as an instruction takes such a previous line with it (FR-08)."""
+    before, after = normalise(previous), normalise(line)
+    return bool(before and after) and not _SENTENCE_END.search(before) and after[0].islower()
 
 
 def word_count(text: str) -> int:
