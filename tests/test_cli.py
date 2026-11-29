@@ -14,12 +14,13 @@ import pytest
 
 from app.cli import main
 from app.contracts import ReviewPack
+from app.llm import FakeProvider, LLMClient, LLMRequest, LLMResult
 from app.llm.errors import LLMUnavailableError
 from app.marketing_os.runs import load_pack, save_pack
 from app.weekly_email import pipeline
 from app.weekly_email.pipeline import choose_angle
 
-from .conftest import KIT_DIR, REPO_ROOT, fast_settings
+from .conftest import KIT_DIR, RECORDINGS_DIR, REPO_ROOT, fast_settings
 
 WEEK_B = REPO_ROOT / "fixtures" / "redteam" / "week-b" / "assets"
 EXPORT_B = "call-recorder-export.xlsx"
@@ -67,11 +68,46 @@ def as_written(pack: ReviewPack) -> dict:
 
 
 def second_angle(pack: ReviewPack, tmp_path: Path) -> ReviewPack:
-    """The recorded draft for the kit's second angle: 13 green checks and nothing flagged. It is drafted in a state
+    """The recorded draft for the kit's second angle, with the recorded second read of it. It is drafted in a state
     folder of its own, so the run the command line reads still holds the first angle's draft."""
     elsewhere = fast_settings(data_dir=tmp_path / "elsewhere", cache_dir=tmp_path / "cache")
     save_pack(pack, elsewhere)
     return choose_angle(pack, "A2", settings=elsewhere)
+
+
+# Two plain sentences, about as long as the two the recorded second read flags in the kit's draft.
+PLAIN = [
+    "Most owner-managers would rather spend their week with guests than with spreadsheets, so pricing should stay "
+    "simple and calm.",
+    "That is why the tool is designed to stay out of your way once you have set it up for your hotel.",
+]
+
+
+def approvable(pack: ReviewPack) -> dict:
+    """The run's draft with every sentence that holds an amber claim rewritten in plain words: no number, no product
+    fact, no promise. Read with `quiet_second_read`, nothing in it blocks approval."""
+    draft = as_written(pack)
+    amber = sorted({check.index for check in pack.checks.checks if check.status == "amber" and check.part == "body"})
+    for index, text in zip(amber, PLAIN, strict=True):
+        draft["body"][index] = {"text": text, "source_ids": draft["body"][0]["source_ids"]}
+    return draft
+
+
+class QuietSecondRead(FakeProvider):
+    """The recorded answers, and a second read that flags nothing: the model's reading of a plain draft."""
+
+    def complete(self, request: LLMRequest) -> LLMResult:
+        if request.step == "second_read":
+            return LLMResult(text='{"flags": []}', finish_reason="stop", model_version=self.model)
+        return super().complete(request)
+
+
+def quiet_second_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        pipeline,
+        "build_client",
+        lambda settings, fault=None: LLMClient(QuietSecondRead(RECORDINGS_DIR), None, settings),
+    )
 
 
 # ---------------------------------------------------------------- run
@@ -80,8 +116,8 @@ def second_angle(pack: ReviewPack, tmp_path: Path) -> ReviewPack:
 def test_fr34_run_on_the_kit_writes_the_review_pack_and_records_the_run(tmp_path, capsys):
     code, pack, summary = run(tmp_path, str(KIT_DIR))
     assert code == 0 and pack.draft is not None
-    assert "Checks: 0 red, 2 amber, 0 warning, 12 green" in summary and summary in capsys.readouterr().out
-    assert "Model requests (4)" in summary and "What a draft may cite" in summary
+    assert "Checks: 0 red, 3 amber, 0 warning, 13 green" in summary and summary in capsys.readouterr().out
+    assert "Model requests (5)" in summary and "What a draft may cite" in summary
     stored = load_pack(pack.run.run_id, fast_settings(data_dir=tmp_path / "data"))
     assert stored == pack
 
@@ -125,10 +161,10 @@ def test_fr01_a_wrong_folder_role_or_date_cannot_start_and_says_why(args, messag
 # ---------------------------------------------------------------- check-draft
 
 
-def test_fr26_check_draft_against_a_review_pack_runs_the_code_checks_and_the_second_read(tmp_path, capsys):
+def test_fr26_check_draft_against_a_review_pack_runs_the_code_checks_and_the_second_read(tmp_path, capsys, monkeypatch):
     _, pack, _ = run(tmp_path, str(KIT_DIR))
-    other = second_angle(pack, tmp_path)
-    written = draft_file(tmp_path, as_written(other))  # without the angle and the link: both are optional
+    written = draft_file(tmp_path, approvable(pack))  # without the angle and the link: both are optional
+    quiet_second_read(monkeypatch)
     capsys.readouterr()
 
     code = main(["check-draft", "--run", pack.run.run_id, written])
@@ -136,10 +172,50 @@ def test_fr26_check_draft_against_a_review_pack_runs_the_code_checks_and_the_sec
     out = capsys.readouterr().out
     assert code == 0 and "Second read: ran" in out and "Approval: nothing blocks it." in out
     assert "Checks: 0 red, 0 amber, 0 warning, 13 green" in out
-    steps = [
-        call.step for call in load_pack(pack.run.run_id, fast_settings(data_dir=tmp_path / "data")).run.model_calls
-    ]
-    assert steps[-1] == "second_read"  # FR-34: the check's request is in the run's record
+    assert "Model requests of this check (1), in no run's record\n  second_read: " in out
+
+
+def test_fr26_checking_a_draft_file_against_a_stored_run_never_changes_it(tmp_path, capsys):
+    """P17: every check used to add its request and its flags to the run it was checked against."""
+    _, pack, _ = run(tmp_path, str(KIT_DIR))
+    stored = fast_settings(data_dir=tmp_path / "data")
+    before = load_pack(pack.run.run_id, stored)
+    draft = as_written(second_angle(pack, tmp_path))
+    edited = {**draft, "body": [{"text": "Your bookings will go up.", "source_ids": []}, *draft["body"][1:]]}
+
+    for checked in (draft, edited):  # a second read that runs, and one the fake provider cannot answer
+        main(["check-draft", "--run", pack.run.run_id, draft_file(tmp_path, checked)])
+
+    assert load_pack(pack.run.run_id, stored) == before
+    out = capsys.readouterr().out
+    assert out.count("Model requests of this check (1), in no run's record\n  second_read: ") == 2
+    assert "Second read: did not run" in out and ", failed: " in out  # the failed request is shown, not stored
+
+
+def test_fr26_the_folder_form_prints_the_requests_and_adds_the_check_to_no_run(tmp_path, capsys, monkeypatch):
+    _, pack, _ = run(tmp_path, str(KIT_DIR))
+    written = draft_file(tmp_path, approvable(pack))
+    quiet_second_read(monkeypatch)
+    capsys.readouterr()
+
+    assert main(["check-draft", str(KIT_DIR), written]) == 0
+
+    out = capsys.readouterr().out
+    week = out.split("Week: run ", 1)[1].split(" ", 1)[0]
+    assert f"Model requests to compile the week (1), in run {week}'s record" in out  # knowledge from the cache
+    assert "Model requests of this check (1), in no run's record\n  second_read: " in out
+    steps = [call.step for call in load_pack(week, fast_settings(data_dir=tmp_path / "data")).run.model_calls]
+    assert steps == ["knowledge", "voice_of_customer"]
+
+
+def test_fr26_the_help_lists_the_exit_codes(capsys):
+    """P20: the exit codes were only in the code."""
+    for args in (["--help"], ["check-draft", "--help"], ["run", "--help"]):
+        with pytest.raises(SystemExit) as stopped:
+            main(args)
+        out = capsys.readouterr().out
+        assert stopped.value.code == 0 and "exit codes:" in out
+        assert all(f"\n  {code}  " in out for code in range(5))
 
 
 def test_fr26_the_draft_a_run_wrote_keeps_its_second_read_and_its_amber_claims_block(tmp_path, capsys):
@@ -151,12 +227,13 @@ def test_fr26_the_draft_a_run_wrote_keeps_its_second_read_and_its_amber_claims_b
 
     out = capsys.readouterr().out
     assert code == 1 and "Second read: the run's, as this is the draft it wrote" in out
-    assert "Approval: blocked (2 amber)." in out  # two product facts not in the brief, for PMM to approve
+    assert "Approval: blocked (3 amber)." in out  # approval mode is not in the brief; two second-read flags
 
 
-def test_fr26_check_draft_compiles_the_week_from_a_folder_first(tmp_path, capsys):
+def test_fr26_check_draft_compiles_the_week_from_a_folder_first(tmp_path, capsys, monkeypatch):
     _, pack, _ = run(tmp_path, str(KIT_DIR))
-    written = draft_file(tmp_path, as_written(second_angle(pack, tmp_path)))
+    written = draft_file(tmp_path, approvable(pack))
+    quiet_second_read(monkeypatch)
     capsys.readouterr()
 
     assert main(["check-draft", str(KIT_DIR), written]) == 0
@@ -216,7 +293,7 @@ def test_fr26_a_stored_run_is_checked_by_its_id_alone(tmp_path, capsys, args, me
 
 def test_fr26_a_week_whose_voice_of_customer_failed_is_not_checked(tmp_path, capsys, monkeypatch):
     _, pack, _ = run(tmp_path, str(KIT_DIR))
-    written = draft_file(tmp_path, as_written(second_angle(pack, tmp_path)))  # all green if checked
+    written = draft_file(tmp_path, approvable(pack))  # nothing blocks it if checked
     capsys.readouterr()
 
     def fails(*args: object) -> None:
@@ -228,10 +305,11 @@ def test_fr26_a_week_whose_voice_of_customer_failed_is_not_checked(tmp_path, cap
     assert "could not be compiled" in out and "not available" in out
 
 
-def test_fr26_a_draft_file_saved_with_a_byte_order_mark_is_read(tmp_path, capsys):
+def test_fr26_a_draft_file_saved_with_a_byte_order_mark_is_read(tmp_path, capsys, monkeypatch):
     _, pack, _ = run(tmp_path, str(KIT_DIR))
     path = tmp_path / "draft.json"
-    path.write_text(json.dumps(as_written(second_angle(pack, tmp_path))), encoding="utf-8-sig")  # as Notepad saves it
+    path.write_text(json.dumps(approvable(pack)), encoding="utf-8-sig")  # as Notepad saves it
+    quiet_second_read(monkeypatch)
     assert main(["check-draft", str(KIT_DIR), str(path)]) == 0
 
 
