@@ -14,7 +14,9 @@ import pytest
 
 from app.cli import main
 from app.contracts import ReviewPack
-from app.marketing_os.runs import load_pack
+from app.llm.errors import LLMUnavailableError
+from app.marketing_os.runs import load_pack, save_pack
+from app.weekly_email import pipeline
 from app.weekly_email.pipeline import choose_angle
 
 from .conftest import KIT_DIR, REPO_ROOT, fast_settings
@@ -65,8 +67,11 @@ def as_written(pack: ReviewPack) -> dict:
 
 
 def second_angle(pack: ReviewPack, tmp_path: Path) -> ReviewPack:
-    """The recorded draft for the kit's second angle: 13 green checks and nothing flagged."""
-    return choose_angle(pack, "A2", settings=fast_settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache"))
+    """The recorded draft for the kit's second angle: 13 green checks and nothing flagged. It is drafted in a state
+    folder of its own, so the run the command line reads still holds the first angle's draft."""
+    elsewhere = fast_settings(data_dir=tmp_path / "elsewhere", cache_dir=tmp_path / "cache")
+    save_pack(pack, elsewhere)
+    return choose_angle(pack, "A2", settings=elsewhere)
 
 
 # ---------------------------------------------------------------- run
@@ -126,7 +131,7 @@ def test_fr26_check_draft_against_a_review_pack_runs_the_code_checks_and_the_sec
     written = draft_file(tmp_path, as_written(other))  # without the angle and the link: both are optional
     capsys.readouterr()
 
-    code = main(["check-draft", str(next((tmp_path / "out").glob("*.json"))), written])
+    code = main(["check-draft", "--run", pack.run.run_id, written])
 
     out = capsys.readouterr().out
     assert code == 0 and "Second read: ran" in out and "Approval: nothing blocks it." in out
@@ -142,7 +147,7 @@ def test_fr26_the_draft_a_run_wrote_keeps_its_second_read_and_its_amber_claims_b
     written = draft_file(tmp_path, as_written(pack))
     capsys.readouterr()
 
-    code = main(["check-draft", str(next((tmp_path / "out").glob("*.json"))), written])
+    code = main(["check-draft", "--run", pack.run.run_id, written])
 
     out = capsys.readouterr().out
     assert code == 1 and "Second read: the run's, as this is the draft it wrote" in out
@@ -164,7 +169,7 @@ def test_fr26_a_red_sentence_blocks_approval_and_without_its_second_read_approva
     draft["body"][0] = {"text": "We guarantee more bookings next month.", "source_ids": ["call_999"]}
     capsys.readouterr()
 
-    code = main(["check-draft", str(next((tmp_path / "out").glob("*.json"))), draft_file(tmp_path, draft)])
+    code = main(["check-draft", "--run", pack.run.run_id, draft_file(tmp_path, draft)])
 
     out = capsys.readouterr().out
     assert code == 1 and "Second read: did not run" in out  # the fake provider has no answer for this draft
@@ -192,9 +197,56 @@ def test_fr26_a_draft_file_that_is_not_a_draft_cannot_start(tmp_path, capsys, co
     assert message in capsys.readouterr().err
 
 
-def test_fr26_options_for_a_folder_cannot_be_given_with_a_review_pack(tmp_path, capsys):
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["--run", "no-such-run"], "no stored run no-such-run"),
+        (["--run", "RUN", str(KIT_DIR)], "give no folder"),
+        (["--run", "RUN", "--audience", "Guesthouses"], "give no folder, --audience"),
+        ([], "give the folder"),
+    ],
+)
+def test_fr26_a_stored_run_is_checked_by_its_id_alone(tmp_path, capsys, args, message):
     _, pack, _ = run(tmp_path, str(KIT_DIR))
     written = draft_file(tmp_path, as_written(pack))
-    review_pack = str(next((tmp_path / "out").glob("*.json")))
-    assert main(["check-draft", review_pack, written, "--audience", "Guesthouses"]) == 2
-    assert "a review pack already holds its week" in capsys.readouterr().err
+    capsys.readouterr()
+    assert main(["check-draft", *[pack.run.run_id if arg == "RUN" else arg for arg in args], written]) == 2
+    assert message in capsys.readouterr().err
+
+
+def test_fr26_a_week_whose_voice_of_customer_failed_is_not_checked(tmp_path, capsys, monkeypatch):
+    _, pack, _ = run(tmp_path, str(KIT_DIR))
+    written = draft_file(tmp_path, as_written(second_angle(pack, tmp_path)))  # all green if checked
+    capsys.readouterr()
+
+    def fails(*args: object) -> None:
+        raise LLMUnavailableError("The model is not available right now.")
+
+    monkeypatch.setattr(pipeline, "voice_of_customer", fails)
+    assert main(["check-draft", str(KIT_DIR), written]) == 3  # without it, competitors named in calls are unknown
+    out = capsys.readouterr().out
+    assert "could not be compiled" in out and "not available" in out
+
+
+def test_fr26_a_draft_file_saved_with_a_byte_order_mark_is_read(tmp_path, capsys):
+    _, pack, _ = run(tmp_path, str(KIT_DIR))
+    path = tmp_path / "draft.json"
+    path.write_text(json.dumps(as_written(second_angle(pack, tmp_path))), encoding="utf-8-sig")  # as Notepad saves it
+    assert main(["check-draft", str(KIT_DIR), str(path)]) == 0
+
+
+def test_fr26_a_setting_that_cannot_be_read_stops_with_a_plain_message(monkeypatch, capsys):
+    monkeypatch.setenv("ATTEMPT_TIMEOUT_S", "soon")
+    assert main(["run", str(KIT_DIR)]) == 2
+    assert "a setting in the environment or the .env file is not valid" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("blocked", ["file", "database"])
+def test_fr34_a_state_that_cannot_be_written_stops_with_a_plain_message(tmp_path, monkeypatch, capsys, blocked):
+    if blocked == "file":  # the data folder's place is taken by a file
+        (tmp_path / "taken").write_text("", encoding="utf-8")
+        monkeypatch.setenv("DATA_DIR", str(tmp_path / "taken" / "data"))
+    else:  # the state file's place is taken by a folder: SQLite cannot open it
+        (tmp_path / "data" / "marketing_os.sqlite3").mkdir(parents=True)
+    assert main(["run", str(KIT_DIR), "--out", str(tmp_path / "out")]) == 4
+    assert "could not be read or written" in capsys.readouterr().err
