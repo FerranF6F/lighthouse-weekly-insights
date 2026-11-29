@@ -1326,3 +1326,14 @@ def test_fr33_an_edited_kit_draft_cannot_be_read_offline_so_approval_stays_block
     assert response.json()["message"].startswith("Approval stays blocked: the second read of your edited draft")
     assert "Try again" not in response.json()["message"]  # waiting does not give the offline model a recording
     assert runs.load_pack(run_id, settings).run.approved_at is None
+
+
+def test_fr01_a_sample_folder_is_never_named_by_its_drive_or_its_root(backend, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "kit").mkdir()
+    settings = fast_settings(data_dir=tmp_path / "data", sample_folders=(Path("kit"), tmp_path / "kit"))
+
+    names = [sample["name"] for sample in folders.sample_folders(settings)]
+
+    assert names[0] == "kit" and len(set(names)) == 2  # the same folder written two ways is told apart
+    assert not [name for name in names if ":" in name or name.startswith(("/", "\\"))]

@@ -38,16 +38,18 @@ def sample_folders(settings: Settings) -> list[dict[str, str]]:
 
 def _samples(settings: Settings) -> list[tuple[str, Path]]:
     """Each configured sample folder that exists, once, with its name: the last parts of its path, as few as tell it
-    apart from every other sample folder."""
+    apart from every other sample folder. A name never holds the drive or the root of an absolute path: two folders
+    that only those tell apart are numbered instead ("kit (2)")."""
     folders = list(dict.fromkeys(folder for folder in settings.sample_folders if folder.is_dir()))
-    named = []
+    parts = {folder: folder.parts[1:] if folder.anchor else folder.parts for folder in folders}
+    named: list[tuple[str, Path]] = []
     for folder in folders:
-        others = [other.parts for other in folders if other != folder]
-        size = next(
-            (size for size in range(1, len(folder.parts)) if all(o[-size:] != folder.parts[-size:] for o in others)),
-            len(folder.parts),
-        )
-        named.append(("/".join(folder.parts[-size:]), folder))
+        own, others = parts[folder], [parts[other] for other in folders if other != folder]
+        size = next((size for size in range(1, len(own)) if all(o[-size:] != own[-size:] for o in others)), len(own))
+        name = "/".join(own[-size:]) or folder.name
+        if any(name == earlier for earlier, _ in named):
+            name = f"{name} ({sum(earlier.startswith(name) for earlier, _ in named) + 1})"
+        named.append((name, folder))
     return named
 
 
@@ -84,9 +86,12 @@ def save_upload(files: list[tuple[str, bytes]], settings: Settings) -> str:
                 f'Two of the uploaded files are named "{name}". Keep one, or rename the other, and upload again.'
             )
         seen.add(name.casefold())
-    written = ""
     try:
         folder.mkdir(parents=True)
+    except OSError as error:  # nothing was made, so there is nothing to clean up
+        raise ValueError(f"The upload could not be saved on the server. {_UNSTORABLE}") from error
+    written = ""
+    try:
         for name, (_, content) in zip(names, files, strict=True):
             written = name
             _write_new(folder / name, content)
@@ -94,8 +99,7 @@ def save_upload(files: list[tuple[str, bytes]], settings: Settings) -> str:
         shutil.rmtree(folder, ignore_errors=True)  # a half-written upload is never kept, nor used
         if isinstance(error, ValueError):
             raise
-        what = f'The file "{_short(written)}"' if written else "The upload"
-        raise ValueError(f"{what} could not be saved on the server. {_UNSTORABLE}") from error
+        raise ValueError(f'The file "{_short(written)}" could not be saved on the server. {_UNSTORABLE}') from error
     return f"upload:{folder_id}"
 
 
@@ -137,7 +141,7 @@ def _file_name(name: str, folder: Path) -> str:
         )
     unusable = not base or base.split(".")[0].rstrip(" ").upper() in _DEVICES  # "nul.docx" is a device, not a file
     if unusable or (folder / base).resolve().parent != folder.resolve():
-        raise ValueError(f'The file name "{name}" cannot be used. Rename the file and upload the files again.')
+        raise ValueError(f'The file name "{_short(name)}" cannot be used. Rename the file and upload the files again.')
     return base
 
 
