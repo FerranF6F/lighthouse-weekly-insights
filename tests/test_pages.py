@@ -10,6 +10,7 @@ definition rather than taken from the code under test.
 from __future__ import annotations
 
 import colorsys
+import importlib.util
 import json
 import re
 import shutil
@@ -664,6 +665,9 @@ def free_port() -> int:
         return probe.getsockname()[1]
 
 
+NO_BROWSER = find_chrome() is None or importlib.util.find_spec("websockets") is None
+
+
 @pytest.fixture
 def served_kit(tmp_path, monkeypatch):
     """The app on a local port, with one kit run done, for a real browser to open."""
@@ -674,7 +678,9 @@ def served_kit(tmp_path, monkeypatch):
     server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=free_port(), log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
+    deadline = time.monotonic() + 20
     while not server.started:
+        assert time.monotonic() < deadline, "the server did not start"
         time.sleep(0.05)
     base = f"http://127.0.0.1:{server.config.port}"
     run_id = httpx.post(f"{base}/api/runs", data={"folder": "sample:kit", "cta_url": LINK}, timeout=60).json()
@@ -683,13 +689,14 @@ def served_kit(tmp_path, monkeypatch):
     thread.join(10)
 
 
+@pytest.mark.skipif(NO_BROWSER, reason="needs Chrome and the websockets package")
 def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requirement_id(served_kit, tmp_path):
     """A smoke test in a real browser: each page, rendered with its data at tablet width, fits its width and shows
-    no requirement id, no "null" and no "undefined". Skipped where there is no Chrome."""
+    no requirement id, no "null" and no "undefined"; the review screen draws its draft. Each page is opened from a
+    blank one, so that a page that only changes its address's hash is still loaded afresh."""
+    from websockets.sync import client as sync_client  # noqa: PLC0415 - only this test talks to a browser
+
     chrome = find_chrome()
-    if chrome is None:
-        pytest.skip("Chrome is not installed here")
-    sync_client = pytest.importorskip("websockets.sync.client")
     base, run_id = served_kit
     port = free_port()
     browser = subprocess.Popen(  # noqa: S603 - a fixed browser on this machine, with fixed arguments
@@ -716,9 +723,12 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
             for path in ["/", f"/#run={run_id}&folder=sample:kit", "/inbox", "/my-work", "/sources", "/signals"]:
                 for team in ("demand_generation", "product_marketing"):
                     joiner = "&" if "#" in path else "#"
+                    call("Page.navigate", url="about:blank")
                     call("Page.navigate", url=f"{base}{path}{joiner}team={team}")
                     width, inner, text = rendered(call)
                     assert width <= inner, (path, team, width)
+                    if "run=" in path and team == "demand_generation":  # the draft, its checks and the action
+                        assert "Sentence 1" in text and "Approve and export" in text and "Checks" in text
                     assert not REQUIREMENT_ID.search(text), (path, team)
                     assert not {"null", "undefined", "NaN"} & set(re.findall(r"\w+", text)), (path, team)
             side_by_side = (
@@ -728,6 +738,7 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
             )
             for width in (1280, 1440):  # with the sidebar open, the draft and its checks stay side by side
                 call("Emulation.setDeviceMetricsOverride", width=width, height=1000, deviceScaleFactor=1, mobile=False)
+                call("Page.navigate", url="about:blank")
                 call("Page.navigate", url=f"{base}/#run={run_id}&folder=sample:kit&team=demand_generation")
                 rendered(call)
                 result = call("Runtime.evaluate", expression=side_by_side, returnByValue=True)["result"]["value"]
