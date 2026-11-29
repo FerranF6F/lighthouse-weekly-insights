@@ -218,10 +218,17 @@ legend { padding: 0; font-weight: 600; color: var(--ink-strong); margin-bottom: 
 .check-row { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; margin: 0; cursor: pointer; color: var(--ink); }
 .check-row input { margin-top: 2px; }
 
-/* ---------------------------------------------------------------- status: an icon and a word, in its colour */
+/* ---------------------------------------------------------------- status: a pill with its tint, icon and word */
 
-.status { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; white-space: nowrap; }
-.status svg { width: 16px; height: 16px; flex: none; }
+/* Pills are for status only: a soft tint of the status colour, the status colour for the text and the icon, and the
+   word. Every ink passes AA on its tint (a test computes it). Nothing else is drawn as a pill but buttons. */
+.status { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 7px; border-radius: var(--radius-pill); font-size: 13px; font-weight: 600; line-height: 1.45; white-space: nowrap; }
+.status svg { width: 14px; height: 14px; flex: none; }
+.status.tone-red { background: var(--red-bg); }
+.status.tone-amber { background: var(--amber-bg); }
+.status.tone-warning { background: var(--warning-bg); }
+.status.tone-green { background: var(--green-bg); }
+.status.tone-neutral { background: var(--neutral-bg); }
 .tone-red { color: var(--red-ink); }
 .tone-amber { color: var(--amber-ink); }
 .tone-warning { color: var(--warning-ink); }

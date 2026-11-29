@@ -99,7 +99,7 @@ function icon(name, label = "") {
 // How every status a page shows looks: its tone, its word and its icon. Written as data (a test reads it), so each
 // status the server can send has all three. An overdue source is a warning: it never blocks anything.
 const STATES = {
-  "check": {"red": ["red", "Must change", "red"], "amber": ["amber", "Needs approval", "amber"], "warning": ["warning", "Check it", "warning"], "green": ["green", "Passes", "green"]},
+  "check": {"red": ["red", "Must change", "red"], "amber": ["amber", "Needs approval", "amber"], "warning": ["warning", "To check", "warning"], "green": ["green", "Passes", "green"]},
   "work": {"no_draft": ["red", "No draft", "red"], "draft_ready": ["warning", "Ready for review", "mail"], "waiting_on_others": ["amber", "Waiting on others", "clock"], "approved": ["green", "Approved", "green"]},
   "request": {"pending": ["amber", "Waiting", "clock"], "approved": ["green", "Approved", "green"], "rejected": ["red", "Rejected", "red"], "closed": ["neutral", "Closed", "neutral"]},
   "freshness": {"current": ["green", "Current", "green"], "due": ["neutral", "Due soon", "clock"], "overdue": ["warning", "Overdue", "warning"], "unknown": ["neutral", "Unknown", "neutral"]},

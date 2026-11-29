@@ -39,7 +39,7 @@ STATUS_ORDER = {CheckStatus.RED: 0, CheckStatus.AMBER: 1, CheckStatus.WARNING: 2
 STATUS_WORDS = {
     CheckStatus.RED: "Must change",
     CheckStatus.AMBER: "Needs approval",
-    CheckStatus.WARNING: "Check it",
+    CheckStatus.WARNING: "To check",
     CheckStatus.GREEN: "Passes",
 }
 CHECK_TITLES = {  # the plain title each kind of check is shown under, in the order the screen lists them
