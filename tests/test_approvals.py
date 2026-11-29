@@ -12,11 +12,11 @@ import threading
 
 import pytest
 
-from app.contracts import ApprovalRequest, CheckStatus
-from app.marketing_os import approvals
+from app.contracts import ApprovalRequest, CheckStatus, ReviewPack, RunRecord
+from app.marketing_os import approvals, runs
 
 from .checks_kit import APPROVAL_MODE_INDEX, BLOG_CHECK_4, BRIEF_OWNER, blog, checks_of, example_draft, run_checks
-from .conftest import fast_settings
+from .conftest import KIT_AS_OF, fast_settings
 
 
 def approve_all(settings, run_id: str = "run-1") -> None:
@@ -225,14 +225,43 @@ def test_fr30_the_inbox_lists_pending_requests_oldest_first_with_their_run(setti
     second = ask(settings, "run-2")
     decided = approvals.decide(ask(settings, "run-1", sentence="Another sentence.").id, "approved", settings)
 
-    assert approvals.inbox(settings) == [first, second]
-    assert approvals.inbox(settings, include_decided=True) == [first, second, decided]
-    assert [request.run_id for request in approvals.inbox(settings, include_decided=True)] == [
-        "run-1",
-        "run-2",
-        "run-1",
-    ]
-    assert approvals.get_request(second.id, settings) == second and approvals.get_request("none", settings) is None
+    everyone = approvals.inbox(settings)
+
+    assert everyone == [first, second, decided]  # pending first, then decided, each in the order asked
+    assert [request.run_id for request in everyone] == ["run-1", "run-2", "run-1"]
+    assert approvals.waiting(everyone, settings) == [first, second]
+
+
+def store_run(settings, run_id: str, approved: bool) -> None:
+    run = RunRecord(run_id=run_id, started_at=dt.datetime(2026, 11, 27, 9, 0, tzinfo=dt.UTC), as_of=KIT_AS_OF)
+    if approved:
+        run = run.model_copy(update={"approved_at": dt.datetime(2026, 11, 27, 10, 0, tzinfo=dt.UTC)})
+    runs.save_pack(ReviewPack(run=run), settings)
+
+
+def test_fr30_a_pending_request_of_a_run_approved_without_it_is_closed_and_waits_on_nobody(settings):
+    open_request = ask(settings, "run-open")
+    closed = ask(settings, "run-approved")
+    unstored = ask(settings, "run-not-stored")
+    store_run(settings, "run-open", approved=False)
+    store_run(settings, "run-approved", approved=True)
+
+    waiting = approvals.waiting(approvals.inbox(settings), settings)
+
+    assert waiting == [open_request, unstored]  # what the inbox lists and what My work counts
+    assert approvals.is_closed(closed, runs.load_pack("run-approved", settings).run)
+    assert not approvals.is_closed(open_request, runs.load_pack("run-open", settings).run)
+    assert not approvals.is_closed(unstored, None)
+    with pytest.raises(ValueError, match=f"^{approvals.CLOSED_WORDS}$"):
+        approvals.decide(closed.id, "approved", settings)
+    assert approvals.requests_for_run("run-approved", settings)[0].status == "pending"  # nothing was decided
+
+
+def test_fr30_a_decided_request_is_never_closed(settings):
+    decided = approvals.decide(ask(settings, "run-approved").id, "rejected", settings)
+    store_run(settings, "run-approved", approved=True)
+
+    assert not approvals.is_closed(decided, runs.load_pack("run-approved", settings).run)
 
 
 def test_fr30_the_inbox_keeps_the_requests_of_an_owner_by_any_of_its_names(settings):
@@ -256,7 +285,8 @@ def test_fr30_decisions_survive_a_restart(settings):
 
     restarted = fast_settings(data_dir=settings.data_dir)  # another process on the same data folder
 
-    assert approvals.inbox(restarted) == []
+    assert approvals.waiting(approvals.inbox(restarted), restarted) == []
+    assert [stored.status for stored in approvals.inbox(restarted)] == ["approved"]
     assert approvals.approved_check_ids("run-1", restarted) == {request.check_id}
 
 

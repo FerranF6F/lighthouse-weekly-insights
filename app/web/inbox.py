@@ -26,6 +26,7 @@ from .view import source_view
 
 PAGE = Path(__file__).with_name("inbox.html")
 APP_NAMES = {"weekly_email": "Weekly Insights"}  # the apps that ask for approval, by their id
+UNKNOWN = "There is no approval request with this id. Reload the inbox."
 
 
 class Decision(BaseModel):
@@ -46,34 +47,25 @@ def routes(settings: Settings) -> APIRouter:
     def requests(owner: Annotated[list[str] | None, Query()] = None, decided: bool = False) -> dict[str, Any]:
         """The requests waiting on a decision, oldest first, and the owners anyone asked. `owner` (it may be repeated)
         keeps the requests of an owner by any of its names; `decided=true` adds the decided and the closed ones."""
-        everyone = approvals.inbox(settings, include_decided=True)  # read once: the owners come from every request
-        candidates = [
-            request for request in approvals.of_owners(everyone, owner or []) if decided or is_pending(request)
-        ]
-        packs = {run_id: runs.load_pack(run_id, settings) for run_id in {request.run_id for request in candidates}}
-        views = [request_view(request, packs[request.run_id]) for request in candidates]
-        return {
-            "requests": sorted(  # what waits on a decision first; then the rest, in the order they were asked
-                (view for view in views if decided or view["status"] == "pending"),
-                key=lambda view: view["status"] != "pending",
-            ),
+        everyone = approvals.inbox(settings)  # read once: the owners come from every request
+        mine = approvals.of_owners(everyone, owner or [])
+        listed = mine if decided else approvals.waiting(mine, settings)
+        packs = {run_id: runs.load_pack(run_id, settings) for run_id in {request.run_id for request in listed}}
+        views = [request_view(request, packs[request.run_id]) for request in listed]
+        return {  # what waits on a decision first, then the closed and decided ones, each in the order asked
+            "requests": sorted(views, key=lambda view: view["status"] != "pending"),
             "owners": sorted({request.owner_team for request in everyone if request.owner_team}),
         }
 
     @router.post("/api/approvals/{request_id}/decision")
     def decide(request_id: str, decision: Decision) -> dict[str, Any]:
         """Approve or reject a pending request (FR-30). A decision stands: deciding again is refused with who
-        decided what and when, and of two decisions at the same time only one is recorded. A request whose run was
-        approved without it is closed and cannot be decided."""
-        request = approvals.get_request(request_id, settings)
-        if request is None:
-            raise HTTPException(404, "There is no approval request with this id. Reload the inbox.")
-        if closed(request, runs.load_pack(request.run_id, settings)):
-            raise HTTPException(409, CLOSED + " Reload the inbox.")
+        decided what and when, and of two decisions at the same time only one is recorded. A closed request, whose
+        run was approved without it, cannot be decided."""
         try:
             decided = approvals.decide(request_id, decision.status, settings)
         except KeyError as error:
-            raise HTTPException(404, "There is no approval request with this id. Reload the inbox.") from error
+            raise HTTPException(404, UNKNOWN) from error
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
         return {"request": decided.model_dump(mode="json")}
@@ -81,26 +73,14 @@ def routes(settings: Settings) -> APIRouter:
     return router
 
 
-CLOSED = "Closed: the run was approved without this sentence, so nothing waits on this decision."
-
-
-def is_pending(request: ApprovalRequest) -> bool:
-    return request.status == "pending"
-
-
-def closed(request: ApprovalRequest, pack: ReviewPack | None) -> bool:
-    """A request still pending whose run was approved without it: its sentence will never be sent, and approving it
-    now would approve words no draft holds."""
-    return is_pending(request) and pack is not None and pack.run.approved_at is not None
-
-
 def request_view(request: ApprovalRequest, pack: ReviewPack | None) -> dict[str, Any]:
     """One request as the inbox shows it: the claim, the sentence, its sources with their text, who asked for which
     run and when, and where it stands: pending, approved, rejected, or closed when its run was approved without it."""
-    status = "closed" if closed(request, pack) else request.status
+    closed = approvals.is_closed(request, pack.run if pack else None)
+    status = "closed" if closed else request.status
     texts = {text.id: text for text in pack.source_texts} if pack else {}
     if status == "closed":
-        decided = CLOSED
+        decided = approvals.CLOSED_WORDS
     elif status == "pending":
         decided = ""
     else:

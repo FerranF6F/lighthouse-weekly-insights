@@ -30,7 +30,7 @@ from ..contracts import (
     SourceText,
 )
 from ..marketing_os.approvals import decision_words
-from .edits import draft_key
+from .edits import draft_key, sentence_of
 
 STATUS_ORDER = {CheckStatus.RED: 0, CheckStatus.AMBER: 1, CheckStatus.WARNING: 2, CheckStatus.GREEN: 3}
 STATUS_WORDS = {
@@ -299,10 +299,13 @@ def _freshness_note(status: Freshness, rhythm: str, owner: str) -> str:
 # ---------------------------------------------------------------- the checks
 
 
-def checks_view(result: CheckResult, requests: list[ApprovalRequest], approved: frozenset[str]) -> dict[str, Any]:
+def checks_view(
+    result: CheckResult, requests: list[ApprovalRequest], approved: frozenset[str], draft: Draft | None = None
+) -> dict[str, Any]:
     """The checks of the owner's current draft, most serious first, each with what to do and, for an amber claim,
-    where its approval request stands; and whether approval is blocked, in plain words (FR-20, FR-22, FR-24)."""
-    by_check = {request.check_id: request for request in requests}
+    where its approval request stands; and whether approval is blocked, in plain words (FR-20, FR-22, FR-24, FR-30).
+    `draft` is the draft the checks are about, so a rejected sentence moved in it shows as rejected."""
+    by_check = _requests_of(result, requests, draft)
     blocking = result.blocking(approved)
     blocking_ids = {check.id for check in blocking}
     shown = sorted(  # by the colour shown, so an approved claim counts and sorts as green
@@ -316,6 +319,25 @@ def checks_view(result: CheckResult, requests: list[ApprovalRequest], approved: 
         "blocked": bool(blocking),
         "approve_label": approve_label(blocking, by_check),
     }
+
+
+def _requests_of(
+    result: CheckResult, requests: list[ApprovalRequest], draft: Draft | None
+) -> dict[str, ApprovalRequest]:
+    """The approval request each check stands on: its own; or, for an amber claim with none, a rejected request of the
+    same claim in the same sentence. Moving a sentence gives its check another id, but its owner rejected these words
+    in this run, and asking again would only be refused (`approvals.request_approval`), so it shows as rejected."""
+    by_check = {request.check_id: request for request in requests}
+    rejected = {(request.claim, request.sentence): request for request in requests if request.status == "rejected"}
+    if draft is None or not rejected:
+        return by_check
+    for check in result.checks:
+        if check.status is CheckStatus.AMBER and check.id not in by_check:
+            sentence, _ = sentence_of(draft, check)
+            match = rejected.get((check.span or sentence, sentence))  # the claim as a request names it
+            if match is not None:
+                by_check[check.id] = match
+    return by_check
 
 
 def part_label(part: str, index: int | None) -> str:

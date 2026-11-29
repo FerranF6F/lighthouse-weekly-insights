@@ -69,7 +69,8 @@ wording before "in the first six months", gets the rest of the line added.
 and the pre-send checklist are read from the rules asset, not written in code. Checklist items and format rules the app
 cannot check (for example "sentence case") are listed as manual, in the owner's checklist. Code decides which items
 the app checks, from a closed list of the checks it runs; any other item is manual, whatever the model says, and every
-checklist item of the rules document appears in the owner's checklist (D-36). Acceptance: changing a limit in a rules
+checklist item of the rules document appears in the owner's checklist, except a line removed as an instruction
+(FR-08), which is shown in the "ignored" list instead (D-36). Acceptance: changing a limit in a rules
 variant changes the check without code changes; "every link opens the right page" stays manual.
 
 **FR-04 · Every source shows its freshness and owner.** Status is current, due or overdue from its last update, its

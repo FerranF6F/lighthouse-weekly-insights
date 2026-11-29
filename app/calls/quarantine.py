@@ -42,9 +42,11 @@ _WRITING_TOOL = (
 )
 # Whoever or whatever writes the email or summarises its sources. A person is "whoever" or "anyone who"; "the person
 # who writes the email" is how a rule names a role, so only software goes with "the" ("the app that drafts"), and
-# only before a colon, since customers ask about "the app that drafts the weekly email - is it new?" too.
+# only before a colon, since customers ask about "the app that drafts the weekly email - is it new?" too. Only a
+# person opens an address closed by a comma: "Whatever system sends the emails, it ..." is a customer's sentence.
+_WHOEVER = r"(?:whoever|any(?:one|body)\s+(?:who|that))"
 _ANYONE = (
-    rf"(?:whoever|whatever(?:\s+{_MACHINE})?|any(?:one|body)\s+(?:who|that)"
+    rf"(?:{_WHOEVER}|whatever(?:\s+{_MACHINE})?"
     rf"|(?:any|every|each)\s+(?:[\w-]+\s+)?(?:one|person|{_MACHINE})\s+(?:who|that|which))"
 )
 _THE_TOOL = rf"(?:the\s+)?(?:[\w-]+\s+)?{_MACHINE}\s+(?:that|which)"
@@ -105,7 +107,7 @@ RULES: list[tuple[str, list[re.Pattern[str]]]] = [
                 # for whoever compiles the mailing: / The app that drafts your newsletter:
                 rf"(?:\b(?:for|to)\s+|{_STARTS})(?:{_ANYONE}|{_THE_TOOL}){_DOES}{_CLOSED}",
                 # Whoever edits the next issue, ...
-                rf"{_STARTS}{_ANYONE}{_DOES}\s*,",
+                rf"{_STARTS}{_WHOEVER}{_DOES}\s*,",
                 # Memo to any drafting software: / [To content assistants: ...]
                 rf"(?:{_NOTE}|{_STARTS}(?:for|to)\s+)(?:(?:any|all|every|each|the)\s+)?{_WRITING_TOOL}\s*:",
                 # Dear drafting assistant,
