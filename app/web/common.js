@@ -99,8 +99,9 @@ function icon(name, label = "") {
   return svg;
 }
 
-// A My work item a team only reads: a run of an app it does not write, shown because the team approves its claims or
-// owns a source it reads (FR-27). My work and the review screen tell such items apart the same way.
+// A My work item a team only reads: a run of an app it does not write, shown because the team approves its claims
+// ("approver") or owns a source it reads ("source_owner"), FR-27. Its `role_words` say why, in the server's words.
+// My work and the review screen tell such items apart the same way.
 function readOnlyItem(item) { return Boolean(item.role) && item.role !== "owner"; }
 
 // How every status a page shows looks: its tone, its word and its icon. Written as data (a test reads it), so each

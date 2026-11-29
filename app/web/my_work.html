@@ -127,7 +127,7 @@ function weekRows({ latest: item, earlier }) {
   const week = el("time", { datetime: item.as_of || "" }, item.as_of ? formatDate(item.as_of, true) : "");
   const reader = readOnlyItem(item);
   const under = [subtitle(item) ? el("div", { class: "muted small" }, subtitle(item)) : null,
-    reader && item.reason ? el("div", { class: "reason" }, item.reason) : null];
+    reader && item.role_words ? el("div", { class: "reason" }, item.role_words) : null];
   const cells = [under, week, standing(item), waits(item), actionFor(item)];
   if (!earlier.length) return [el("tr", { class: reader ? "reader" : null }, el("td", {}, el("b", {}, appName(item.app)), cells[0]), cells.slice(1).map((cell) => el("td", {}, cell)))];
   const [row, detail] = rowThatOpens(appName(item.app), cells,

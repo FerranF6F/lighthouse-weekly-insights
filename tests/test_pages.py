@@ -600,7 +600,7 @@ def test_fr27_my_work_lists_the_runs_a_team_only_reads_after_its_own_quieter_and
         "...rows.filter((row) => !readOnlyItem(row.latest)), ...rows.filter((row) => readOnlyItem(row.latest))"
         in script
     )
-    assert 'reader && item.reason ? el("div", { class: "reason" }, item.reason) : null' in script  # why it sees it
+    assert 'reader && item.role_words ? el("div", { class: "reason" }, item.role_words) : null' in script  # as sent
     assert '"View", el("span", { class: "visually-hidden" }, " read-only")' in script  # opens the review read-only
     assert ".work-table tr.reader td { color: var(--ink-mid); }" in page  # quieter than the team's own
 
@@ -612,6 +612,7 @@ def test_fr27_the_review_opens_read_only_for_a_team_my_work_lists_the_run_for(cl
 
     assert 'startShell({ app: "weekly_email", title: "Weekly Insights", reads: readsRun' in script
     assert "entry.run_id === runId && readOnlyItem(entry)" in script  # only a run My work lists for the team
+    assert "why: item.role_words" in script  # why the team sees it, in the server's words
     for hidden in ("#new-run", "#edit-hint", "#approve", "#approve-reasons", "#rerun", ".angle-line details"):
         assert f"body.reading {hidden}" in page  # nothing that changes the run
     assert "body.reading .finding-actions .button { display: none; }" in page  # no Ask; "Show in the draft" stays

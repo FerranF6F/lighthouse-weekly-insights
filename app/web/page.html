@@ -283,7 +283,7 @@
 "use strict";
 // $, el, fill, api, setStatus, icon, chip, callout, sourceList and the shell come from common.js.
 
-const state = { folder: "", pack: null, texts: null, checks: null, sequence: 0, timer: null, busy: false, reading: "" };
+const state = { folder: "", pack: null, texts: null, checks: null, sequence: 0, timer: null, busy: false, reading: null };
 
 function setBusy(busy) {
   state.busy = busy;
@@ -791,8 +791,7 @@ async function readsRun(team) {
   const item = (work.items || []).find((entry) => entry.run_id === runId && readOnlyItem(entry));
   if (!item || shell.team !== team) return false;
   const writers = shell.teams.filter((other) => other.apps.includes("weekly_email")).map((other) => other.name);
-  const reason = (item.reason || `${team.name} sees this email`).replace(/\.$/, "");
-  state.reading = `Read-only. ${reason}. ${writers.length ? writers.join(", ") : "Another team"} writes and sends this email.`;
+  state.reading = { why: item.role_words || "", writers: writers.length ? `Written and sent by ${writers.join(", ")}.` : "" };
   applyReading();
   return true;
 }
@@ -800,7 +799,8 @@ async function readsRun(team) {
 function applyReading() {
   const reading = Boolean(state.reading);
   document.body.classList.toggle("reading", reading);
-  fill($("reading"), reading ? [icon("lock"), el("span", {}, state.reading)] : null);
+  fill($("reading"), reading ? [icon("lock"), el("span", {}, el("b", {}, "Read-only"), state.reading.why ? ` · ${state.reading.why}` : "",
+    state.reading.writers ? el("span", { class: "muted" }, ` · ${state.reading.writers}`) : null)] : null);
   $("reading").hidden = !reading;
   document.querySelectorAll("#draft textarea").forEach((input) => { input.readOnly = reading; });
   if (reading) document.querySelectorAll("#assets select, .angle input").forEach((input) => { input.disabled = true; });
@@ -808,7 +808,7 @@ function applyReading() {
 
 // A team that writes the email, chosen after one that only read it, gets every action back.
 function writesRun(team) {
-  if (state.reading && (!team || team.apps.includes("weekly_email"))) { state.reading = ""; applyReading(); reopen(); }
+  if (state.reading && (!team || team.apps.includes("weekly_email"))) { state.reading = null; applyReading(); reopen(); }
 }
 
 startShell({ app: "weekly_email", title: "Weekly Insights", reads: readsRun, onTeam: writesRun });
