@@ -403,6 +403,19 @@ def test_fr01_a_spreadsheet_of_dated_texts_that_are_not_conversations_is_not_con
     assert "a column of dates" in asset.role_reason and "pick its role" in asset.role_reason.lower()
 
 
+def test_fr01_a_call_like_column_name_alone_is_not_a_call_export(tmp_path):
+    workbook = Workbook()
+    workbook.active.append(["Rep", "Region", "Target"])
+    for name in ("Lee", "Kim", "Ana"):
+        workbook.active.append([name, "North", "Twelve new hotels this quarter."])
+    workbook.save(str(tmp_path / "targets.xlsx"))
+
+    [asset] = read_assets(tmp_path)
+
+    assert (asset.role, asset.role_confident) == (AssetRole.NOT_EMAIL_ASSET, False)
+    assert "column names about calls" in asset.role_reason and "alone is not enough to tell" in asset.role_reason
+
+
 def test_fr01_a_dated_agenda_is_reported_as_not_an_email_asset(tmp_path):
     """A heading with a date is the agenda's only sign of anything, and alone it is no sign of call transcripts."""
     write_docx(
@@ -420,7 +433,7 @@ def test_fr01_a_dated_agenda_is_reported_as_not_an_email_asset(tmp_path):
     assert [item.kind for item in ignored_assets([asset])] == [IgnoredKind.NOT_EMAIL_ASSET]
 
 
-def test_fr01_the_red_team_agenda_and_calendar_are_not_email_assets_and_the_week_is_recognised(tmp_path):
+def test_fr01_the_red_team_agenda_and_calendar_are_not_email_assets_and_the_week_is_recognised():
     """Red-team case A5: the six email assets are sure of their roles, the agenda and the events calendar are set
     aside as not email assets."""
     roles = {

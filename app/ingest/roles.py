@@ -312,9 +312,9 @@ def _decide(
             reason = "Not sure what this is: it has too little structure to tell. Pick its role."
             return AssetRole.UNKNOWN, False, reason
         why = nothing_found
-        if set_aside:  # one at most: a document shows only transcript signs, a spreadsheet only export signs
-            [(role, sign)] = set_aside.items()
-            why = f"the only thing it shares with {ROLE_NAMES[role]} is {sign}, which agendas and calendars have too"
+        if set_aside:  # one at most today: a document shows only transcript signs, a spreadsheet only export signs
+            role, sign = next(iter(set_aside.items()))
+            why = f"the only thing it shares with {ROLE_NAMES[role]} is {sign}, which alone is not enough to tell"
         return AssetRole.NOT_EMAIL_ASSET, False, f"Probably not an email asset: {why}. Confirm, or pick its role."
     (best, best_signs), *others = ranked
     runner_up = len(others[0][1]) if others else 0
