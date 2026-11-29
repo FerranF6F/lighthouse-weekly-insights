@@ -21,7 +21,7 @@ purpose too: without it no segment filter would apply, which would be looser.
 from __future__ import annotations
 
 from ..contracts import IgnoredKind, InstructionFlag, ProductFact
-from ..text import carries_on, is_verbatim
+from ..text import is_verbatim, with_neighbours
 from .answer import InstructionLineAnswer, KnowledgeAnswer
 from .verify import Document, Verifier, unquote
 
@@ -69,22 +69,10 @@ def removed_lines(flags: list[InstructionFlag], documents: list[Document]) -> se
     for document in documents:
         for section in document.asset.sections:
             found = {n for n, line in enumerate(section.lines) if (section.id, line) in flagged}
-            removed |= {(section.id, section.lines[n]) for n in _with_neighbours(section.lines, found)}
+            removed |= {(section.id, section.lines[n]) for n in with_neighbours(section.lines, found)}
             if (section.id, section.heading) in flagged:
                 removed.add((section.id, section.heading))
     return removed
-
-
-def _with_neighbours(texts: list[str], removed: set[int]) -> set[int]:
-    """The rule of `app.calls.quarantine.with_neighbours`, which this shared service may not import: the removed
-    positions with the line just before and just after each one when the two are parts of one sentence."""
-    taken = set(removed)
-    for n in removed:
-        if n > 0 and carries_on(texts[n - 1], texts[n]):
-            taken.add(n - 1)
-        if n + 1 < len(texts) and carries_on(texts[n], texts[n + 1]):
-            taken.add(n + 1)
-    return taken
 
 
 def after_removal(document: Document, removed: set[Line]) -> Document:

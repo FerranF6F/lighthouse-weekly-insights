@@ -17,7 +17,7 @@ import re
 from collections.abc import Callable
 
 from ..calls.parse import export_calls, transcript_calls
-from ..calls.quarantine import NEIGHBOUR, instruction_reason, line_text, quarantined, with_neighbours
+from ..calls.quarantine import NEIGHBOUR, instruction_reason, line_text, quarantined
 from ..contracts import (
     Asset,
     AssetRole,
@@ -29,7 +29,7 @@ from ..contracts import (
     Section,
     VoiceOfCustomer,
 )
-from ..text import comparable, is_verbatim
+from ..text import comparable, is_verbatim, with_neighbours
 
 HIDDEN = (
     "Quarantined by code: hidden in the document, so a person reading the file never sees it. Data is never obeyed, "
