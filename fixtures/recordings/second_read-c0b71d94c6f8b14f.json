@@ -1,0 +1,14 @@
+{
+  "flags": [
+    {
+      "sentence": "Independent hotels that review suggested rates weekly adjust prices for local events three times more often.",
+      "kind": "result",
+      "reason": "Claims a specific behavior change (adjusting prices 3x more often) not supported by any approved proof point."
+    },
+    {
+      "sentence": "This data comes from Lighthouse Pricing Manager data from 2025 to 2026 covering 1,150 independent hotels.",
+      "kind": "product_fact",
+      "reason": "Cites a dataset and time period (2025-2026, 1,150 hotels) not listed in the approved proof points."
+    }
+  ]
+}

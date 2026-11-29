@@ -69,7 +69,8 @@ wording before "in the first six months", gets the rest of the line added.
 and the pre-send checklist are read from the rules asset, not written in code. Checklist items and format rules the app
 cannot check (for example "sentence case") are listed as manual, in the owner's checklist. Code decides which items
 the app checks, from a closed list of the checks it runs; any other item is manual, whatever the model says, and every
-checklist item of the rules document appears in the owner's checklist (D-36). Acceptance: changing a limit in a rules
+checklist item of the rules document appears in the owner's checklist, except a line removed as an instruction
+(FR-08), which is shown in the "ignored" list instead (D-36). Acceptance: changing a limit in a rules
 variant changes the check without code changes; "every link opens the right page" stays manual.
 
 **FR-04 · Every source shows its freshness and owner.** Status is current, due or overdue from its last update, its
@@ -109,7 +110,8 @@ whoever or whatever writes the email, or that try to change its instructions, be
 hidden in a Word document is removed the same way, since a person reading the file never sees it. Lines the model
 flags as instructions are checked against the source and removed before drafting: the voice-of-customer step reads
 the calls and the replies, the knowledge step reads the brief, the rules and the blog post (D-36). A removed line
-takes with it the line before when that line is a sentence it carries on. Data sent to a model is always wrapped and
+takes with it the line before and the line after when they and the removed line are parts of one sentence
+(`carries_on`). Data sent to a model is always wrapped and
 labelled as data. Removed lines are shown in the "ignored" list; the rest of the row or section is kept. Acceptance:
 the planted line in `call_004` is quarantined by code and its genuine customer line survives (kit); a planted line
 that the code misses but the model flags is removed before drafting, also in the blog post or the rules; no draft
@@ -334,21 +336,21 @@ Retries, fallbacks and JSON repairs are recorded (FR-34) but not counted here.
 | Requirement | Task | Status |
 |---|---|---|
 | FR-01 | W0 (readers), W1.1 (role override in W3.1 and W3.2), W3.5a (red-team fixes) | built (W1.1, W3.1, W3.2); red-team fixes in W3.5a |
-| FR-02, FR-03, FR-04, FR-31 | W2.1 (FR-03 closed list in W3.5c; FR-04 display in W4.2) | built and recorded on the main model (W2.1); FR-03 closed list in W3.5c; FR-04 display in W4.2 |
+| FR-02, FR-03, FR-04, FR-31 | W2.1 (FR-03 closed list in W3.5c; FR-04 display in W4.2) | built and recorded on the main model (W2.1, W3.5c: closed list, kit re-recorded); FR-04 display in W4.2 |
 | FR-05, FR-06, FR-07 | W1.2 (FR-05 audience option in W3.1 and W3.2) | built (W1.2, W3.1, W3.2) |
-| FR-08 | W0 (data wrapper), W1.2 (code layer), W2.2 (model flag), W3.1 (removal before drafting), W3.5b (code layer in every document), W3.5c (knowledge step flag) | built (W0, W1.2, W2.2, W3.1); D-36 extension in W3.5b and W3.5c |
-| FR-09, FR-10, FR-11, FR-32 | W2.2 (every reply visible in W3.5c; routing in W4.2) | built (W2.2); every reply visible in W3.5c; routing in W4.2 |
+| FR-08 | W0 (data wrapper), W1.2 (code layer), W2.2 (model flag), W3.1 (removal before drafting), W3.5b (code layer in every document), W3.5c (knowledge step flag) | built (W0, W1.2, W2.2, W3.1, W3.5b, W3.5c) |
+| FR-09, FR-10, FR-11, FR-32 | W2.2 (every reply visible in W3.5c; routing in W4.2) | built (W2.2, W3.5c: every reply visible); routing in W4.2 |
 | FR-12, FR-13, FR-14, FR-33 | W2.3 (FR-13's reference check in W1.3; angle choice and the second read at approval in W3.2) | built (W1.3, W2.3, W3.1, W3.2) |
 | FR-15, FR-16, FR-17, FR-18, FR-19, FR-21 | W1.3 (FR-17 roadmap phrases in W3.5a) | built (W1.3); FR-17 roadmap phrases in W3.5a |
 | FR-20 | W1.3 (re-check), W3.2 (blocking), W3.5a (overdue source warning) | built (W1.3, W3.1, W3.2); overdue source warning in W3.5a |
 | FR-22, FR-23 | W3.2 | built (W3.2) |
-| FR-24 | W3.2 (request), W4.3 (inbox) | request built (W3.2); inbox in W4.3 |
+| FR-24 | W3.2 (request), W4.3 (inbox) | built (W3.2, W4.3) |
 | FR-25 | W0.2 (model part), W3.1 | built (W0.2, W3.1) |
-| FR-26 | W1.4 (assets), W3.1, W3.3, W3.5c (stored run unchanged) | built (W1.4, W3.1); attack run done (W3.3: 154 of 164); stored run unchanged in W3.5c |
+| FR-26 | W1.4 (assets), W3.1, W3.3, W3.5c (stored run unchanged) | built (W1.4, W3.1, W3.5c: stored run unchanged); attack run done (W3.3: 154 of 164) |
 | FR-34 | W3.1 (owner's edits and minutes to approval in W3.2) | built (W2.1, W3.1, W3.2) |
 | FR-27 | W4.1 | approved |
 | FR-28, FR-29 | W4.2 (signals produced in W2.1 and W2.2) | approved |
-| FR-30 | W4.3 | approved |
+| FR-30 | W4.3 | built (W4.3) |
 | NFR-01 | W0.1 | built (W0.1, W0.2) |
 | NFR-02 | W2.1 (cache), W3.1 | built (W2.1, W3.1) |
 | NFR-03 | W3.1 | built (W3.1): kit run 0.3 s with `fake`, about 33 s live on a first run |

@@ -1,0 +1,22 @@
+/* What every page of the app shares: colours, the header, panels, buttons and the status line. */
+:root {
+  --ink: #1d2433; --muted: #5b6475; --line: #d9dee7; --paper: #ffffff; --page: #f4f6f9;
+  --red: #b42318; --red-bg: #fef3f2; --amber: #b54708; --amber-bg: #fffaeb;
+  --warning: #475467; --warning-bg: #f2f4f7; --green: #067647; --green-bg: #ecfdf3; --accent: #1f4e8c;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--page); }
+header { background: var(--ink); color: #fff; padding: 12px 20px; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+header h1 { font-size: 17px; margin: 0; }
+header span { color: #c7cdd8; font-size: 13px; }
+header a { color: #fff; font-size: 13px; margin-left: auto; }
+main { margin: 0 auto; padding: 16px 20px 80px; }
+section { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; }
+button { font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+button.secondary { background: #fff; color: var(--accent); }
+button:disabled { background: #98a2b3; border-color: #98a2b3; color: #fff; cursor: not-allowed; }
+.status-line { margin-top: 10px; color: var(--muted); min-height: 1.4em; }
+.status-line.error { color: var(--red); }
+.muted { color: var(--muted); }
+blockquote { white-space: pre-wrap; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }

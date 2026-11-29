@@ -1,8 +1,10 @@
-"""The review screen and its API (FR-01, FR-05, FR-12, FR-20, FR-22, FR-23, FR-24, FR-33, FR-34), task W3.2.
+"""The review screen and its API (FR-01, FR-05, FR-12, FR-20, FR-22, FR-23, FR-24, FR-33, FR-34), task W3.2, and the
+approvals inbox (FR-24, FR-30), task W4.3.
 
 The routes run through FastAPI's test client. The pipeline and the run records are W3.1's; here they are stand-ins
 that return review packs built by hand from the kit's reference draft (`tests/checks_kit.py`). The re-check is the
-real checker, so editing a sentence gives the checks the app would give.
+real checker, so editing a sentence gives the checks the app would give. A few tests run the real pipeline instead:
+on a pack stored by hand (a restart), or on the kit with the recorded model answers.
 """
 
 from __future__ import annotations
@@ -10,6 +12,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -250,7 +253,7 @@ def texts(**changes: Any) -> dict[str, Any]:
 
 
 def approve_all(settings, run_id: str = "run-1") -> None:
-    """The owner approves every pending request of the run, as the inbox will (W4.3)."""
+    """The owner approves every pending request of the run, as the inbox does."""
     for request in approvals.requests_for_run(run_id, settings):
         if request.status == "pending":
             approvals.decide(request.id, "approved", settings)
@@ -595,8 +598,8 @@ def test_fr20_an_approved_claim_no_longer_blocks(client, backend, settings):
     response = client.post(f"/api/runs/{run_id}/approve", json=texts())
 
     assert response.status_code == 200 and response.json()["approved"] is True
-    amber = next(check for check in response.json()["checks"]["checks"] if check["status"] == "amber")
-    assert (amber["blocks"], amber["status_words"]) == (False, "Approved by its owner")
+    claim = next(check for check in response.json()["checks"]["checks"] if check["requirement"] == "FR-18")
+    assert (claim["status"], claim["blocks"], claim["status_words"]) == ("green", False, "Approved by its owner")
 
 
 def test_fr20_editing_an_approved_sentence_opens_it_again(client, backend, settings):
@@ -689,6 +692,331 @@ def test_fr24_only_an_amber_claim_of_the_current_draft_can_be_sent(client, setti
     stale = client.post(f"/api/runs/{run_id}/ask", json={"check_id": amber_id(screen["checks"]), "texts": edited})
     assert stale.status_code == 409 and "no longer in the draft" in stale.json()["detail"]
     assert approvals.requests_for_run(run_id, settings) == []
+
+
+# ---------------------------------------------------------------- the approvals inbox (FR-24, FR-30)
+
+
+def ask_owner(client: TestClient, run_id: str, check_id: str, sent: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Ask PMM from the review screen, as the owner does, and return the request."""
+    response = client.post(f"/api/runs/{run_id}/ask", json={"check_id": check_id, "texts": sent or texts()})
+    assert response.status_code == 200, response.text
+    return response.json()["request"]
+
+
+def inbox(client: TestClient, **params: Any) -> dict[str, Any]:
+    response = client.get("/api/approvals", params=params)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def decide(client: TestClient, request_id: str, status: str):
+    return client.post(f"/api/approvals/{request_id}/decision", json={"status": status})
+
+
+def claim_of(checks: dict[str, Any], check_id: str) -> dict[str, Any]:
+    return next(check for check in checks["checks"] if check["id"] == check_id)
+
+
+def test_fr24_the_request_reaches_the_inbox_with_the_claim_the_sentence_and_its_sources(client):
+    screen = start(client)
+    request = ask_owner(client, "run-1", amber_id(screen["checks"]))
+
+    (item,) = inbox(client)["requests"]
+
+    assert (item["id"], item["claim"], item["sentence"]) == (
+        request["id"],
+        "Approval mode",
+        example_draft().body[APPROVAL_MODE_INDEX].text,
+    )
+    (source,) = item["sources"]
+    assert source["id"] == blog(BLOG_CHECK_4) and source["label"].startswith("blog post: 4.") and source["text"]
+
+
+def test_fr30_the_inbox_says_who_asked_for_which_run_and_when(client):
+    screen = start(client)
+    ask_owner(client, "run-1", amber_id(screen["checks"]))
+
+    listed = inbox(client)
+    (item,) = listed["requests"]
+
+    assert (item["status"], item["owner"], item["asked_by"], item["decided"]) == (
+        "pending",
+        BRIEF_OWNER,
+        "Weekly Insights",
+        "",
+    )
+    assert item["run"] == {
+        "id": "run-1",
+        "found": True,
+        "note": "",
+        "as_of": KIT_AS_OF.isoformat(),
+        "subject": example_draft().subject.text,
+        "link": "/#run=run-1",
+    }
+    assert re.fullmatch(r"\d{1,2} [A-Z][a-z]+ \d{4} at \d\d:\d\d UTC", item["asked"])
+    assert listed["owners"] == [BRIEF_OWNER]
+
+
+def test_fr30_the_inbox_keeps_an_owners_requests_and_shows_decided_ones_on_request(client):
+    screen = start(client)
+    request = ask_owner(client, "run-1", amber_id(screen["checks"]))
+
+    for_pmm = inbox(client, owner="PMM")["requests"]
+    for_sales = inbox(client, owner="Sales enablement")["requests"]
+    for_either = inbox(client, owner=["Sales enablement", "pmm"])["requests"]
+    decide(client, request["id"], "approved")
+
+    assert [item["id"] for item in for_pmm] == [item["id"] for item in for_either] == [request["id"]]
+    assert for_sales == [] and inbox(client)["requests"] == []
+    (decided,) = inbox(client, decided="true")["requests"]
+    assert decided["status"] == "approved"
+    assert decided["decided"].startswith(f"{BRIEF_OWNER} approved this sentence on ")
+
+
+def test_fr30_once_pmm_approves_the_claim_is_green_and_the_draft_can_be_approved(client, backend):
+    screen = start(client)
+    request = ask_owner(client, "run-1", amber_id(screen["checks"]))
+
+    decided = decide(client, request["id"], "approved")
+    reloaded = client.get("/api/runs/run-1").json()["checks"]  # the owner reloads the review
+    answer = client.post("/api/runs/run-1/approve", json=texts())
+
+    assert decided.status_code == 200 and decided.json()["request"]["status"] == "approved"
+    claim = claim_of(reloaded, request["check_id"])
+    assert (claim["status"], claim["status_words"], claim["blocks"]) == ("green", "Approved by its owner", False)
+    assert claim["request"]["words"].startswith(f"{BRIEF_OWNER} approved this sentence on ")
+    assert claim["next_step"] == "" and claim["reason"]  # nothing left to do, and still why it needed approval
+    assert (reloaded["counts"]["amber"], reloaded["blocked"], reloaded["approve_label"]) == (
+        0,
+        False,
+        "Approve and export",
+    )
+    assert answer.status_code == 200 and answer.json()["approved"] is True and len(backend.approvals) == 1
+
+
+def test_fr30_a_rejection_keeps_approval_blocked_and_tells_the_owner_to_rewrite(client, backend):
+    screen = start(client)
+    request = ask_owner(client, "run-1", amber_id(screen["checks"]))
+
+    decide(client, request["id"], "rejected")
+    reloaded = client.get("/api/runs/run-1").json()["checks"]
+    answer = client.post("/api/runs/run-1/approve", json=texts())
+
+    claim = claim_of(reloaded, request["check_id"])
+    assert (claim["status"], claim["status_words"], claim["blocks"], claim["can_ask"]) == (
+        "amber",
+        "Rejected by its owner",
+        True,
+        False,
+    )
+    assert claim["request"]["words"].startswith(f"{BRIEF_OWNER} rejected this sentence on ")
+    assert claim["next_step"].startswith("Rewrite or remove this sentence")
+    assert reloaded["approve_label"] == f"Approve and export: blocked, 1 claim rejected by {BRIEF_OWNER}: rewrite it"
+    assert answer.status_code == 409 and answer.json()["message"] == reloaded["approve_label"]
+    assert backend.approvals == []
+
+
+def test_fr30_asking_again_after_a_rejection_reopens_nothing(client, settings):
+    screen = start(client)
+    request = ask_owner(client, "run-1", amber_id(screen["checks"]))
+    decide(client, request["id"], "rejected")
+
+    again = client.post("/api/runs/run-1/ask", json={"check_id": request["check_id"], "texts": texts()})
+
+    assert again.status_code == 409
+    assert again.json()["detail"].startswith(f"{BRIEF_OWNER} rejected this sentence on ")
+    assert [stored.status for stored in approvals.requests_for_run("run-1", settings)] == ["rejected"]
+    assert inbox(client)["requests"] == []
+
+
+def test_fr30_a_rejected_sentence_moved_in_the_draft_shows_as_rejected_at_once(client):
+    screen = start(client)
+    request = ask_owner(client, "run-1", amber_id(screen["checks"]))
+    decide(client, request["id"], "rejected")
+    body = texts()["body"]
+    moved = APPROVAL_MODE_INDEX - 1  # swap the rejected sentence with the one before it
+    body[moved], body[APPROVAL_MODE_INDEX] = body[APPROVAL_MODE_INDEX], body[moved]
+
+    checks = client.post("/api/runs/run-1/check", json=texts(body=dict(enumerate(body)))).json()
+
+    claim = next(check for check in checks["checks"] if check["requirement"] == "FR-18")
+    assert (claim["index"], claim["id"] != request["check_id"]) == (moved, True)  # another place, another check id
+    assert (claim["status_words"], claim["can_ask"], claim["blocks"]) == ("Rejected by its owner", False, True)
+    assert claim["request"]["words"].startswith(f"{BRIEF_OWNER} rejected this sentence on ")
+    assert checks["approve_label"] == f"Approve and export: blocked, 1 claim rejected by {BRIEF_OWNER}: rewrite it"
+
+
+def test_fr30_a_rewritten_sentence_is_a_new_claim_and_the_rejected_words_stay_rejected(client):
+    screen = start(client)
+    request = ask_owner(client, "run-1", amber_id(screen["checks"]))
+    decide(client, request["id"], "rejected")
+    sentence = example_draft().body[APPROVAL_MODE_INDEX].text
+    rewritten = texts(body={APPROVAL_MODE_INDEX: sentence.replace("one click", "a single click")})
+
+    after_rewrite = client.post("/api/runs/run-1/check", json=rewritten).json()
+    written_back = client.post("/api/runs/run-1/check", json=texts()).json()
+
+    new_claim = next(check for check in after_rewrite["checks"] if check["requirement"] == "FR-18")
+    assert new_claim["can_ask"] and new_claim["request"] is None and new_claim["id"] != request["check_id"]
+    assert claim_of(written_back, request["check_id"])["status_words"] == "Rejected by its owner"
+    assert written_back["blocked"]
+
+
+def test_fr30_an_approval_for_an_edited_sentence_shows_when_the_owner_checks_again(client, backend):
+    start(client)
+    sentence = example_draft().body[APPROVAL_MODE_INDEX].text
+    edited = texts(body={APPROVAL_MODE_INDEX: sentence.replace("one click", "a single click")})
+    checks = client.post("/api/runs/run-1/check", json=edited).json()
+    new_claim = next(check for check in checks["checks"] if check["requirement"] == "FR-18")
+    request = ask_owner(client, "run-1", new_claim["id"], edited)
+
+    decide(client, request["id"], "approved")
+    back = client.post("/api/runs/run-1/check", json=edited).json()  # what the review tab does when shown again
+    answer = client.post("/api/runs/run-1/approve", json=edited)
+
+    assert (request["run_id"], request["sentence"]) == ("run-1", edited["body"][APPROVAL_MODE_INDEX])
+    assert claim_of(back, new_claim["id"])["status"] == "green" and not back["blocked"]
+    assert answer.status_code == 200 and [edit.part for edit in backend.approvals[0][1]] == ["body"]
+
+
+def test_fr30_a_request_of_a_run_approved_without_it_is_closed(client, backend, settings):
+    screen = start(client)
+    request = ask_owner(client, "run-1", amber_id(screen["checks"]))
+    backend.record_approval("run-1", [], dt.datetime.now(dt.UTC), settings)  # for example, the sentence was removed
+
+    waiting = inbox(client)["requests"]
+    (closed,) = inbox(client, decided="true")["requests"]
+    answer = decide(client, request["id"], "approved")
+
+    assert waiting == [] and closed["status"] == "closed"
+    assert closed["decided"] == "Closed: the run was approved without this sentence, so nothing waits on this decision."
+    assert answer.status_code == 409 and answer.json()["detail"].startswith("Closed: the run was approved without")
+    assert [stored.status for stored in approvals.requests_for_run("run-1", settings)] == ["pending"]  # not decided
+
+
+def test_fr30_a_request_whose_run_is_gone_says_so_once(client, backend):
+    screen = start(client)
+    ask_owner(client, "run-1", amber_id(screen["checks"]))
+    del backend.packs["run-1"]
+
+    (item,) = inbox(client)["requests"]
+
+    assert (item["status"], item["sources"], item["run"]["found"]) == ("pending", [], False)
+    assert item["run"]["note"] == "The run that asked for this approval was not found, so its sources cannot be shown."
+
+
+def test_fr30_a_decision_on_an_unknown_decided_or_malformed_request_is_refused_in_plain_words(client):
+    screen = start(client)
+    request = ask_owner(client, "run-1", amber_id(screen["checks"]))
+    url = f"/api/approvals/{request['id']}/decision"
+
+    unknown = decide(client, "no-such-request", "approved")
+    malformed = [
+        *(client.post(url, json=body) for body in ({"status": "maybe"}, {"status": "approved", "by": "x"}, {}, [1])),
+        client.post(url),
+    ]
+    first = decide(client, request["id"], "approved")
+    second = decide(client, request["id"], "rejected")
+
+    assert unknown.status_code == 404 and unknown.json()["detail"].startswith("There is no approval request")
+    assert [response.status_code for response in malformed] == [422] * 5
+    details = [response.json()["detail"] for response in malformed]
+    assert all(detail.startswith("The server could not read what was sent (") for detail in details), details
+    assert "status: Input should be 'approved' or 'rejected'" in details[0] and "by: " in details[1]
+    assert first.status_code == 200 and second.status_code == 409
+    assert second.json()["detail"].startswith(f"This request was already decided: {BRIEF_OWNER} approved this")
+
+
+def test_fr30_input_no_route_can_read_is_refused_in_plain_words(client):
+    start(client)
+
+    extra = client.post("/api/runs/run-1/check", json={**texts(), "source_ids": ["PP1"]})
+    not_json = client.post("/api/runs/run-1/check", content=b"{oops", headers={"Content-Type": "application/json"})
+    not_a_flag = client.get("/api/approvals", params={"decided": "maybe"})
+
+    for response in (extra, not_json, not_a_flag):
+        assert response.status_code == 422 and isinstance(response.json()["detail"], str)
+        assert response.json()["detail"].endswith("Reload the page and try again.")
+    assert "source_ids: Extra inputs are not permitted" in extra.json()["detail"]
+    assert "it is not valid JSON" in not_json.json()["detail"] and "decided: " in not_a_flag.json()["detail"]
+
+
+def test_fr30_the_inbox_page_shows_every_text_from_a_request_as_text(client):
+    page = client.get("/inbox")
+    common = client.get("/assets/common.js")
+
+    assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
+    for part in ("owner", "decided", "requests", "status"):
+        assert f'id="{part}"' in page.text
+    for markup in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "srcdoc"):
+        assert markup not in page.text and markup not in common.text  # claims and sentences come from the files
+    script = page.text.split("<script>", 1)[1]
+    assert "/api/approvals" in script and "/decision" in script
+
+
+def test_fr30_both_pages_share_one_script_and_one_style_sheet(client):
+    script, style = client.get("/assets/common.js"), client.get("/assets/common.css")
+
+    assert script.status_code == 200 and script.headers["content-type"].startswith("text/javascript")
+    assert style.status_code == 200 and style.headers["content-type"].startswith("text/css")
+    for page in (client.get("/").text, client.get("/inbox").text):
+        assert '<script src="/assets/common.js"></script>' in page and 'href="/assets/common.css"' in page
+    for name in ("page.html", "inbox.py", "..%2Fserver.py", "common.jsx"):
+        assert client.get(f"/assets/{name}").status_code == 404  # only the shared files are served
+
+
+class Links(HTMLParser):
+    """The links of a page, with their attributes."""
+
+    def __init__(self, page: str) -> None:
+        super().__init__()
+        self.links: list[dict[str, str | None]] = []
+        self.feed(page)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "a":
+            self.links.append(dict(attrs))
+
+
+def test_fr30_the_review_page_opens_the_inbox_in_another_tab(client):
+    (link,) = [link for link in Links(client.get("/").text).links if link.get("href") == "/inbox"]
+
+    assert link.get("target") == "_blank"  # the review tab, with the owner's edits, stays open
+    assert "noopener" in (link.get("rel") or "").split()
+
+
+def test_fr30_the_review_tab_checks_again_when_shown_and_keeps_edits_by_run_and_draft(client):
+    """A static guard for the page's half of the round trip, which only a browser can run: the tab re-checks when it
+    is shown again, and the kept edits are keyed by both the run and the draft."""
+    script = client.get("/").text.split("<script>", 1)[1]
+    key = re.search(r"function editsKey\(runId, draftKey\) \{ return `([^`]*)`; \}", script)
+
+    assert re.search(r'document\.addEventListener\("visibilitychange", [^\n]*\n[^\n]*recheck\(\)', script)
+    assert key and "${runId}" in key.group(1) and "${draftKey}" in key.group(1)
+    assert (
+        "editsKey(state.pack.run_id, state.texts.draft_key)" in script
+        and "editsKey(pack.run_id, pack.draft.key)" in script
+    )
+
+
+def test_fr30_a_request_and_its_decision_survive_a_restart(settings):
+    runs.save_pack(kit_pack(), settings)  # the real run records and pipeline: nothing held in memory
+    before = TestClient(create_app(settings))
+    request = ask_owner(before, "run-1", amber_id(before.get("/api/runs/run-1").json()["checks"]))
+
+    restarted = TestClient(create_app(settings))  # a new server on the same data folder
+    (item,) = inbox(restarted)["requests"]
+    decided = decide(restarted, item["id"], "approved")
+
+    again = TestClient(create_app(settings))
+    reloaded = again.get("/api/runs/run-1").json()["checks"]
+    answer = again.post("/api/runs/run-1/approve", json=texts())
+
+    assert item["id"] == request["id"] and decided.status_code == 200
+    assert claim_of(reloaded, request["check_id"])["status"] == "green" and not reloaded["blocked"]
+    assert answer.status_code == 200, answer.text
+    assert runs.load_pack("run-1", settings).run.approved_at is not None
 
 
 # ---------------------------------------------------------------- the second read at approval (FR-33)
@@ -888,20 +1216,27 @@ def texts_of(draft: dict[str, Any], **changes: Any) -> dict[str, Any]:
 
 
 def test_fr23_the_kit_goes_from_its_folder_to_the_export(kit_app):
+    """The demo, through the real pipeline: every amber claim of the kit's draft, however many the recording gives,
+    goes to its owner with Ask PMM and is approved in the inbox (FR-24, FR-30); the reloaded review is green, and the
+    draft exports with tracked links (FR-23)."""
     client, settings = kit_app
     screen = client.post("/api/runs", data={"folder": "sample:kit", "cta_url": LINK}).json()
     run_id, draft = screen["pack"]["run_id"], screen["pack"]["draft"]
-    ambers = [check for check in screen["checks"]["checks"] if check["status"] == "amber"]
+    ambers = [check["id"] for check in screen["checks"]["checks"] if check["status"] == "amber"]
 
     blocked = client.post(f"/api/runs/{run_id}/approve", json=texts_of(draft))
-    for amber in ambers:
-        asked = client.post(f"/api/runs/{run_id}/ask", json={"check_id": amber["id"], "texts": texts_of(draft)})
-        assert asked.status_code == 200 and asked.json()["request"]["sentence"]
-    approve_all(settings, run_id)
+    asked = [ask_owner(client, run_id, check_id, texts_of(draft)) for check_id in ambers]
+    waiting = inbox(client)["requests"]
+    decisions = [decide(client, item["id"], "approved").status_code for item in waiting]
+    reloaded = client.get(f"/api/runs/{run_id}").json()["checks"]
     answer = client.post(f"/api/runs/{run_id}/approve", json=texts_of(draft))
 
     assert ambers and screen["checks"]["blocked"] and blocked.status_code == 409
-    assert answer.status_code == 200, answer.text
+    assert {item["id"] for item in waiting} == {request["id"] for request in asked}
+    assert all(item["claim"] and item["sentence"] and item["run"]["id"] == run_id for item in waiting)
+    assert decisions == [200] * len(ambers)
+    assert [claim_of(reloaded, check_id)["status"] for check_id in ambers] == ["green"] * len(ambers)
+    assert not reloaded["blocked"] and answer.status_code == 200, answer.text
     export = answer.json()["export"]
     assert (export["subject"], export["preview"]) == (draft["subject"]["text"], draft["preview"]["text"])
     assert f"{LINK}?utm_source=hubspot&amp;utm_medium=email&amp;utm_campaign=weekly-insights" in export["html"]

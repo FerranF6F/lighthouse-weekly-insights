@@ -1,0 +1,26 @@
+> POST /api/runs  (roles that cannot be read)
+> body: {"roles": "[1,2,3]"}
+> files: ['call-recorder-export.xlsx', 'house-style.docx', 'last-issue.docx', 'pmm-guesthouses.docx', 'selected-calls.docx', 'this-weeks-brief.docx']
+< HTTP 400
+{
+ "detail": "The roles picked could not be read. Reload the page and pick them again."
+}
+
+# new upload folders after this refused request: []
+> POST /api/runs  (a role for a file not uploaded)
+> body: {"roles": "{\"../../x\":\"brief\"}"}
+> files: ['call-recorder-export.xlsx', 'house-style.docx', 'last-issue.docx', 'pmm-guesthouses.docx', 'selected-calls.docx', 'this-weeks-brief.docx']
+< HTTP 400
+{
+ "detail": "The folder holds no file named ../../x, so no role can be given to it."
+}
+
+# new upload folders after this refused request: ['e5be21a4bf824d7c8d26e2d1c686840e']
+# e5be21a4bf824d7c8d26e2d1c686840e holds ['call-recorder-export.xlsx', 'house-style.docx', 'last-issue.docx', 'pmm-guesthouses.docx', 'selected-calls.docx', 'this-weeks-brief.docx']
+> POST /api/runs  (a 300-character file name)
+> files: ['call-recorder-export.xlsx', 'house-style.docx', 'last-issue.docx', 'pmm-guesthouses.docx', 'selected-calls.docx', 'this-weeks-brief.docx', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...']
+< HTTP 500
+Internal Server Error
+
+# new upload folders after this refused request: ['18444234b727497bad18af5a76e30440']
+# 18444234b727497bad18af5a76e30440 holds ['call-recorder-export.xlsx', 'house-style.docx', 'last-issue.docx', 'pmm-guesthouses.docx', 'selected-calls.docx', 'this-weeks-brief.docx']

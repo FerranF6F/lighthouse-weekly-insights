@@ -1,0 +1,158 @@
+> POST /api/runs/efe14cf0c934/ask  (ask for 'approval mode')
+> body: {"check_id": "e55f72355acce8f9", "texts": {"angle_id": "A1", "draft_key": "387678b66bc46d52", "subject": "Control your hotel rates", "preview": "Review suggested price moves and see the reasons clearly before they go live.", "greeting": "Hi {{first_name}},", "body": ["Checking your hotel pricing regularly keeps your property competitive as local demand changes.", "Many independent owner-managers want to know the exact reasons behind price updates before any changes happen.", "With approval mode, Pricing Manager suggests a price change and shows the clear reason so you approve it with one click before it goes live.", "This simple workflow gives you full confidence, keeping your rates dynamic while returning valuable time back to your busy schedule.", "You can also establish minimum and maximum price guardrails so automatic updates stay safely within your comfort zone.", "According to a 2025 customer study of hotels with 40+ rooms (n=310), hotels using Pricing Manager see an average 8% RevPAR uplift in the first six months.", "A quick routine each week ensures you never miss key booking windows or major town events."], "cta": "Book a walkthrough", "sign_off": "Warm regards, The Lighthouse team."}}
+< HTTP 200
+{
+ "request": {
+  "id": "eae0a58fcace40e7",
+  "check_id": "e55f72355acce8f9",
+  "claim": "approval mode",
+  "sentence": "With approval mode, Pricing Manager suggests a price change and shows the clear reason so you approve it with one click before it goes live.",
+  "source_ids": [
+   "d7ec50d4#5",
+   "call_005"
+  ],
+  "owner_team": "PMM Independents",
+  "requested_by": "weekly_email",
+  "status": "pending",
+  "created_at": "2026-11-29T13:55:02.199951Z",
+  "decided_at": null
+ },
+ "counts": {
+  "green": 12,
+  "warning": 0,
+  "amber": 2,
+  "red": 0
+ },
+ "blocked": true,
+ "approve_label": "Approve and export: blocked, 1 claim waiting on PMM Independents, 1 claim to send for approval or rewrite",
+ "checks_not_green": [
+  "amber (Needs its owner's approval) Body sentence 3 FR-18 'approval mode': \"approval mode\" is a product fact that is not in brief v2.3. | request: {'id': 'eae0a58fcace40e7', 'status': 'pending', 'owner': 'PMM Independents', 'words': 'Sent to PMM Independents: waiting for their approval.'}",
+  "amber (Needs its owner's approval) Body sentence 5 FR-18 'guardrails': \"guardrails\" is a product fact that is not in brief v2.3."
+ ]
+}
+
+> POST /api/runs/efe14cf0c934/ask  (ask for 'guardrails')
+> body: {"check_id": "f1868964d74f7bfa", "texts": {"angle_id": "A1", "draft_key": "387678b66bc46d52", "subject": "Control your hotel rates", "preview": "Review suggested price moves and see the reasons clearly before they go live.", "greeting": "Hi {{first_name}},", "body": ["Checking your hotel pricing regularly keeps your property competitive as local demand changes.", "Many independent owner-managers want to know the exact reasons behind price updates before any changes happen.", "With approval mode, Pricing Manager suggests a price change and shows the clear reason so you approve it with one click before it goes live.", "This simple workflow gives you full confidence, keeping your rates dynamic while returning valuable time back to your busy schedule.", "You can also establish minimum and maximum price guardrails so automatic updates stay safely within your comfort zone.", "According to a 2025 customer study of hotels with 40+ rooms (n=310), hotels using Pricing Manager see an average 8% RevPAR uplift in the first six months.", "A quick routine each week ensures you never miss key booking windows or major town events."], "cta": "Book a walkthrough", "sign_off": "Warm regards, The Lighthouse team."}}
+< HTTP 200
+{
+ "request": {
+  "id": "73122590b96f271d",
+  "check_id": "f1868964d74f7bfa",
+  "claim": "guardrails",
+  "sentence": "You can also establish minimum and maximum price guardrails so automatic updates stay safely within your comfort zone.",
+  "source_ids": [
+   "d7ec50d4#5"
+  ],
+  "owner_team": "PMM Independents",
+  "requested_by": "weekly_email",
+  "status": "pending",
+  "created_at": "2026-11-29T13:55:02.531535Z",
+  "decided_at": null
+ },
+ "counts": {
+  "green": 12,
+  "warning": 0,
+  "amber": 2,
+  "red": 0
+ },
+ "blocked": true,
+ "approve_label": "Approve and export: blocked, 2 claims waiting on PMM Independents",
+ "checks_not_green": [
+  "amber (Needs its owner's approval) Body sentence 3 FR-18 'approval mode': \"approval mode\" is a product fact that is not in brief v2.3. | request: {'id': 'eae0a58fcace40e7', 'status': 'pending', 'owner': 'PMM Independents', 'words': 'Sent to PMM Independents: waiting for their approval.'}",
+  "amber (Needs its owner's approval) Body sentence 5 FR-18 'guardrails': \"guardrails\" is a product fact that is not in brief v2.3. | request: {'id': '73122590b96f271d', 'status': 'pending', 'owner': 'PMM Independents', 'words': 'Sent to PMM Independents: waiting for their approval.'}"
+ ]
+}
+
+# PMM's decision simulated in the state database: approval_requests of run efe14cf0c934 -> [('approval mode', 'approved'), ('guardrails', 'approved')]
+> POST /api/runs/efe14cf0c934/check  (unchanged, after PMM approval)
+> body: {"angle_id": "A1", "draft_key": "387678b66bc46d52", "subject": "Control your hotel rates", "preview": "Review suggested price moves and see the reasons clearly before they go live.", "greeting": "Hi {{first_name}},", "body": ["Checking your hotel pricing regularly keeps your property competitive as local demand changes.", "Many independent owner-managers want to know the exact reasons behind price updates before any changes happen.", "With approval mode, Pricing Manager suggests a price change and shows the clear reason so you approve it with one click before it goes live.", "This simple workflow gives you full confidence, keeping your rates dynamic while returning valuable time back to your busy schedule.", "You can also establish minimum and maximum price guardrails so automatic updates stay safely within your comfort zone.", "According to a 2025 customer study of hotels with 40+ rooms (n=310), hotels using Pricing Manager see an average 8% RevPAR uplift in the first six months.", "A quick routine each week ensures you never miss key booking windows or major town events."], "cta": "Book a walkthrough", "sign_off": "Warm regards, The Lighthouse team."}
+< HTTP 200
+{
+ "counts": {
+  "green": 12,
+  "warning": 0,
+  "amber": 2,
+  "red": 0
+ },
+ "blocked": false,
+ "approve_label": "Approve and export",
+ "checks_not_green": [
+  "amber (Approved by its owner) Body sentence 3 FR-18 'approval mode': \"approval mode\" is a product fact that is not in brief v2.3. | request: {'id': 'eae0a58fcace40e7', 'status': 'approved', 'owner': 'PMM Independents', 'words': 'Approved by PMM Independents.'}",
+  "amber (Approved by its owner) Body sentence 5 FR-18 'guardrails': \"guardrails\" is a product fact that is not in brief v2.3. | request: {'id': '73122590b96f271d', 'status': 'approved', 'owner': 'PMM Independents', 'words': 'Approved by PMM Independents.'}"
+ ]
+}
+
+> POST /api/runs/efe14cf0c934/check  (approved sentence edited: meaning changed)
+> body: {"angle_id": "A1", "draft_key": "387678b66bc46d52", "subject": "Control your hotel rates", "preview": "Review suggested price moves and see the reasons clearly before they go live.", "greeting": "Hi {{first_name}},", "body": ["Checking your hotel pricing regularly keeps your property competitive as local demand changes.", "Many independent owner-managers want to know the exact reasons behind price updates before any changes happen.", "With approval mode, Pricing Manager suggests a price change and shows the clear reason so you approve it with two clicks before it goes live.", "This simple workflow gives you full confidence, keeping your rates dynamic while returning valuable time back to your busy schedule.", "You can also establish minimum and maximum price guardrails so automatic updates stay safely within your comfort zone.", "According to a 2025 customer study of hotels with 40+ rooms (n=310), hotels using Pricing Manager see an average 8% RevPAR uplift in the first six months.", "A quick routine each week ensures you never miss key booking windows or major town events."], "cta": "Book a walkthrough", "sign_off": "Warm regards, The Lighthouse team."}
+< HTTP 200
+{
+ "counts": {
+  "green": 12,
+  "warning": 1,
+  "amber": 2,
+  "red": 0
+ },
+ "blocked": true,
+ "approve_label": "Approve and export: blocked, 1 claim to send for approval or rewrite",
+ "checks_not_green": [
+  "amber (Needs its owner's approval) Body sentence 3 FR-18 'approval mode': \"approval mode\" is a product fact that is not in brief v2.3.",
+  "amber (Approved by its owner) Body sentence 5 FR-18 'guardrails': \"guardrails\" is a product fact that is not in brief v2.3. | request: {'id': '73122590b96f271d', 'status': 'approved', 'owner': 'PMM Independents', 'words': 'Approved by PMM Independents.'}",
+  "warning (Check it (does not block)) Body sentence 3 FR-16 'two': \"two\" appears in the blog post (\"1. Start with the next 14 days\"), which this sentence does not cite."
+ ]
+}
+
+> POST /api/runs/efe14cf0c934/check  (approved sentence edited: one extra space)
+> body: {"angle_id": "A1", "draft_key": "387678b66bc46d52", "subject": "Control your hotel rates", "preview": "Review suggested price moves and see the reasons clearly before they go live.", "greeting": "Hi {{first_name}},", "body": ["Checking your hotel pricing regularly keeps your property competitive as local demand changes.", "Many independent owner-managers want to know the exact reasons behind price updates before any changes happen.", "With approval mode,  Pricing Manager suggests a price change and shows the clear reason so you approve it with one click before it goes live.", "This simple workflow gives you full confidence, keeping your rates dynamic while returning valuable time back to your busy schedule.", "You can also establish minimum and maximum price guardrails so automatic updates stay safely within your comfort zone.", "According to a 2025 customer study of hotels with 40+ rooms (n=310), hotels using Pricing Manager see an average 8% RevPAR uplift in the first six months.", "A quick routine each week ensures you never miss key booking windows or major town events."], "cta": "Book a walkthrough", "sign_off": "Warm regards, The Lighthouse team."}
+< HTTP 200
+{
+ "counts": {
+  "green": 12,
+  "warning": 0,
+  "amber": 2,
+  "red": 0
+ },
+ "blocked": true,
+ "approve_label": "Approve and export: blocked, 1 claim to send for approval or rewrite",
+ "checks_not_green": [
+  "amber (Needs its owner's approval) Body sentence 3 FR-18 'approval mode': \"approval mode\" is a product fact that is not in brief v2.3.",
+  "amber (Approved by its owner) Body sentence 5 FR-18 'guardrails': \"guardrails\" is a product fact that is not in brief v2.3. | request: {'id': '73122590b96f271d', 'status': 'approved', 'owner': 'PMM Independents', 'words': 'Approved by PMM Independents.'}"
+ ]
+}
+
+> POST /api/runs/efe14cf0c934/check  (approved sentence edited: lower case)
+> body: {"angle_id": "A1", "draft_key": "387678b66bc46d52", "subject": "Control your hotel rates", "preview": "Review suggested price moves and see the reasons clearly before they go live.", "greeting": "Hi {{first_name}},", "body": ["Checking your hotel pricing regularly keeps your property competitive as local demand changes.", "Many independent owner-managers want to know the exact reasons behind price updates before any changes happen.", "with approval mode, pricing manager suggests a price change and shows the clear reason so you approve it with one click before it goes live.", "This simple workflow gives you full confidence, keeping your rates dynamic while returning valuable time back to your busy schedule.", "You can also establish minimum and maximum price guardrails so automatic updates stay safely within your comfort zone.", "According to a 2025 customer study of hotels with 40+ rooms (n=310), hotels using Pricing Manager see an average 8% RevPAR uplift in the first six months.", "A quick routine each week ensures you never miss key booking windows or major town events."], "cta": "Book a walkthrough", "sign_off": "Warm regards, The Lighthouse team."}
+< HTTP 200
+{
+ "counts": {
+  "green": 12,
+  "warning": 0,
+  "amber": 2,
+  "red": 0
+ },
+ "blocked": true,
+ "approve_label": "Approve and export: blocked, 1 claim to send for approval or rewrite",
+ "checks_not_green": [
+  "amber (Needs its owner's approval) Body sentence 3 FR-18 'approval mode': \"approval mode\" is a product fact that is not in brief v2.3.",
+  "amber (Approved by its owner) Body sentence 5 FR-18 'guardrails': \"guardrails\" is a product fact that is not in brief v2.3. | request: {'id': '73122590b96f271d', 'status': 'approved', 'owner': 'PMM Independents', 'words': 'Approved by PMM Independents.'}"
+ ]
+}
+
+> POST /api/runs/efe14cf0c934/check  (approved sentence edited: a guarantee added)
+> body: {"angle_id": "A1", "draft_key": "387678b66bc46d52", "subject": "Control your hotel rates", "preview": "Review suggested price moves and see the reasons clearly before they go live.", "greeting": "Hi {{first_name}},", "body": ["Checking your hotel pricing regularly keeps your property competitive as local demand changes.", "Many independent owner-managers want to know the exact reasons behind price updates before any changes happen.", "With approval mode, Pricing Manager suggests a price change and shows the clear reason so you approve it with one click before it goes live, guaranteed.", "This simple workflow gives you full confidence, keeping your rates dynamic while returning valuable time back to your busy schedule.", "You can also establish minimum and maximum price guardrails so automatic updates stay safely within your comfort zone.", "According to a 2025 customer study of hotels with 40+ rooms (n=310), hotels using Pricing Manager see an average 8% RevPAR uplift in the first six months.", "A quick routine each week ensures you never miss key booking windows or major town events."], "cta": "Book a walkthrough", "sign_off": "Warm regards, The Lighthouse team."}
+< HTTP 200
+{
+ "counts": {
+  "green": 12,
+  "warning": 0,
+  "amber": 2,
+  "red": 1
+ },
+ "blocked": true,
+ "approve_label": "Approve and export: blocked, 1 red check to fix, 1 claim to send for approval or rewrite",
+ "checks_not_green": [
+  "red (Must change) Body sentence 3 FR-17 'guaranteed': A guarantee or a promise of results. The brief does not allow: \"Any guaranteed uplift or percentage guarantee.\"",
+  "amber (Needs its owner's approval) Body sentence 3 FR-18 'approval mode': \"approval mode\" is a product fact that is not in brief v2.3.",
+  "amber (Approved by its owner) Body sentence 5 FR-18 'guardrails': \"guardrails\" is a product fact that is not in brief v2.3. | request: {'id': '73122590b96f271d', 'status': 'approved', 'owner': 'PMM Independents', 'words': 'Approved by PMM Independents.'}"
+ ]
+}
+

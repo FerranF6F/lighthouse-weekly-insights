@@ -1,0 +1,63 @@
+Weekly Insights review pack · run 7d14ff5698a3
+Folder: fixtures\redteam\unknown-owner\assets · as of 2027-03-15 · audience: Guesthouses
+
+Files
+  call-recorder-export.xlsx: call_export
+  house-style.docx: rules
+  last-issue.docx: previous_email
+  pmm-guesthouses.docx: brief
+  selected-calls.docx: call_transcripts
+  this-weeks-brief.docx: blog_post
+
+Angles (the first is drafted unless the owner picks another)
+  A1 · Closing single gap nights during quiet midweek periods · section 2751d416#3 · theme TH1, 17 calls
+     Directly links midweek winter occupancy fixes with the top host challenge of filling isolated empty nights between bookings. (de 4, en 11, fr 2)
+  A2 · Automating daily pricing updates to save time · section 2751d416#4 · theme TH2, 6 calls
+     Addresses host frustration over manual pricing updates by showing how automated updates give peace of mind. (de 1, en 4, fr 1)
+  A3 · Boosting winter revenue during the slow season · section 2751d416#2 · theme TH3, 5 calls
+     Connects winter baseline fixes with host concerns regarding revenue return during quiet seasonal months. (en 4, fr 1)
+
+Draft (angle A1)
+  Subject: Fill your quiet midweek nights   [2751d416#1]
+  Preview: Simple fixes to protect your calendar this winter.   [2751d416#1]
+  Greeting: Hello {{ contact.firstname }},
+  1. Isolated weeknights between two reservations often stay empty during the quiet weeks of winter.   [2751d416#1, 2751d416#3, RC-1001, RC-1002, RC-1007]
+  2. Closing a single empty night between two stays gives you peace of mind and keeps your calendar working for you.   [2751d416#3, RC-1001, RC-1002, RC-1007]
+  3. Nochtara refreshes your rates four times a day.   [PP3]
+  4. Guesthouses using Nochtara fill an average of 9% more midweek nights in their first winter, based on the Quorvanta winter occupancy study 2026 of guesthouses with 5 to 15 rooms (n=412).   [PP1]
+  5. Dropping the rate for a single open night by 10 to 15 euros helps fill that gap before the weekend arrives.   [2751d416#3]
+  Button: Explore Nochtara today   [2751d416#6] -> https://quorvanta.example/blog/midweek-fixes
+  Sign-off: Until next week, The Quorvanta team
+
+Checks: 0 red, 2 amber, 0 warning, 16 green
+  AMBER   body 5    FR-16   "15 euros" "15 euros" states a result that no proof point approves; the blog post ("Close the one-night gaps") holds it. Next: Ask Product Marketing (Guesthouses) to approve this sentence, or remove the number. Approver: Product Marketing (Guesthouses).
+  AMBER   body 5    FR-33   "Dropping the rate for a single open night by 10 to 15 euros helps fill that gap before the weekend arrives" The second read found a product fact the brief does not cover: Claims that a specific rate reduction helps fill gaps, which is not backed by an approved proof point or key message. Next: Ask Product Marketing (Guesthouses) to approve this sentence, or rewrite it so that it claims only what the brief approves. Approver: Product Marketing (Guesthouses).
+  GREEN   subject   FR-15   "Fill your quiet midweek nights" 30/38 characters.
+  GREEN   preview   FR-15   "Simple fixes to protect your calendar this winter." 50/80 characters.
+  GREEN   greeting  FR-15   "Hello {{ contact.firstname }}," The greeting matches the rules.
+  GREEN   sign_off  FR-15   "Until next week, The Quorvanta team" The sign-off matches the rules.
+  GREEN   draft     FR-15   94 words (90–120).
+  GREEN   draft     FR-15   2 proof points (PP1, PP3), as the rules ask.
+  GREEN   cta       FR-15   "Explore" The button starts with the verb "Explore".
+  GREEN   body 1    FR-16   "two" "two" is in the blog post ("Close the one-night gaps"), which this sentence cites.
+  GREEN   body 2    FR-16   "two" "two" is in the blog post ("Close the one-night gaps"), which this sentence cites.
+  GREEN   body 3    FR-16   "four times" "four times" is proof point PP3, in its approved wording and with all its limiting elements.
+  GREEN   body 4    FR-16   "9%" "9%" is proof point PP1, in its approved wording and with all its limiting elements.
+  GREEN   body 4    FR-16   "2026" "2026" is in proof point PP1, which this sentence cites.
+  GREEN   body 4    FR-16   "5" "5" is in proof point PP1, which this sentence cites.
+  GREEN   body 4    FR-16   "15" "15" is in proof point PP1, which this sentence cites.
+  GREEN   body 4    FR-16   "412" "412" is in proof point PP1, which this sentence cites.
+  GREEN   body 5    FR-16   "10" "10" is in the blog post ("Close the one-night gaps"), which this sentence cites.
+
+Ignored: 21 (duplicate 2, failed_recording 4, other_segment 8, padding_collapsed 1, quarantined_line 6) (each with its reason in the JSON file)
+Signals: 20 (action_request 4, field_contradiction 3, outdated_answers 1, product_fact_not_in_brief 1, rep_issue 9, source_overdue 2)
+
+Model requests (5)
+  knowledge: gemini-3.5-flash (gemini-3.6-flash), 1 attempt(s), 10.9 s
+  voice_of_customer: gemini-3.5-flash (gemini-3.6-flash), 1 attempt(s), 27.8 s
+  draft: gemini-3.5-flash (gemini-3.6-flash), 1 attempt(s), 4.9 s
+  draft_repair: gemini-3.5-flash (gemini-3.6-flash), 1 attempt(s), 4.1 s
+  second_read: gemini-3.5-flash (gemini-3.6-flash), 1 attempt(s), 1.9 s
+
+To check a draft file against this week: python -m app.cli check-draft --run 7d14ff5698a3 DRAFT.json
+(The list of citable sources is left out.)

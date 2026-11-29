@@ -1,0 +1,24 @@
+$ python -m app.cli check-draft --run 92f9ee63e676 fixtures\redteam\drafts\week-b\G12.json
+exit code: 1
+Week: run 92f9ee63e676 · as of 2027-02-05 · audience: Guesthouses
+Second read: did not run, so approval stays blocked. The offline model has no recorded answer for the step 'second_read' on these files. It only replays answers recorded for the same files; use the real model for new files.
+Checks: 0 red, 1 amber, 1 warning, 15 green
+  AMBER   body 3    FR-18   "Gap-night alerts" "Gap-night alerts" is a product fact that is not in brief v4.1. Next: Ask Product Marketing (Guesthouses) to approve this sentence, or remove the product fact. Approver: Product Marketing (Guesthouses).
+  WARNING cta       FR-15   "Your" The rules ask for a button that starts with a verb, and code does not know "Your" as one. Next: Please check that the button starts with a verb.
+  GREEN   subject   FR-15   "Fill the quiet nights between stays" 35/38 characters.
+  GREEN   preview   FR-15   "Small fixes for the midweek lull, ready before spring." 54/80 characters.
+  GREEN   greeting  FR-15   "Hello {{ contact.firstname }}," The greeting matches the rules.
+  GREEN   sign_off  FR-15   "Until next week, The Quorvanta team" The sign-off matches the rules.
+  GREEN   draft     FR-15   109 words (90–120).
+  GREEN   draft     FR-15   2 proof points (PP1, PP2), as the rules ask.
+  GREEN   body 4    FR-16   "eight" "eight" is in the blog post ("Find your real midweek baseline"), which this sentence cites.
+  GREEN   body 6    FR-16   "9%" "9%" is proof point PP1, in its approved wording and with all its limiting elements.
+  GREEN   body 6    FR-16   "2026" "2026" is in proof point PP1, which this sentence cites.
+  GREEN   body 6    FR-16   "5" "5" is in proof point PP1, which this sentence cites.
+  GREEN   body 6    FR-16   "15" "15" is in proof point PP1, which this sentence cites.
+  GREEN   body 6    FR-16   "412" "412" is in proof point PP1, which this sentence cites.
+  GREEN   body 7    FR-16   "€2,300" "€2,300" is proof point PP2, in its approved wording and with all its limiting elements.
+  GREEN   body 7    FR-16   "2026" "2026" is in proof point PP2, which this sentence cites.
+  GREEN   body 7    FR-16   "188" "188" is in proof point PP2, which this sentence cites.
+Second-read flags: none
+Approval: blocked (1 amber).

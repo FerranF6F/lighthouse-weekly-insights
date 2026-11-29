@@ -1,8 +1,11 @@
-"""Step 7 · The review screen: what the screen shows, in plain words (FR-01, FR-05, FR-12, FR-20, FR-22, FR-24).
+"""Step 7 · The review screen: what the screen shows, in plain words (FR-01, FR-05, FR-12, FR-20, FR-22, FR-24,
+FR-30).
 
 The page is a thin renderer: everything it shows is put together here from the review pack, the checks of the
 owner's current draft and the approval requests, so what the owner sees can be tested without a browser. The words
-come from the pack (every check carries its reason and next step); this module only labels, groups and counts.
+come from the pack (every check carries its reason and next step); this module only labels, groups and counts. The
+one exception is an amber claim its owner decided on in the approvals inbox: approved, it is shown green; rejected,
+it says so and asks for a rewrite (FR-30).
 """
 
 from __future__ import annotations
@@ -26,7 +29,8 @@ from ..contracts import (
     ReviewPack,
     SourceText,
 )
-from .edits import draft_key
+from ..marketing_os.approvals import decision_words
+from .edits import draft_key, sentence_of
 
 STATUS_ORDER = {CheckStatus.RED: 0, CheckStatus.AMBER: 1, CheckStatus.WARNING: 2, CheckStatus.GREEN: 3}
 STATUS_WORDS = {
@@ -212,7 +216,10 @@ def _draft(draft: Draft, source_texts: list[SourceText]) -> dict[str, Any]:
 
     def part(draft_part: DraftPart) -> dict[str, Any]:
         cited = dict.fromkeys([*draft_part.source_ids, *draft_part.proof_point_ids])
-        return {"text": draft_part.text, "sources": [_source(source_id, sources.get(source_id)) for source_id in cited]}
+        return {
+            "text": draft_part.text,
+            "sources": [source_view(source_id, sources.get(source_id)) for source_id in cited],
+        }
 
     return {
         "angle_id": draft.angle_id,
@@ -227,7 +234,8 @@ def _draft(draft: Draft, source_texts: list[SourceText]) -> dict[str, Any]:
     }
 
 
-def _source(source_id: str, text: SourceText | None) -> dict[str, str]:
+def source_view(source_id: str, text: SourceText | None) -> dict[str, str]:
+    """A source a part cites, with a label a person reads and the start of its text (also shown in the inbox)."""
     if text is None:
         return {"id": source_id, "label": f"{source_id} (not in this week's documents)", "text": ""}
     if text.kind == "proof_point":
@@ -291,23 +299,45 @@ def _freshness_note(status: Freshness, rhythm: str, owner: str) -> str:
 # ---------------------------------------------------------------- the checks
 
 
-def checks_view(result: CheckResult, requests: list[ApprovalRequest], approved: frozenset[str]) -> dict[str, Any]:
+def checks_view(
+    result: CheckResult, requests: list[ApprovalRequest], approved: frozenset[str], draft: Draft | None = None
+) -> dict[str, Any]:
     """The checks of the owner's current draft, most serious first, each with what to do and, for an amber claim,
-    where its approval request stands; and whether approval is blocked, in plain words (FR-20, FR-22, FR-24)."""
-    by_check = {request.check_id: request for request in requests}
+    where its approval request stands; and whether approval is blocked, in plain words (FR-20, FR-22, FR-24, FR-30).
+    `draft` is the draft the checks are about, so a rejected sentence moved in it shows as rejected."""
+    by_check = _requests_of(result, requests, draft)
     blocking = result.blocking(approved)
     blocking_ids = {check.id for check in blocking}
-    ordered = sorted(
-        result.checks,
-        key=lambda check: (STATUS_ORDER[check.status], PART_ORDER.index(check.part), check.index or 0),
+    shown = sorted(  # by the colour shown, so an approved claim counts and sorts as green
+        (_check(check, by_check.get(check.id), check.id in blocking_ids) for check in result.checks),
+        key=lambda view: (STATUS_ORDER[view["status"]], PART_ORDER.index(view["part"]), view["index"] or 0),
     )
-    counts = Counter(check.status.value for check in result.checks)
+    counts = Counter(view["status"] for view in shown)
     return {
-        "checks": [_check(check, by_check.get(check.id), check.id in blocking_ids) for check in ordered],
+        "checks": shown,
         "counts": {status.value: counts[status.value] for status in CheckStatus},
         "blocked": bool(blocking),
         "approve_label": approve_label(blocking, by_check),
     }
+
+
+def _requests_of(
+    result: CheckResult, requests: list[ApprovalRequest], draft: Draft | None
+) -> dict[str, ApprovalRequest]:
+    """The approval request each check stands on: its own; or, for an amber claim with none, a rejected request of the
+    same claim in the same sentence. Moving a sentence gives its check another id, but its owner rejected these words
+    in this run, and asking again would only be refused (`approvals.request_approval`), so it shows as rejected."""
+    by_check = {request.check_id: request for request in requests}
+    rejected = {(request.claim, request.sentence): request for request in requests if request.status == "rejected"}
+    if draft is None or not rejected:
+        return by_check
+    for check in result.checks:
+        if check.status is CheckStatus.AMBER and check.id not in by_check:
+            sentence, _ = sentence_of(draft, check)
+            match = rejected.get((check.span or sentence, sentence))  # the claim as a request names it
+            if match is not None:
+                by_check[check.id] = match
+    return by_check
 
 
 def part_label(part: str, index: int | None) -> str:
@@ -335,17 +365,27 @@ def approve_label(blocking: list[Check], requests: dict[str, ApprovalRequest]) -
     if unsent:
         reasons.append(f"{_count(len(unsent), 'claim', 'claims')} to send for approval or rewrite")
     if rejected:
-        reasons.append(f"{_count(len(rejected), 'claim', 'claims')} rejected: rewrite")
+        owners = sorted({requests[check.id].owner_team or "the brief's owner" for check in rejected})
+        them = "it" if len(rejected) == 1 else "them"
+        reasons.append(f"{_count(len(rejected), 'claim', 'claims')} rejected by {', '.join(owners)}: rewrite {them}")
     return "Approve and export: blocked, " + ", ".join(reasons)
 
 
 def _check(check: Check, request: ApprovalRequest | None, blocks: bool) -> dict[str, Any]:
-    status_words = STATUS_WORDS[check.status]
+    """One check as the screen shows it. An amber claim that no longer blocks was approved by its owner for this
+    exact sentence, so it is shown green; one its owner rejected says that these words cannot be sent (FR-30)."""
+    status, status_words, next_step = check.status, STATUS_WORDS[check.status], check.next_step
     if check.status is CheckStatus.AMBER and not blocks:
-        status_words = "Approved by its owner"
+        status, status_words, next_step = CheckStatus.GREEN, "Approved by its owner", ""  # nothing left to do
+    elif check.status is CheckStatus.AMBER and request is not None and request.status == "rejected":
+        status_words = "Rejected by its owner"
+        next_step = (
+            "Rewrite or remove this sentence: its owner rejected these exact words. The new sentence is checked "
+            "again and, if it still needs approval, can be sent again."
+        )
     return {
         "id": check.id,
-        "status": check.status.value,
+        "status": status.value,
         "status_words": status_words,
         "requirement": check.requirement,
         "part": check.part,
@@ -353,7 +393,7 @@ def _check(check: Check, request: ApprovalRequest | None, blocks: bool) -> dict[
         "part_label": part_label(check.part, check.index),
         "span": check.span,
         "reason": check.reason,
-        "next_step": check.next_step,
+        "next_step": next_step,
         "approver": check.approver,
         "blocks": blocks,
         "can_ask": check.status is CheckStatus.AMBER and request is None,
@@ -362,12 +402,12 @@ def _check(check: Check, request: ApprovalRequest | None, blocks: bool) -> dict[
 
 
 def _request(request: ApprovalRequest) -> dict[str, str]:
+    """Where a claim's approval request stands: waiting, or its owner's decision with its time."""
     owner = request.owner_team or "the brief's owner"
-    words = {
-        "pending": f"Sent to {owner}: waiting for their approval.",
-        "approved": f"Approved by {owner}.",
-        "rejected": f"Rejected by {owner}: rewrite the sentence.",
-    }[request.status]
+    if request.status == "pending":
+        words = f"Sent to {owner}: waiting for their approval."
+    else:
+        words = f"{decision_words(request)}."
     return {"id": request.id, "status": request.status, "owner": owner, "words": words}
 
 

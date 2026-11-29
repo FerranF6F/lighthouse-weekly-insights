@@ -1,0 +1,14 @@
+{
+  "flags": [
+    {
+      "sentence": "In approval mode, Pricing Manager suggests a change and shows the reason, and you approve it with one click before it goes live.",
+      "kind": "product_fact",
+      "reason": "Claims an 'approval mode' feature with one-click approval, which is not mentioned in any approved proof point or key message."
+    },
+    {
+      "sentence": "You can also set a minimum and a maximum rate so that the system never goes outside your specified boundaries.",
+      "kind": "product_fact",
+      "reason": "Claims functionality to set minimum and maximum rate boundaries, which is not supported by approved proof points or key messages."
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+> POST /api/runs  (one empty .docx)
+> files: ['empty.docx']
+< HTTP 200
+{
+ "folder": "upload:7ad4c7942b2843cd83aafbc43238195b",
+ "run_id": "26c652f456ad",
+ "error": "The run stopped before drafting. It needs a positioning brief, and none was found. It needs an email rules document, and none was found. It needs a blog post, and none was found. These files could not be read or are empty: empty.docx. If one is a missing file, save it as .docx or .xlsx and add it again. Otherwise, add the missing file to the folder.",
+ "cta_url": "",
+ "assets": [
+  "empty.docx: not_email_asset (confident: True) Not read: the file could not be read as .docx (PackageNotFoundError); it may be damaged or saved in another format. If it holds one of the week's assets, save it as .docx or .xlsx and add it again."
+ ],
+ "ignored": [
+  "file or call that could not be read | empty.docx | Not read: the file could not be read as .docx (PackageNotFoundError); it may be damaged or saved in another format. If it holds one of the week's assets, save it as .docx or .xlsx and add it again. | "
+ ],
+ "counts": {
+  "green": 0,
+  "warning": 0,
+  "amber": 0,
+  "red": 0
+ },
+ "blocked": false,
+ "approve_label": "Approve and export",
+ "checks_not_green": []
+}
+

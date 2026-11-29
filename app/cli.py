@@ -9,16 +9,14 @@ and attacked as a user would (FR-01, FR-05, FR-25, FR-26, FR-34).
 
 `run` writes the review pack as JSON and as a short text summary. `check-draft` checks a draft given as a file the
 same way as at approval: the code checks, then the second read when a model is available. The week is compiled
-from a folder first, or taken from a stored run by the id `run` printed, with no request for it again. A pack is
-only ever read from the store the pipeline writes, never from a file anyone could edit. The draft file is JSON
-shaped like the review pack's draft: "subject", "preview" and "cta" each with "text" and "source_ids"; "greeting"
-and "sign_off" as text; "body" as a list of sentences with "text" and "source_ids". The ids are the ones the summary
-lists under "What a draft may cite".
+from a folder first (stored as a run of its own), or taken from a stored run by the id `run` printed, with no
+request for it again. The check never changes a stored run or its record: it prints the model requests it made
+instead (FR-26, D-36). A pack is only ever read from the store the pipeline writes, never from a file anyone could
+edit. The draft file is JSON shaped like the review pack's draft: "subject", "preview" and "cta" each with "text"
+and "source_ids"; "greeting" and "sign_off" as text; "body" as a list of sentences with "text" and "source_ids". The
+ids are the ones the summary lists under "What a draft may cite".
 
-Exit codes: 0 done (a draft was written; or nothing blocks the draft's approval), 1 done with a problem (no draft;
-or something blocks approval), 2 the command could not start (a wrong option, folder, file, run id or setting), 3
-the week could not be compiled, so the draft was not checked, 4 stopped because a file or the state could not be
-read or written.
+The exit codes are in EXIT_CODES, which `--help` prints.
 """
 
 from __future__ import annotations
@@ -37,12 +35,18 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .config import Settings
-from .contracts import AssetRole, Check, CheckResult, CheckStatus, ClaimFlag, Draft, ReviewPack
-from .llm import FaultMode, LLMError
+from .contracts import AssetRole, Check, CheckResult, CheckStatus, ClaimFlag, Draft, ModelCall, ReviewPack
+from .llm import FaultMode
 from .marketing_os.runs import load_pack
-from .weekly_email.pipeline import compile_week, read_for_approval, recheck, run_week, unchanged_draft
+from .weekly_email.pipeline import check_draft_file, compile_week, run_week, unchanged_draft
 
 DONE, PROBLEM, CANNOT_START, NOT_COMPILED, STOPPED = 0, 1, 2, 3, 4
+EXIT_CODES = """exit codes:
+  0  done: a draft was written (run), or nothing blocks the draft's approval (check-draft)
+  1  done with a problem: no draft (run), or something blocks approval or the second read did not run (check-draft)
+  2  the command could not start: a wrong option, folder, file, run id or setting
+  3  the week could not be compiled, so the draft was not checked (check-draft)
+  4  stopped: a file or the stored state could not be read or written"""
 STATUS_ORDER = (CheckStatus.RED, CheckStatus.AMBER, CheckStatus.WARNING, CheckStatus.GREEN)
 
 
@@ -66,21 +70,26 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python -m app.cli", description="The Weekly Insights email, on a folder.")
+    with_codes = {"epilog": EXIT_CODES, "formatter_class": argparse.RawDescriptionHelpFormatter}
+    parser = argparse.ArgumentParser(
+        prog="python -m app.cli", description="The Weekly Insights email, on a folder.", **with_codes
+    )
     commands = parser.add_subparsers(required=True, metavar="COMMAND")
-    run = commands.add_parser("run", help="write the review pack for a folder of assets")
+    run = commands.add_parser("run", help="write the review pack for a folder of assets", **with_codes)
     run.add_argument("folder", help="the folder that holds the week's files")
     run.add_argument("--cta-url", default="", help="the button's link (default: CTA_URL from the configuration)")
     run.add_argument("--out", default="out", help="where to write the review pack (default: out)")
     run.set_defaults(command=_run)
-    check = commands.add_parser("check-draft", help="check a draft given as a file, the same way as at approval")
-    check.add_argument("folder", nargs="?", help="the folder of the week's files, compiled first")
+    check = commands.add_parser(
+        "check-draft", help="check a draft given as a file, the same way as at approval", **with_codes
+    )
+    check.add_argument("folder", nargs="?", help="the folder of the week's files, compiled first as a run of its own")
     check.add_argument("draft_file", help="the draft, as JSON")
     check.add_argument(
         "--run",
         default="",
         metavar="RUN_ID",
-        help="check against this stored run, not a folder; the run records the check's request and any new flags",
+        help="check against this stored run, not a folder; the check never changes the run or its record",
     )
     check.set_defaults(command=_check_draft)
     for command in (run, check):
@@ -148,14 +157,8 @@ def summary(pack: ReviewPack, folder: Path) -> str:
         lines += ["", *_check_lines(pack.checks)]
     lines += ["", f"Ignored: {_counted(item.kind for item in pack.ignored)} (each with its reason in the JSON file)"]
     lines.append(f"Signals: {_counted(signal.kind for signal in pack.signals)}")
-    lines += ["", f"Model requests ({sum(call.attempts > 0 for call in pack.run.model_calls)})"]
-    for call in pack.run.model_calls:
-        how = f"{call.attempts} attempt(s), {call.latency_ms / 1000:.1f} s" if call.attempts else "from the cache"
-        extra = (", fallback" if call.fallback_used else "") + (f", {call.repairs} repair(s)" if call.repairs else "")
-        failed = f", failed: {call.error}" if call.error else ""
-        model = call.answered_by or call.model
-        version = f" ({call.model_version})" if call.model_version not in ("", model) else ""
-        lines.append(f"  {call.step}: {model}{version}, {how}{extra}{failed}")
+    lines += ["", f"Model requests ({_requests(pack.run.model_calls)})"]
+    lines += [_request_line(call) for call in pack.run.model_calls]
     if pack.run.fault_simulated:
         lines.append(f"  Fault simulated: {pack.run.fault_simulated}")
     if pack.knowledge is not None and pack.voc is not None:
@@ -166,6 +169,20 @@ def summary(pack: ReviewPack, folder: Path) -> str:
         first = source.text.split("\n", 1)[0]
         lines.append(f"  {source.id}, {source.kind}: {first[:100]}{'...' if len(first) > 100 else ''}")
     return "\n".join(lines)
+
+
+def _requests(calls: list[ModelCall]) -> int:
+    """The requests made: knowledge served from the cache asked nothing."""
+    return sum(call.attempts > 0 for call in calls)
+
+
+def _request_line(call: ModelCall) -> str:
+    how = f"{call.attempts} attempt(s), {call.latency_ms / 1000:.1f} s" if call.attempts else "from the cache"
+    extra = (", fallback" if call.fallback_used else "") + (f", {call.repairs} repair(s)" if call.repairs else "")
+    failed = f", failed: {call.error}" if call.error else ""
+    model = call.answered_by or call.model
+    version = f" ({call.model_version})" if call.model_version not in ("", model) else ""
+    return f"  {call.step}: {model}{version}, {how}{extra}{failed}"
 
 
 def _draft_lines(draft: Draft) -> list[str]:
@@ -215,17 +232,22 @@ def _check_draft(args: argparse.Namespace, settings: Settings, roles: dict[str, 
         print(f"The week could not be compiled, so the draft was not checked. {pack.error}")
         return NOT_COMPILED
     print(f"Week: run {pack.run.run_id} · as of {pack.run.as_of} · audience: {pack.audience or 'unknown'}")
-    try:
-        checks, flags = read_for_approval(pack, draft, settings=settings, fault=args.fault)
+    result = check_draft_file(pack, draft, settings=settings, fault=args.fault)
+    if result.second_read_error:  # the code checks alone, when the model cannot read the draft
+        second_read = f"did not run, so approval stays blocked. {result.second_read_error}"
+    else:
         second_read = "the run's, as this is the draft it wrote" if unchanged_draft(pack, draft) else "ran"
-    except LLMError as exc:  # the code checks alone, when the model cannot read the draft
-        checks, flags = recheck(pack, draft), []
-        second_read = f"did not run, so approval stays blocked. {exc.message}"
     print(f"Second read: {second_read}")
-    print("\n".join(_check_lines(checks)))
-    print("\n".join(_flag_lines(flags)))
-    blocking = checks.blocking()
-    if blocking or second_read.startswith("did not run"):
+    print("\n".join(_check_lines(result.checks)))
+    print("\n".join(_flag_lines(result.flags)))
+    if not args.run:  # the folder was compiled now: its requests are in the record of the run it was stored as
+        compiled = pack.run.model_calls
+        header = f"Model requests to compile the week ({_requests(compiled)}), in run {pack.run.run_id}'s record"
+        print("\n".join([header, *map(_request_line, compiled)]))
+    header = f"Model requests of this check ({_requests(result.requests)}), in no run's record"
+    print("\n".join([header, *map(_request_line, result.requests)]))
+    blocking = result.checks.blocking()
+    if blocking or result.second_read_error:
         counts = Counter(check.status for check in blocking)
         what = ", ".join(
             f"{counts[status]} {status}" for status in (CheckStatus.RED, CheckStatus.AMBER) if counts[status]

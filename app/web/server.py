@@ -4,7 +4,9 @@ Thin routes over the pipeline (`app.weekly_email.pipeline`), the run records (`a
 approval requests (`app.marketing_os.approvals`). The browser sends only the texts the owner wrote; the server
 rebuilds the draft, checks it and decides. Approval is refused here while anything blocks, whatever the page shows.
 The pipeline owns the stored pack: every route loads it again, and nothing here ever writes a pack back, because a
-copy held here can be older than the stored one (FR-34).
+copy held here can be older than the stored one (FR-34). The approvals inbox, where a claim's owner decides, has its
+routes in `inbox.py` (FR-30); the script and the style sheet both pages share are served from `/assets/`. Input a
+route cannot read is refused in plain words, like every other refusal.
 
 Start it from the repository folder with `uvicorn app.web.server:create_app --factory`.
 """
@@ -17,7 +19,8 @@ from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict
 
@@ -27,13 +30,14 @@ from ..llm import LLMError
 from ..llm.errors import LLMUnavailableError
 from ..marketing_os import approvals, runs
 from ..weekly_email import pipeline
-from . import folders
+from . import folders, inbox
 from .edits import DraftTexts, StaleDraftError, owner_draft, owner_edits, sentence_of
 from .export import hubspot_export
 from .view import checks_view, pack_view
 
 APP_ID = "weekly_email"  # this app's id in the teams configuration: who asks for approval
 PAGE = Path(__file__).with_name("page.html")
+ASSETS = {"common.js": "text/javascript", "common.css": "text/css"}  # what every page shares; nothing else is served
 
 
 class AngleChoice(BaseModel):
@@ -53,6 +57,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """The review screen's server, on the given settings or on the environment's."""
     settings = settings or Settings.from_env()
     api = FastAPI(title="Weekly Insights review")
+    api.add_exception_handler(RequestValidationError, _plain_validation_error)
+    api.include_router(inbox.routes(settings))
 
     def stored_pack(run_id: str) -> ReviewPack:
         pack = runs.load_pack(run_id, settings)
@@ -80,19 +86,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "Start a new run to send another version.",
             )
 
-    def checks_for(run_id: str, result: CheckResult | None) -> dict[str, Any]:
+    def checks_for(run_id: str, result: CheckResult | None, draft: Draft | None) -> dict[str, Any]:
+        """The screen's checks of `draft`, with where each claim's approval request stands."""
         requests = approvals.requests_for_run(run_id, settings)  # read once, for the checks and their requests
-        return checks_view(result or CheckResult(), requests, approvals.approved_ids(requests))
+        return checks_view(result or CheckResult(), requests, approvals.approved_ids(requests), draft)
 
     def screen(pack: ReviewPack) -> dict[str, Any]:
         """The whole screen for a stored pack. Its draft is checked again rather than shown with the checks it was
         generated with, so a claim a second read flagged at approval is listed too (FR-33, principle 5)."""
         checks = pipeline.recheck(pack, pack.draft) if pack.draft else pack.checks
-        return {"pack": pack_view(pack), "checks": checks_for(pack.run.run_id, checks)}
+        return {"pack": pack_view(pack), "checks": checks_for(pack.run.run_id, checks, pack.draft)}
 
     @api.get("/", include_in_schema=False)
     def page() -> FileResponse:
         return FileResponse(PAGE, media_type="text/html")
+
+    @api.get("/assets/{name}", include_in_schema=False)
+    def asset(name: str) -> FileResponse:
+        """The script and the style sheet every page shares. Only the files named in ASSETS are served."""
+        if name not in ASSETS:
+            raise HTTPException(404, "There is no such file.")
+        return FileResponse(Path(__file__).with_name(name), media_type=ASSETS[name])
 
     @api.get("/api/setup")
     def setup() -> dict[str, Any]:
@@ -157,7 +171,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """The checks of the owner's edited draft, by code alone (FR-20). The stored pack holds every claim the second
         read flagged, at approval too, so a flag stays while its sentence is unchanged (FR-33)."""
         pack = stored_pack(run_id)
-        return checks_for(run_id, pipeline.recheck(pack, owners_draft(pack, texts)))
+        draft = owners_draft(pack, texts)
+        return checks_for(run_id, pipeline.recheck(pack, draft), draft)
 
     @api.post("/api/runs/{run_id}/ask")
     def ask_owner(run_id: str, ask: AskOwner) -> dict[str, Any]:
@@ -176,7 +191,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
-        return {"request": request.model_dump(mode="json"), "checks": checks_for(run_id, result)}
+        return {"request": request.model_dump(mode="json"), "checks": checks_for(run_id, result, draft)}
 
     @api.post("/api/runs/{run_id}/approve")
     def approve(run_id: str, texts: DraftTexts) -> Any:
@@ -195,12 +210,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             if isinstance(error, LLMUnavailableError):  # the model was busy or slow: it may answer later
                 message += " Try again in a minute."
-            checks = checks_for(run_id, pipeline.recheck(stored_pack(run_id), draft))
+            checks = checks_for(run_id, pipeline.recheck(stored_pack(run_id), draft), draft)
             return JSONResponse({"approved": False, "message": message, "checks": checks}, status_code=503)
         current = stored_pack(run_id)  # another tab may have drafted another angle, or approved, during the read
         refuse_if_approved(current)
         owners_draft(current, texts)  # the texts must still belong to the stored draft
-        checks = checks_for(run_id, result)
+        checks = checks_for(run_id, result, draft)
         if checks["blocked"]:
             return JSONResponse(
                 {"approved": False, "message": checks["approve_label"], "checks": checks}, status_code=409
@@ -215,6 +230,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     return api
+
+
+async def _plain_validation_error(_request: Request, error: RequestValidationError) -> JSONResponse:
+    """Input a route cannot read, on every route, said in one plain sentence instead of a list of field errors."""
+    problems = "; ".join(_problem(item) for item in error.errors())
+    message = f"The server could not read what was sent ({problems}). Reload the page and try again."
+    return JSONResponse({"detail": message}, status_code=422)
+
+
+def _problem(item: dict[str, Any]) -> str:
+    if item.get("type") == "json_invalid":
+        return "it is not valid JSON"
+    place = [str(part) for part in item.get("loc", ())]
+    where = ".".join(place[1:]) or (place[0] if place else "the request")  # without "body", "query" or "path"
+    return f"{where}: {item.get('msg', 'not valid')}"
 
 
 def _link(text: str) -> str:

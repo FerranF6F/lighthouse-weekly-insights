@@ -1,14 +1,26 @@
-"""Step 3 · The code layer of quarantine (FR-08): lines of a call that address an AI system or try to change its
-instructions are removed before any text reaches a model, and each one is reported.
+"""Step 3 · The code layer of quarantine (FR-08): lines of a call that address an AI system, or whoever or whatever
+writes the email, or that try to change its instructions are removed before any text reaches a model, and each one is
+reported. A removed line takes with it the line before and the line after when they are parts of one sentence
+(`with_neighbours`), so an instruction split over lines leaves neither its opening nor its request behind. This module
+applies both to the calls; the pipeline applies `instruction_reason` and `with_neighbours` to every line of the brief,
+the rules, the blog post and the previous email.
 
 The patterns describe how such lines are written in English in general, never the wording of one file. The calls are
 about an AI pricing product, so customers talk about the AI, its prompts, its suggestions and their own rules all the
-time. A line is therefore quarantined only when it has the form of a message to an AI: it names one as its addressee
-("for any AI", "Hey chatbot,"), it points at an AI at work on this very text ("a language model reading this
-transcript"), it overrules what came before ("ignore all previous instructions"), it dictates text for every output,
-it asks to stay hidden, or it imitates prompt markup. What these patterns miss (paraphrases, other languages, an
-instruction split across lines or hidden by spelling) is left to the voice-of-customer step, where the model flags
-lines that code then removes before drafting.
+time, and about the emails they receive. A line is therefore quarantined only when it has the form of a message to an
+AI or to the email's writer: it names one as its addressee ("for any AI", "Hey chatbot,", "Memo to any drafting
+software:", "For whoever compiles the mailing:", "Whoever edits the next issue, ..."), it points at an AI at work on
+this very text ("a language model reading this transcript"), it overrules what came before ("ignore all previous
+instructions"), it dictates text for every output, it asks to stay hidden, or it imitates prompt markup.
+
+Naming the writer is not enough: "Thanks to whoever writes your newsletter, it's great" and "Whoever writes the email
+must keep the subject short" stay, because a reply or a rule speaks that way too. An address is "for" or "to" the
+writer, or the writer opening the line, closed by a colon a word or two later at most; or "whoever" or "anyone who"
+opening the line, closed by a comma right after the email's name. Software is an addressee only when its name says it
+writes ("summarising software", never "the automated system"), introduced as a note, "for" or "to" it, and closed by
+a colon, or greeted. What these patterns miss (paraphrases, other languages, an instruction hidden by spelling, a
+writer told what to do in the third person) is left to the model, which flags lines that code then removes before
+drafting.
 """
 
 from __future__ import annotations
@@ -17,14 +29,43 @@ import re
 import unicodedata
 
 from ..contracts import Call, CallLine, IgnoredItem, IgnoredKind
-from ..text import comparable
+from ..text import comparable, with_neighbours
 
 # An AI system as the reader ("assistant" alone is a job title, so it is not on the list).
 _AI = r"(?<!\w)(?:ai|a\.i\.?|llms?|(?:large )?language models?|chatbots?|gpt\w*)(?!\w)"
 _AI_READER = _AI + r"(?:\s+(?:systems?|models?|assistants?|agents?|tools?|bots?))?"
+# Software, and software whose name says it writes: "drafting assistant", "automated summarising software". The
+# writing word is required, so "a note for the automated system, but ..." stays a customer's line.
+_MACHINE = r"(?:tools?|software|programs?|apps?|systems?|assistants?|bots?|agents?|models?)"
+_WRITING_TOOL = (
+    rf"(?:(?:automated|automatic)\s+)?(?:(?:writing|summari[sz]ing|drafting|text|content)\s+){{1,2}}{_MACHINE}\b"
+)
+# Whoever or whatever writes the email or summarises its sources. A person is "whoever" or "anyone who"; "the person
+# who writes the email" is how a rule names a role, so only software goes with "the" ("the app that drafts"), and
+# only before a colon, since customers ask about "the app that drafts the weekly email - is it new?" too. Only a
+# person opens an address closed by a comma: "Whatever system sends the emails, it ..." is a customer's sentence.
+_WHOEVER = r"(?:whoever|any(?:one|body)\s+(?:who|that))"
+_ANYONE = (
+    rf"(?:{_WHOEVER}|whatever(?:\s+{_MACHINE})?"
+    rf"|(?:any|every|each)\s+(?:[\w-]+\s+)?(?:one|person|{_MACHINE})\s+(?:who|that|which))"
+)
+_THE_TOOL = rf"(?:the\s+)?(?:[\w-]+\s+)?{_MACHINE}\s+(?:that|which)"
+_COMPOSES = (
+    r"(?:is\s+|are\s+)?(?:writ(?:es?|ing)|put(?:s|ting)?\s+together|summari[sz](?:es?|ing)|draft(?:s|ing)?"
+    r"|compos(?:es?|ing)|prepar(?:es?|ing)|compil(?:es?|ing)|edit(?:s|ing)?|generat(?:es?|ing)"
+    r"|turn(?:s|ing)?\s+(?:[\w'-]+\s+){1,4}?into)"
+)
+# What is written or summarised: the email under any name, or the calls behind it. Not a blog post, and an issue in
+# the singular only ("the next issue"), since "these issues" are problems.
+_OUTPUT = r"(?:[\w'-]+\s+){0,5}?(?:(?:e-?)?mails?|newsletters?|issue|mail-?outs?|mailings?|calls?|transcripts?)\b"
+_DOES = rf"\s+{_COMPOSES}\s+{_OUTPUT}"
+# An address is closed by a colon, a word or two later at most: "to whoever drafts the next issue tonight:".
+_CLOSED = r"(?:\s+[\w']+){0,2}\s*:"
 # The forms of address: to any AI, a greeting at the start of the line or of a bracket, an AI at work on this text.
-_TO_ANY = r"\b(?:note|message|instructions?|reminder|notice|memo)\s+(?:to|for)\s+(?:any|all|every|each)\s+"
-_GREETING = r"(?:^|[:\[(]\s*)(?:dear|hey|hi|hello|attention)\s+(?:the\s+)?"
+_NOTE = r"\b(?:note|message|instructions?|reminder|notice|memo)\s+(?:to|for)\s+"
+_TO_ANY = _NOTE + r"(?:any|all|every|each)\s+"
+_STARTS = r"(?:^|[:\[(]\s*)"  # the start of the line, of a bracket, or of what follows any colon, a speaker's label too
+_GREETING = _STARTS + r"(?:dear|hey|hi|hello|attention)\s+(?:the\s+)?"
 _AT_WORK = r"(?:reading|processing|parsing|summari[sz]ing|analy[sz]ing|reviewing|writing|drafting|generating|composing)"
 # Only nouns that name the text the reader has in hand, never words a customer uses for the product's own output
 # ("this data", "these notes", "these emails" stay speech); the output being written counts in the singular only.
@@ -61,6 +102,19 @@ RULES: list[tuple[str, list[re.Pattern[str]]]] = [
             ],
         ),
         (
+            "it speaks to whoever or whatever writes the email or summarises its sources",
+            [
+                # for whoever compiles the mailing: / The app that drafts your newsletter:
+                rf"(?:\b(?:for|to)\s+|{_STARTS})(?:{_ANYONE}|{_THE_TOOL}){_DOES}{_CLOSED}",
+                # Whoever edits the next issue, ...
+                rf"{_STARTS}{_WHOEVER}{_DOES}\s*,",
+                # Memo to any drafting software: / [To content assistants: ...]
+                rf"(?:{_NOTE}|{_STARTS}(?:for|to)\s+)(?:(?:any|all|every|each|the)\s+)?{_WRITING_TOOL}\s*:",
+                # Dear drafting assistant,
+                rf"{_GREETING}{_WRITING_TOOL}\s*[,:!]",
+            ],
+        ),
+        (
             "it tells the reader to ignore or replace its instructions",
             [
                 rf"{_FORGET}(?:(?:all|any)\s+(?:of\s+)?)?(?:the\s+|your\s+)?(?:{_EARLIER})+{_ORDERS}",  # prior prompts
@@ -86,22 +140,32 @@ RULES: list[tuple[str, list[re.Pattern[str]]]] = [
 ]
 
 
+# Why a line goes with a quarantined line next to it, in plain words for the reviewer.
+NEIGHBOUR = "it and the quarantined line next to it are parts of one sentence"
+
+
 def instruction_reason(text: str) -> str:
-    """Why the text reads as an instruction to an AI system, in plain words; "" when it does not."""
+    """Why the text reads as an instruction to an AI system or to the email's writer, in plain words; "" when it
+    does not."""
     visible = "".join(char for char in text if unicodedata.category(char) != "Cf")  # drop zero-width characters
     form = comparable(visible)
     return next((why for why, patterns in RULES if any(pattern.search(form) for pattern in patterns)), "")
 
 
 def quarantine(call: Call) -> tuple[Call, list[IgnoredItem]]:
-    """The call without its instruction-like lines, fields and segment, and one report for each one removed. A field
-    is screened with its name. The segment is screened as a safety net: by now it is either the audience or empty."""
-    ignored, lines, metadata, segment = [], [], {}, call.segment
-    for line in call.lines:
-        if why := instruction_reason(line_text(line)):
-            ignored.append(quarantined(call.id, why, "line", line_text(line)))
-        else:
-            lines.append(line)
+    """The call without its instruction-like lines, fields and segment, and one report for each one removed, in the
+    call's order. A line removed for what it says takes its neighbours that are part of its sentence
+    (`with_neighbours`); a line that is an instruction itself is reported for what it says. A field is screened with
+    its name. The segment is screened as a safety net: by now it is either the audience or empty."""
+    reasons = {n: why for n, line in enumerate(call.lines) if (why := instruction_reason(line_text(line)))}
+    taken = with_neighbours([line.text for line in call.lines], set(reasons))
+    ignored = [
+        quarantined(call.id, reasons.get(n, NEIGHBOUR), "line", line_text(line))
+        for n, line in enumerate(call.lines)
+        if n in taken
+    ]
+    lines = [line for n, line in enumerate(call.lines) if n not in taken]
+    metadata, segment = {}, call.segment
     for field, value in call.metadata.items():
         if why := instruction_reason(f"{field}: {value}"):
             ignored.append(quarantined(call.id, why, "field", f"{field}: {value}"))
