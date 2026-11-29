@@ -308,3 +308,9 @@ each reviewed weekly, as stated assumptions in `config/sources.toml`. The rules 
 purpose: it names none, and the case's audit point is exactly that. Why: the case asks who owns each source; the app
 never guesses an owner, so a person states it once in configuration, where it can be read and changed. A call export
 whose newest call is more than a week old is then shown overdue: the email would be written from stale calls.
+
+**D-40 · A shorter "due" window for sources reviewed often, approved by the user.**
+A source is due in the 14 days before its next review, or in the last half of its review period when that is shorter:
+3 days for a weekly source, so a weekly source is current for most of its week. Why: with a fixed 14-day window, a
+weekly source (D-39) was due from the day it was updated and could never show as current, which W4.2 found while
+building FR-04 for every source. Quarterly, monthly and yearly sources keep the 14-day window.
