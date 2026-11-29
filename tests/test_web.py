@@ -350,7 +350,7 @@ def test_fr22_without_a_draft_the_pack_says_why_in_plain_words(client, backend):
 
 
 def test_fr22_uploads_are_saved_under_the_data_folder(client, backend, settings):
-    files = [("files", ("../../brief.docx", b"brief")), ("files", ("..\..\calls.xlsx", b"calls"))]
+    files = [("files", ("../../brief.docx", b"brief")), ("files", (r"..\..\calls.xlsx", b"calls"))]
 
     screen = client.post("/api/runs", files=files, data={"cta_url": LINK}).json()
 
