@@ -206,3 +206,12 @@ def test_fr15_a_changed_limit_in_the_rules_changes_the_check():
     [check] = [c for c in format_checks(example_draft(), body_max_words=130) if "words" in c.reason]
 
     assert check.status is RED and "130" in check.reason
+
+
+def test_fr15_a_one_word_body_is_counted_in_the_singular():
+    draft = example_draft()
+    draft.body = [draft.body[0].model_copy(update={"text": "Hello."})]
+
+    [check] = [c for c in format_checks(draft) if c.reason.startswith("The body has")]
+
+    assert check.status is RED and check.reason.startswith("The body has 1 word;")

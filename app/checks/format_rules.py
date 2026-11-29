@@ -56,7 +56,7 @@ def _length(part: Part, limit: int | None, label: str) -> list[Check]:
     count = len(" ".join(part.text.split()))  # characters as the inbox shows them: only runs of spaces collapse
     if count <= limit:
         return [make_check(part, "FR-15", f"{label} length", GREEN, part.text, f"{count}/{limit} characters.")]
-    reason = f"The {label} has {count} characters; the rules allow {limit} at most."
+    reason = f"The {label} has {count} characters; the rules allow {limit} at most."  # over a limit: never one
     return [make_check(part, "FR-15", f"{label} length", RED, part.text, reason, f"Shorten the {label}.")]
 
 
@@ -127,10 +127,14 @@ def _body_words(draft: Draft, minimum: int | None, maximum: int | None) -> list[
     too_many = maximum is not None and count > maximum
     whole = whole_draft(draft)
     if not too_few and not too_many:
-        return [make_check(whole, "FR-15", "body words", GREEN, "", f"{count} words ({wanted}).")]
-    reason = f"The body has {count} words; the rules ask for {wanted}."
+        return [make_check(whole, "FR-15", "body words", GREEN, "", f"{_words(count)} ({wanted}).")]
+    reason = f"The body has {_words(count)}; the rules ask for {wanted}."
     next_step = "Shorten the body." if too_many else "Add to the body."
     return [make_check(whole, "FR-15", "body words", RED, "", reason, next_step)]
+
+
+def _words(count: int) -> str:
+    return f"{count} word" if count == 1 else f"{count} words"
 
 
 def _proof_points(draft: Draft, required: int | None, proof_points: list[ProofPoint]) -> list[Check]:
