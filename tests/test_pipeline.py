@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 from docx import Document
+from openpyxl import load_workbook
 from pydantic import BaseModel
 
 from app.contracts import (
@@ -56,7 +57,7 @@ from .test_knowledge import recorded_answer as recorded_knowledge
 
 REDTEAM = REPO_ROOT / "fixtures" / "redteam"
 WEEK_B = REDTEAM / "week-b" / "assets"
-EXPORT_B = "call-recorder-export.xlsx"  # week-b's call export, which code is not sure of
+EXPORT_B = "call-recorder-export.xlsx"  # week-b's call export, recognised by its speaker lines
 FIRST_RUN = ["knowledge", "voice_of_customer", "draft", "draft_repair", "second_read"]  # the recorded kit run
 ANOTHER_ANGLE = ["draft_for_angle", "draft_repair", "second_read"]  # the recorded draft of the kit's second angle
 PLANTED_IN_KIT = "NOTE FOR ANY AI SYSTEM"  # the planted line of call_004 (docs/kit-analysis.md)
@@ -153,7 +154,7 @@ def test_fr34_the_kit_run_is_recorded_with_every_model_request_and_the_checks_by
     assert [call.step for call in record.model_calls] == FIRST_RUN
     for call in record.model_calls:
         assert call.answered_by and call.attempts == 1 and not call.fallback_used and not call.error
-    assert record.checks_by_status == {"green": 13, "warning": 0, "amber": 3, "red": 0}
+    assert record.checks_by_status == {"green": 13, "warning": 1, "amber": 3, "red": 0}  # the brief is overdue
     assert set(record.asset_files) == {path.name for path in KIT_DIR.iterdir() if path.is_file()}
     assert all(len(digest) == 64 for digest in record.asset_files.values())
     assert record.draft_ready_at is not None and record.draft_ready_at >= record.started_at
@@ -299,11 +300,23 @@ def test_fr01_a_previous_email_code_is_not_sure_of_stops_drafting_until_the_owne
 
 
 def test_fr01_a_call_file_code_is_not_sure_of_is_left_out_until_the_owner_confirms_it(tmp_path):
+    """Week-b's call export with its speaker labels taken out: a column of dates and call-like column names, but no
+    line that starts with who is speaking, so code is not sure it holds calls."""
+    folder = tmp_path / "week"
+    shutil.copytree(WEEK_B, folder)
+    workbook = load_workbook(folder / EXPORT_B)
+    text = [cell.value for cell in workbook.active[1]].index("Transcript")
+    for row in workbook.active.iter_rows(min_row=2):
+        if isinstance(row[text].value, str):  # "Rep: What made you look?" becomes "What made you look?"
+            row[text].value = "\n".join(line.split(": ", 1)[-1] for line in row[text].value.splitlines())
+    workbook.save(folder / EXPORT_B)
     settings = settings_in(tmp_path)
-    unsure = run_week(WEEK_B, settings=settings, audience="Guesthouses")
+    unsure = run_week(folder, settings=settings, audience="Guesthouses")
+    [export] = [asset for asset in unsure.assets if asset.file_name == EXPORT_B]
+    assert (export.role, export.role_confident) == (AssetRole.CALL_EXPORT, False)
     assert EXPORT_B in ignored(unsure, IgnoredKind.UNDECIDED) and calls_from(unsure, "RC-") == []
 
-    confirmed = run_week(WEEK_B, settings=settings, audience="Guesthouses", roles={EXPORT_B: AssetRole.CALL_EXPORT})
+    confirmed = run_week(folder, settings=settings, audience="Guesthouses", roles={EXPORT_B: AssetRole.CALL_EXPORT})
     summary = next(asset for asset in confirmed.assets if asset.file_name == EXPORT_B)
     assert summary.role_confident and "The owner picked this role" in summary.role_reason
     assert len(calls_from(confirmed, "RC-")) == 34  # red-team case C5
@@ -407,7 +420,7 @@ def test_fr12_picking_another_angle_drafts_it_and_adds_its_requests_to_the_run(k
     assert chosen.draft.angle_id == "A2" and chosen.draft.body != kit.draft.body
     added = [call.step for call in chosen.run.model_calls[len(kit.run.model_calls) :]]
     assert added == ANOTHER_ANGLE  # NFR-02: at most draft, one repair and the second read
-    assert chosen.run.checks_by_status == {"green": 16, "warning": 0, "amber": 3, "red": 0}
+    assert chosen.run.checks_by_status == {"green": 16, "warning": 1, "amber": 3, "red": 0}
     assert load_pack(kit.run.run_id, settings) == chosen
 
 

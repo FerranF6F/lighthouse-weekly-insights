@@ -1,12 +1,13 @@
 """The checker on the kit: references (FR-13), always-red claims (FR-17), product facts not in the brief (FR-18),
-banned words (FR-19) and the re-check on every edit (FR-20)."""
+banned words (FR-19), the re-check on every edit and the overdue source warning, which does not block (FR-20)."""
 
 from __future__ import annotations
 
+import datetime as dt
 import time
 
 from app.checks import check_draft
-from app.contracts import AssetRole, BannedWord, CheckStatus
+from app.contracts import AssetRole, BannedWord, CheckStatus, Freshness
 
 from .checks_kit import (
     APPROVAL_MODE_INDEX,
@@ -106,6 +107,48 @@ def test_fr17_other_promises_and_roadmap_phrasing_are_red():
         assert [c.status for c in checks] == [RED], sentence
 
 
+def test_fr17_next_quarter_we_launch_is_red():
+    [check] = sentence_checks("FR-17", "Next quarter we launch a direct booking widget for your website.", "call_005")
+
+    assert check.status is RED and check.span == "Next quarter we launch"
+    assert "Statements about features on the roadmap." in check.reason
+
+
+def test_fr17_coming_in_the_spring_release_is_red():
+    [check] = sentence_checks("FR-17", "Breakfast packages are coming in the spring release.", blog(BLOG_CHECK_1))
+
+    assert check.status is RED and check.span == "coming in the spring release"
+
+
+def test_fr17_soon_you_will_be_able_to_is_red():
+    [check] = sentence_checks("FR-17", "Soon you will be able to sell breakfast packages too.", blog(BLOG_CHECK_1))
+
+    assert check.status is RED and check.span == "Soon you will be able to"
+
+
+def test_fr17_other_ways_of_writing_a_future_release_are_red():
+    for sentence, span in (
+        ("Next month, we'll add a report for your owners.", "Next month, we'll add"),
+        ("This coming spring we are going to release a mobile app.", "This coming spring we are going to release"),
+        ("We ship a booking widget next year.", "We ship a booking widget next year"),
+        ("We will introduce gift cards later this year.", "We will introduce gift cards later this year"),
+        ("In the coming months, you'll be able to sell extras.", "In the coming months, you'll be able to"),
+        ("From March, you will be able to sell gift cards.", "From March, you will be able to"),
+        ("Next quarter we will be launching gift cards.", "Next quarter we will be launching"),
+        ("This summer we're launching gift cards.", "This summer we're launching"),
+        ("This year we will introduce gift cards.", "This year we will introduce"),
+        ("Next week we launch a direct booking widget.", "Next week we launch"),
+        ("We will launch a booking widget.", "We will launch"),
+        ("We'll be rolling out gift cards.", "We'll be rolling out"),
+        ("Gift cards arrive with our next update.", "arrive with our next update"),
+        ("Gift cards are landing in the April 2027 version.", "landing in the April 2027 version"),
+        ("Breakfast is due in the summer releases.", "due in the summer releases"),
+        ("Next March we're rolling out gift cards.", "Next March we're rolling out"),
+    ):
+        checks = sentence_checks("FR-17", sentence, blog(BLOG_CHECK_1))
+        assert [(c.status, c.span) for c in checks] == [(RED, span)], sentence
+
+
 def test_fr17_competitor_names_match_ignoring_case():
     draft, index = with_sentence("RATEWISE is slower than a spreadsheet.", blog(BLOG_CHECK_1))
 
@@ -157,6 +200,54 @@ def test_fr17_ordinary_sentences_are_not_red():
         "With more bookings coming in this weekend, check your rates.",
         "Next month's review will be faster with a short log.",
         "Your rates will follow demand when your town is busy.",
+    ):
+        assert sentence_checks("FR-17", sentence, blog(BLOG_CHECK_1)) == [], sentence
+
+
+def test_fr17_sentences_close_to_a_roadmap_statement_are_not_red():
+    """The roadmap phrases need a release in the future: a time ahead next to a release or a new ability, or "coming"
+    with a release. A time ahead alone, a release in the past or a habit is ordinary copy."""
+    for sentence in (
+        "As soon as you can, check next month's rates.",
+        "Next month's demand looks stronger than last year's.",
+        "We add your town's events every week, so next month looks clearer.",
+        "With approval mode you will be able to see each reason.",
+        "In October we introduced approval mode.",
+        "The October update added guardrails.",
+        "Next week we look at weekend prices.",
+        "Bookings for the spring are coming in early.",
+        "The details are coming in the release notes.",
+    ):
+        assert sentence_checks("FR-17", sentence, blog(BLOG_CHECK_1)) == [], sentence
+
+
+def test_fr17_a_time_ahead_in_another_clause_is_not_a_release():
+    """The time must end the clause of the release: past a comma or a semicolon, it belongs to another clause."""
+    for sentence in (
+        "We add fresh demand data every morning, so check again soon.",
+        "We release a new issue every Monday; the next one is out soon.",
+    ):
+        assert sentence_checks("FR-17", sentence, blog(BLOG_CHECK_1)) == [], sentence
+
+
+def test_fr17_what_the_market_will_let_hotels_do_is_not_a_roadmap_statement():
+    """A new ability counts only right after a time ahead; with the time after it, or after "this summer" or "next
+    week", "will be able to" is what the market lets hotels do, which the email writes about."""
+    for sentence in (
+        "With the festival in town, hotels will be able to charge more later this month.",
+        "You'll be able to fill those midweek gaps next month.",
+        "This summer, hotels will be able to charge more for festival nights.",
+        "Next week you'll be able to fill your rooms for the fair.",
+    ):
+        assert sentence_checks("FR-17", sentence, blog(BLOG_CHECK_1)) == [], sentence
+
+
+def test_fr17_the_newsletter_a_translation_or_a_press_release_is_not_a_product_release():
+    for sentence in (
+        "Your full pickup report is coming in the weekly update.",
+        "Rates are coming in the Spanish version of this email.",
+        "The details are coming in the release note.",
+        "More details are coming in our press release.",
     ):
         assert sentence_checks("FR-17", sentence, blog(BLOG_CHECK_1)) == [], sentence
 
@@ -250,6 +341,37 @@ def test_fr20_the_example_draft_is_blocked_only_by_its_product_fact_claim():
     [blocking] = run_checks(example_draft()).blocking()
 
     assert blocking.requirement == "FR-18" and blocking.index == APPROVAL_MODE_INDEX
+
+
+def test_fr20_the_overdue_brief_warning_does_not_block():
+    result = run_checks(example_draft())  # the kit's brief: last updated 14 August 2026, reviewed quarterly
+
+    [warning] = checks_of(result, "FR-04")
+    assert warning.status is WARNING and warning.part == "draft"
+    assert "Positioning brief: Independents, Pricing Manager" in warning.reason
+    assert "quarterly" in warning.reason and BRIEF_OWNER in warning.reason
+    assert BRIEF_OWNER in warning.next_step
+    assert warning not in result.blocking()
+
+
+def test_fr20_a_source_that_is_due_or_current_gives_no_warning():
+    for status in (Freshness.DUE, Freshness.CURRENT, Freshness.UNKNOWN):
+        knowledge = kit_knowledge()
+        knowledge.sources[0].status = status
+
+        assert checks_of(run_checks(example_draft(), knowledge), "FR-04") == [], status
+
+
+def test_fr20_every_overdue_source_is_named_and_one_without_an_owner_says_so():
+    knowledge = kit_knowledge()
+    rules = knowledge.sources[1]
+    rules.status, rules.review_rhythm, rules.last_updated = Freshness.OVERDUE, "monthly", dt.date(2026, 9, 1)
+
+    warnings = checks_of(run_checks(example_draft(), knowledge), "FR-04")
+
+    assert [w.status for w in warnings] == [WARNING, WARNING]
+    assert "Email writing rules" in warnings[1].reason and "no owner" in warnings[1].reason
+    assert "1 September 2026" in warnings[1].reason and "monthly" in warnings[1].reason
 
 
 def test_fr20_checks_rerun_on_the_kit_in_under_half_a_second():

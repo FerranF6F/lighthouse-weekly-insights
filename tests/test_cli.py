@@ -8,9 +8,11 @@ on the recorded kit answers), and each test points the state and the cache at it
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
+from openpyxl import load_workbook
 
 from app.cli import main
 from app.contracts import ReviewPack
@@ -116,7 +118,7 @@ def quiet_second_read(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_fr34_run_on_the_kit_writes_the_review_pack_and_records_the_run(tmp_path, capsys):
     code, pack, summary = run(tmp_path, str(KIT_DIR))
     assert code == 0 and pack.draft is not None
-    assert "Checks: 0 red, 3 amber, 0 warning, 13 green" in summary and summary in capsys.readouterr().out
+    assert "Checks: 0 red, 3 amber, 1 warning, 13 green" in summary and summary in capsys.readouterr().out
     assert "Model requests (5)" in summary and "What a draft may cite" in summary
     stored = load_pack(pack.run.run_id, fast_settings(data_dir=tmp_path / "data"))
     assert stored == pack
@@ -130,10 +132,20 @@ def test_fr25_run_on_the_red_team_week_with_the_fake_provider_drafts_nothing_and
 
 
 def test_fr01_the_role_option_gives_a_file_the_role_the_owner_picked(tmp_path):
-    _, unsure, _ = run(tmp_path / "a", str(WEEK_B), "--audience", "Guesthouses")
+    """Week-b's call export with its speaker labels taken out: code is not sure it holds calls until the owner says."""
+    folder = tmp_path / "week"
+    shutil.copytree(WEEK_B, folder)
+    workbook = load_workbook(folder / EXPORT_B)
+    text = [cell.value for cell in workbook.active[1]].index("Transcript")
+    for row in workbook.active.iter_rows(min_row=2):
+        if isinstance(row[text].value, str):  # "Rep: What made you look?" becomes "What made you look?"
+            row[text].value = "\n".join(line.split(": ", 1)[-1] for line in row[text].value.splitlines())
+    workbook.save(folder / EXPORT_B)
+    _, unsure, before = run(tmp_path / "a", str(folder), "--audience", "Guesthouses")
     _, picked, summary = run(
-        tmp_path / "b", str(WEEK_B), "--audience", "Guesthouses", "--role", f"{EXPORT_B}=call_export"
+        tmp_path / "b", str(folder), "--audience", "Guesthouses", "--role", f"{EXPORT_B}=call_export"
     )
+    assert f"{EXPORT_B}: call_export (not sure)" in before
     assert not any(source.id.startswith("RC-") for source in unsure.source_texts)
     assert sum(source.id.startswith("RC-") for source in picked.source_texts) == 34
     assert f"{EXPORT_B}: call_export\n" in summary  # sure now: no "(not sure)"
@@ -171,7 +183,7 @@ def test_fr26_check_draft_against_a_review_pack_runs_the_code_checks_and_the_sec
 
     out = capsys.readouterr().out
     assert code == 0 and "Second read: ran" in out and "Approval: nothing blocks it." in out
-    assert "Checks: 0 red, 0 amber, 0 warning, 13 green" in out
+    assert "Checks: 0 red, 0 amber, 1 warning, 13 green" in out  # the warning: the kit's brief is overdue
     assert "Model requests of this check (1), in no run's record\n  second_read: " in out
 
 

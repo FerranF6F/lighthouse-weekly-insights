@@ -9,6 +9,8 @@ is marked unsure and the owner picks; the model is never asked (constitution, pr
 
 A file with clear structure and no sign of any role is proposed as not an email asset, and a file with too little
 structure to tell as unknown. Both are unsure, because no evidence is not certainty: the owner confirms or picks.
+One sign of a call role other than speech, alone, is no sign: an agenda with a dated heading or a calendar with a
+column of dates is proposed as not an email asset too.
 """
 
 from __future__ import annotations
@@ -99,12 +101,25 @@ _CALL_COLUMN_WORDS = {"call", "calls", "transcript", "transcripts", "rep", "agen
 # ---------------------------------------------------------------- small tests on lines and columns
 
 
-def _is_conversation(lines: list[str]) -> bool:
-    """At least two speakers who each speak more than once, and their lines are at least half of all lines."""
+def _speakers(lines: list[str]) -> Counter[str]:
+    """How many lines each speaker label starts ("Name: what they said")."""
     matches = [match for line in lines if (match := _SPEAKER.match(line)) and match.group(1)[0].isupper()]
-    labels = Counter(match.group(1) for match in matches)
+    return Counter(match.group(1) for match in matches)
+
+
+def _is_conversation(lines: list[str]) -> bool:
+    """At least two speakers who each speak more than once, and their lines are at least half of all lines. A
+    document's calls are read together, so a label used once ("Version: 2.3") is not a speaker."""
+    labels = _speakers(lines)
     speakers = [label for label, count in labels.items() if count >= 2]
     return len(speakers) >= 2 and 2 * sum(labels[speaker] for speaker in speakers) >= len(lines)
+
+
+def _is_exchange(lines: list[str]) -> bool:
+    """One call, in one cell: at least two speakers, and their lines are at least half of all lines. A short call
+    can be a single question and its answer, so a speaker may speak only once."""
+    labels = _speakers(lines)
+    return len(labels) >= 2 and 2 * sum(labels.values()) >= len(lines)
 
 
 def _ends_with_invitation(lines: list[str]) -> bool:
@@ -136,10 +151,14 @@ def _has_date_column(columns: list[str], rows: list[dict[str, str]]) -> bool:
 
 
 def _has_conversation_column(columns: list[str], rows: list[dict[str, str]]) -> bool:
-    """A column with values, at least half of them conversations, one line per turn."""
+    """A column with values, at least half of them exchanges, one line per turn, and in at least one of them the
+    turn comes back to a speaker. A list of fields ("Name: ...", "Phone: ...") also starts each line with a label,
+    but fills each field once."""
     for column in columns:
-        values = _values(rows, column)
-        if values and 2 * sum(_is_conversation(_lines(value)) for value in values) >= len(values):
+        values = [_lines(value) for value in _values(rows, column)]
+        exchanges = [lines for lines in values if _is_exchange(lines)]
+        comes_back = any(max(_speakers(lines).values()) >= 2 for lines in exchanges)
+        if values and 2 * len(exchanges) >= len(values) and comes_back:
             return True
     return False
 
@@ -246,7 +265,8 @@ SPREADSHEET_SIGNS: list[tuple[AssetRole, str, SpreadsheetSign]] = [
     (AssetRole.CALL_EXPORT, "column names about calls (call, rep, agent)", _has_call_columns),
 ]
 
-# Calls are what people said: without speech, dates and call-like headings or columns are not enough to be sure.
+# Calls are what people said: without speech, dates and call-like headings or columns are not enough to be sure,
+# and one of them alone is no sign of calls at all: agendas, calendars and reports have dated headings too.
 SURE_ONLY_WITH = {AssetRole.CALL_TRANSCRIPTS: _SPEECH_IN_LINES, AssetRole.CALL_EXPORT: _SPEECH_IN_COLUMN}
 
 # ---------------------------------------------------------------- deciding
@@ -279,16 +299,23 @@ def _decide(
 ) -> tuple[AssetRole, bool, str]:
     """Sure when one role shows at least two signs, including the one it cannot do without, and no other role
     shows more than one. Otherwise the leading role is proposed, or unknown when two roles tie, and the owner
-    picks. No sign at all is no evidence either way: the file is proposed as not an email asset, unsure."""
+    picks. A call role with a single sign that is not speech is set aside: that sign alone is no sign of calls. No
+    sign at all is no evidence either way: the file is proposed as not an email asset, unsure."""
     signs: dict[AssetRole, list[str]] = {}
     for role, sign in found:
         signs.setdefault(role, []).append(sign)
-    ranked = sorted(signs.items(), key=lambda item: len(item[1]), reverse=True)
+    set_aside = {role: more[0] for role, more in signs.items() if _alone_no_sign(role, more)}
+    kept = [(role, more) for role, more in signs.items() if role not in set_aside]
+    ranked = sorted(kept, key=lambda item: len(item[1]), reverse=True)
     if not ranked:
-        if enough_to_tell:
-            reason = f"Probably not an email asset: {nothing_found}. Confirm, or pick its role."
-            return AssetRole.NOT_EMAIL_ASSET, False, reason
-        return AssetRole.UNKNOWN, False, "Not sure what this is: it has too little structure to tell. Pick its role."
+        if not enough_to_tell:
+            reason = "Not sure what this is: it has too little structure to tell. Pick its role."
+            return AssetRole.UNKNOWN, False, reason
+        why = nothing_found
+        if set_aside:  # one at most today: a document shows only transcript signs, a spreadsheet only export signs
+            role, sign = next(iter(set_aside.items()))
+            why = f"the only thing it shares with {ROLE_NAMES[role]} is {sign}, which alone is not enough to tell"
+        return AssetRole.NOT_EMAIL_ASSET, False, f"Probably not an email asset: {why}. Confirm, or pick its role."
     (best, best_signs), *others = ranked
     runner_up = len(others[0][1]) if others else 0
     needed = SURE_ONLY_WITH.get(best)
@@ -299,3 +326,8 @@ def _decide(
     lacking = f" It does not have {needed}." if needed and needed not in best_signs and not tie else ""
     reason = f"Not sure: it looks {'' if tie else 'most '}like {looks}.{lacking} Pick its role."
     return (AssetRole.UNKNOWN if tie else best), False, reason
+
+
+def _alone_no_sign(role: AssetRole, signs: list[str]) -> bool:
+    """A call role with one sign, and not speech: a dated heading, a column of dates or a call-like name alone."""
+    return role in SURE_ONLY_WITH and len(signs) == 1 and signs[0] != SURE_ONLY_WITH[role]
