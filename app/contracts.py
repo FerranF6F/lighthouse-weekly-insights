@@ -485,6 +485,7 @@ class ApprovalRequest(Contract):
     """A request to a claim's owner to approve one exact sentence (FR-24, FR-30)."""
 
     id: str
+    run_id: str = ""  # the run whose draft holds the sentence
     check_id: str
     claim: str  # the span of the amber check
     sentence: str  # the exact sentence; editing it opens the claim again

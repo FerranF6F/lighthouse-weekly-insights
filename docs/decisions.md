@@ -276,4 +276,7 @@ its labels proved unreliable (it called a roadmap sentence a product fact). (4) 
 email ends somewhere the owner can see. (5) FR-26: checking a draft file against a stored run never changes that run,
 so its record keeps counting only the owner's requests. (6) A scope assumption: the app covers steps 1, 2 and 7,
 replaces step 4 with an export, and leaves steps 3, 5 and 6 to people. The approvals inbox (W4.3) starts in parallel
-with W3.5, since it shares no file with it and the kit's demo cannot reach the export without it.
+with W3.5, since it shares no file with it and the kit's demo cannot reach the export without it. Amended the same day
+by the user: a removed line also takes the line after when that line carries on its sentence, since the red team's
+split instruction asks for something in its second half; removing more only makes the app stricter, and every
+removed line is shown.
