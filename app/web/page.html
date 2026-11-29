@@ -299,18 +299,24 @@ function draftTexts(draft) {
 
 function renderAssets(pack) {
   $("files-panel").hidden = false;
-  const unsure = pack.assets.filter((asset) => !asset.confident);
+  // A file code found no sign of an email asset in is set aside; the owner picks a role only if it is one.
+  const setAside = (asset) => !asset.confident && asset.role === "not_email_asset";
   $("assets").replaceChildren(...pack.assets.map((asset) => {
     let role = asset.role_label;
     if (!asset.confident) {
+      const keep = setAside(asset) ? "Set aside: not an email asset" : `Code suggests: ${asset.role_label}. Pick the role…`;
       role = el("select", { "data-file": asset.file_name, "aria-label": `Role of ${asset.file_name}` },
-        el("option", { value: "" }, `Code suggests: ${asset.role_label}. Pick the role…`),
+        el("option", { value: "" }, keep),
         pack.role_choices.map((choice) => el("option", { value: choice.value }, choice.label)));
     }
-    return el("tr", { class: asset.confident ? "" : "unsure" }, el("td", {}, asset.file_name), el("td", {}, role), el("td", { class: "muted" }, asset.reason));
+    return el("tr", { class: asset.confident || setAside(asset) ? "" : "unsure" }, el("td", {}, asset.file_name), el("td", {}, role), el("td", { class: "muted" }, asset.reason));
   }));
+  const toPick = pack.assets.filter((asset) => !asset.confident && !setAside(asset)).length;
+  const asideCount = pack.assets.filter(setAside).length;
+  const files = (count) => (count === 1 ? "one file" : `${count} files`);
   const notes = [];
-  if (unsure.length) notes.push(`Code is not sure about ${unsure.length === 1 ? "one file" : unsure.length + " files"}: pick the role and run again. The model never guesses a role.`);
+  if (toPick) notes.push(`Code is not sure about ${files(toPick)}: pick the role and run again. The model never guesses a role.`);
+  if (asideCount) notes.push(`Set aside, with no sign of an email asset: ${files(asideCount)}. Pick a role only if one of them is part of this week's email.`);
   if (!pack.audience) notes.push("The brief names no audience, so the calls were not filtered by segment. Type the audience in the form above and run again.");
   $("roles-note").textContent = notes.join(" ");
   $("cta-note").textContent = pack.cta_url ? `The button opens ${pack.cta_url}` : "No link was given for the button.";
