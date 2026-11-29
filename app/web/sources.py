@@ -4,26 +4,24 @@ screens and API".
 `/api/sources` gives every source of the latest run of each app (`app.marketing_os.sources`), the same for every team
 (D-05), with its status in plain words; `/api/signals` gives the remembered signals (`app.marketing_os.signals`),
 routed with the teams configuration read on every request: the selected team's own first, then those it sees for
-information, and how many each team owns. Without `team`, the email app's owner team is selected; a team the
-configuration does not hold is refused in plain words.
+information, and how many each team owns. The teams configuration and the selected team come from `view_as.py`.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-import logging
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 
 from ..config import Settings
-from ..contracts import Freshness, SignalKind, SourceInfo, Team, TeamsConfig
+from ..contracts import Freshness, SignalKind, SourceInfo, TeamsConfig
 from ..knowledge.dates import next_review, spoken
 from ..marketing_os import teams
 from ..marketing_os.signals import Remembered, counts, remembered, routed, seen_by
 from ..marketing_os.sources import LatestSource, latest_sources
+from .view_as import selected_team, teams_config
 
-EMAIL_APP = "weekly_email"  # the app whose owner team is selected when a route names none
 KIND_WORDS = {
     SignalKind.SOURCE_OVERDUE: "A source is overdue for review",
     SignalKind.PRODUCT_FACT_NOT_IN_BRIEF: "A product fact is missing from the brief",
@@ -32,8 +30,6 @@ KIND_WORDS = {
     SignalKind.OUTDATED_ANSWERS: "Rep answers are out of date",
     SignalKind.ACTION_REQUEST: "A reply asks for an action",
 }
-
-log = logging.getLogger(__name__)
 
 
 def routes(settings: Settings) -> APIRouter:
@@ -61,27 +57,6 @@ def routes(settings: Settings) -> APIRouter:
         return {"signals": views, "counts": counts(items, config)}
 
     return router
-
-
-def teams_config(settings: Settings) -> TeamsConfig:
-    """The teams configuration, or an HTTP 500 that says in plain words it could not be read. Where the file is, and
-    why it failed, go to the log, not to the screen."""
-    try:
-        return teams.load_teams(settings)
-    except (OSError, ValueError) as error:  # a missing or unreadable file, bad TOML, or no team in it
-        log.exception("The teams configuration %s could not be read.", settings.teams_config)
-        raise HTTPException(500, "The teams configuration could not be read, so no team can be shown.") from error
-
-
-def selected_team(team_id: str, config: TeamsConfig) -> Team:
-    """The team a route was asked for, or the email app's owner team (the first team when the app has no owner) when
-    none is named. Raises an HTTP 404 in plain words for a team the configuration does not hold."""
-    if not team_id.strip():
-        return teams.app_owner(EMAIL_APP, config) or config.teams[0]
-    team = teams.team_by_id(team_id.strip(), config)
-    if team is None:
-        raise HTTPException(404, f'There is no team "{team_id}". Pick a team from the "View as" list.')
-    return team
 
 
 # ---------------------------------------------------------------- sources

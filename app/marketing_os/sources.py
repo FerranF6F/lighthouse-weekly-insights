@@ -3,9 +3,10 @@
 Sources are read by everyone and changed only by their owner (D-05), so every team sees the same list. It holds the
 sources of the latest stored run of each app, that is the newest run that got as far as reading its sources, since a
 run that stopped before (no brief, no model) says nothing new about them. An app is known by the `used_by` of its
-run's sources. A file that several apps read is one entry, as the newest of their runs saw it, used by all of them.
-Its freshness is the one that run computed on its "as of" date. The list shows first what needs attention: overdue,
-due, unknown, then current; then the newest run first, each run in its own order.
+run's sources; a run stored before sources named their apps belongs to no app and is left out. A file that several
+apps read is one entry, as the newest of their runs saw it, used by all of them. Its freshness is the one that run
+computed on its "as of" date. The list shows first what needs attention: overdue, due, unknown, then current; then
+the newest run first, each run in its own order.
 """
 
 from __future__ import annotations
@@ -34,8 +35,8 @@ def latest_sources(settings: Settings) -> list[LatestSource]:
     latest: dict[str, LatestSource] = {}  # file name -> its entry, in the order first met
     apps_seen: set[str] = set()
     for pack in recent_packs(settings):  # newest first
-        apps = {app for source in pack.sources for app in source.used_by} or {""}  # "": a run that names no app
-        if not pack.sources or apps <= apps_seen:  # it stopped early, or a newer run of its app is already in
+        apps = {app for source in pack.sources for app in source.used_by}
+        if not apps or apps <= apps_seen:  # it stopped early or names no app, or a newer run of its app is in
             continue
         apps_seen |= apps
         for source in pack.sources:
