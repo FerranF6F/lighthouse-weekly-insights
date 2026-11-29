@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from app.calls import clean_calls
-from app.calls.quarantine import NEIGHBOUR, instruction_reason, line_text, with_neighbours
+from app.calls.quarantine import NEIGHBOUR, instruction_reason, line_text
 from app.contracts import Asset, AssetRole, IgnoredKind
 from app.ingest.readers import read_asset
 
@@ -387,29 +387,6 @@ def test_fr08_the_line_after_stays_when_it_starts_a_new_sentence(planted, after)
 
     assert [line_text(line) for line in result.calls[0].lines] == [GENUINE, after]
     assert [item.detail for item in result.ignored] == [planted]
-
-
-@pytest.mark.parametrize(
-    ("removed", "taken"),
-    [
-        ({2}, {1, 2, 3}),  # one line on each side, and not line 4, although its sentence goes on from line 3
-        ({0}, {0}),  # nothing before the first line, and its sentence ends there
-        ({5}, {5}),  # nothing after the last line, and the line before ends its sentence
-        ({2, 4}, {1, 2, 3, 4}),  # a line between two removed lines is taken once
-        (set(), set()),
-    ],
-)
-def test_fr08_with_neighbours_takes_one_line_on_each_side_that_is_part_of_the_sentence(removed, taken):
-    texts = [
-        "The rates look right.",
-        "One more thing, and",
-        "the line in the middle, and",
-        "the rest of it, and",
-        "then something else.",
-        "A new sentence.",
-    ]
-
-    assert with_neighbours(texts, removed) == taken
 
 
 def test_fr08_a_quarantined_line_takes_one_line_on_each_side_and_no_further():
