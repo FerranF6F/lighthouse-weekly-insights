@@ -28,7 +28,7 @@ from app.contracts import (
     SignalKind,
     SourceInfo,
 )
-from app.knowledge.sources import with_every_source
+from app.knowledge.sources import freshness, with_every_source
 from app.marketing_os.runs import save_pack
 from app.marketing_os.sources import ATTENTION
 from app.web.server import create_app
@@ -166,9 +166,39 @@ def test_fr04_a_call_file_is_as_fresh_as_its_newest_call_whatever_its_segment(tm
     )
 
     [source] = knowledge.sources
-    # Next review 17 March. FR-04's 14 days before it cover a whole week, so a weekly source is due, never current.
+    # Next review 17 March: a weekly source is due in the last half of its week, from 14 March (D-40).
     assert (source.last_updated, source.status) == (dt.date(2027, 3, 10), Freshness.DUE)
     assert knowledge.signals == []
+
+
+@pytest.mark.parametrize(
+    ("days", "expected"),
+    [
+        (0, Freshness.CURRENT),  # the day of the update
+        (3, Freshness.CURRENT),
+        (4, Freshness.DUE),  # 3 days before the next review, 15 March
+        (7, Freshness.DUE),  # the day of the next review
+        (8, Freshness.OVERDUE),
+    ],
+)
+def test_fr04_a_weekly_source_is_current_most_of_its_week_and_due_in_its_last_half(days, expected):
+    updated = dt.date(2027, 3, 8)
+
+    assert freshness(updated, "weekly", updated + dt.timedelta(days=days)) is expected
+
+
+@pytest.mark.parametrize(
+    ("updated", "rhythm", "current", "due", "overdue"),
+    [  # the last current day, the first due day (14 days before the next review), the first overdue day
+        (dt.date(2026, 8, 14), "quarterly", dt.date(2026, 10, 30), dt.date(2026, 10, 31), dt.date(2026, 11, 15)),
+        (dt.date(2027, 2, 1), "monthly", dt.date(2027, 2, 14), dt.date(2027, 2, 15), dt.date(2027, 3, 2)),  # 28 days
+        (dt.date(2026, 1, 10), "yearly", dt.date(2026, 12, 26), dt.date(2026, 12, 27), dt.date(2027, 1, 11)),
+    ],
+)
+def test_fr04_quarterly_monthly_and_yearly_sources_keep_the_14_day_window(updated, rhythm, current, due, overdue):
+    statuses = [freshness(updated, rhythm, day) for day in (current, due, overdue)]
+
+    assert statuses == [Freshness.CURRENT, Freshness.DUE, Freshness.OVERDUE]
 
 
 def test_fr04_an_overdue_call_file_is_a_signal_to_its_configured_owner(tmp_path):

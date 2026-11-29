@@ -3,8 +3,8 @@
 Owner and review rhythm come from the document when it states them, otherwise from the sources configuration,
 otherwise there is no owner: the app never guesses one. A document states its owner only with an English owner label
 right before the name ("Owner: …", "Maintained by …"); a byline is not one. The next review is the last update plus
-one rhythm period; a source is due in the 14 days before that date and overdue after it, on the configured "as of"
-date. An overdue source becomes a signal to its owner.
+one rhythm period; a source is due in the 14 days before that date, or in the last half of its period when that is
+shorter (D-40), and overdue after it, on the configured "as of" date. An overdue source becomes a signal to its owner.
 
 The brief, the rules and the blog post are read with the model's help (`compile_source`). The call files and the
 previous email are sources too, built by code alone after that step (`with_every_source`), so the model's request
@@ -161,14 +161,16 @@ def _labelled(owner: str, document: Document) -> bool:
 
 
 def freshness(last_updated: date | None, rhythm: str, as_of: date) -> Freshness:
-    """Current, due in the 14 days before the next review, overdue after it; unknown without a date or a rhythm, or
-    with a last update after the "as of" date."""
+    """Current; due in the 14 days before the next review, or in the last half of the review period when that is
+    shorter (a weekly source: 3 days, D-40); overdue after it. Unknown without a date or a rhythm, or with a last
+    update after the "as of" date."""
     if last_updated is None or not rhythm or last_updated > as_of:
         return Freshness.UNKNOWN
     review = next_review(last_updated, rhythm)
     if as_of > review:
         return Freshness.OVERDUE
-    if as_of >= review - timedelta(days=DUE_DAYS):
+    window = min(DUE_DAYS, (review - last_updated).days // 2)  # a month of 28 days or more keeps the 14 days
+    if as_of >= review - timedelta(days=window):
         return Freshness.DUE
     return Freshness.CURRENT
 
