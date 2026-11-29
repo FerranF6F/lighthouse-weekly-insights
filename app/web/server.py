@@ -75,7 +75,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return checks_view(result or CheckResult(), requests, approvals.approved_ids(requests))
 
     def screen(pack: ReviewPack) -> dict[str, Any]:
-        return {"pack": pack_view(pack), "checks": checks_for(pack.run.run_id, pack.checks)}
+        """The whole screen for a stored pack. Its draft is checked again rather than shown with the checks it was
+        generated with, so a claim a second read flagged at approval is listed too (FR-33, principle 5)."""
+        checks = pipeline.recheck(pack, pack.draft) if pack.draft else pack.checks
+        return {"pack": pack_view(pack), "checks": checks_for(pack.run.run_id, checks)}
 
     @api.get("/", include_in_schema=False)
     def page() -> FileResponse:
@@ -118,7 +121,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @api.get("/api/runs/{run_id}")
     def show_run(run_id: str) -> dict[str, Any]:
-        """A stored run as it was generated, for example after the page is reloaded."""
+        """A stored run, for example after the page is reloaded: its draft as generated, with every claim flagged."""
         return screen(stored_pack(run_id))
 
     @api.post("/api/runs/{run_id}/angle")

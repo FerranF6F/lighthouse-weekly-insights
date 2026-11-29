@@ -672,6 +672,20 @@ def test_fr33_a_claim_found_at_approval_stays_after_an_edit_elsewhere(client, ba
     assert backend.saved == []
 
 
+def test_fr33_a_flag_an_approval_read_stored_shows_after_a_reload(client, backend):
+    run_id = start(client)["pack"]["run_id"]
+    unchanged = example_draft().body[3].text  # a sentence the owner did not edit, flagged by a live approval read
+    flag = ClaimFlag(part="body", index=3, sentence=unchanged, kind="promise", reason="A promise.")
+    stored = backend.packs[run_id]
+    backend.packs[run_id] = stored.model_copy(update={"claim_flags": [*stored.claim_flags, flag]})
+
+    checks = client.get(f"/api/runs/{run_id}").json()["checks"]
+
+    claim = next(check for check in checks["checks"] if check["requirement"] == "FR-33")
+    assert (claim["status"], claim["part_label"], claim["blocks"]) == ("amber", "Body sentence 4", True)
+    assert checks["blocked"] and checks["approve_label"] != "Approve and export"
+
+
 def test_fr33_a_second_read_that_cannot_run_keeps_the_draft_blocked(client, backend, settings):
     screen = start(client)
     run_id = screen["pack"]["run_id"]
