@@ -43,6 +43,11 @@ from .verify import Document, Verifier
 _VERSION_WORD = re.compile(r"^(?:version\b[.:]?|v(?=\d))\s*", re.IGNORECASE)
 # An owner label, as English writes it, followed by the name: "Owner: Jane Roe", "Owner | Jane Roe", "Maintained by".
 _OWNER_LABEL = r"\b(?:owner|owned by|maintained by|maintainer)\s*[:|-]?\s*"
+# Where an email says when it was sent: its title or the first lines of its first section. A date further down is a
+# reply's or a note's, never the email's. The first of these texts that names a year is the date line.
+_TOP_LINES = 2
+_YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
+_MANY_PER_RUN = (AssetRole.CALL_EXPORT, AssetRole.CALL_TRANSCRIPTS)  # roles a run may hold several files of
 
 
 def read_sources_config(path: Path) -> dict[str, Any]:
@@ -112,12 +117,11 @@ def with_every_source(
 
     `calls` are the calls code read from the call files, whatever their segment: a source is shared by every app
     (D-05), so its freshness cannot depend on one email's audience. A call file was last updated on its newest call;
-    the previous email on the first full date it states, since an email says when it was sent at its top. Without a
-    date the freshness is unknown."""
+    the previous email on the date it was sent, read from its top only. Without a date the freshness is unknown."""
     config = read_sources_config(settings.sources_config)
     added = [_from_file(asset, _newest_call(asset, calls), config, settings.as_of) for asset in call_assets]
     if previous_email is not None:
-        added.append(_from_file(previous_email, _first_date(previous_email), config, settings.as_of))
+        added.append(_from_file(previous_email, _sent_date(previous_email), config, settings.as_of))
     sources = [
         source.model_copy(update={"used_by": list(dict.fromkeys([*source.used_by, app]))})
         for source in [*knowledge.sources, *added]
@@ -148,10 +152,13 @@ def _from_file(asset: Asset, last_updated: date | None, config: dict[str, Any], 
     )
 
 
-def _first_date(asset: Asset) -> date | None:
-    """The first full date a document states, in reading order: its title, then each heading and its lines."""
-    texts = [asset.title, *(text for section in asset.sections for text in (section.heading, *section.lines))]
-    return next((day for text in texts if (day := read_date(text))), None)
+def _sent_date(asset: Asset) -> date | None:
+    """The date an email was sent, read from the first text at its top that names a year; None when no text there
+    does, or when code cannot read a full date in it ("31 June 2026"). Code never looks further down: that would
+    take a reply's date for the email's, a guess shown as fact (constitution, principle 9)."""
+    top = [asset.title, *(asset.sections[0].lines[:_TOP_LINES] if asset.sections else [])]
+    dated = next((text for text in top if _YEAR.search(text)), "")
+    return read_date(dated) if dated else None
 
 
 def _labelled(owner: str, document: Document) -> bool:
@@ -178,7 +185,8 @@ def freshness(last_updated: date | None, rhythm: str, as_of: date) -> Freshness:
 def _overdue_signal(info: SourceInfo) -> list[Signal]:
     """The signal to the source's owner. Its evidence is the source's role and the last update code read from it
     (as YYYY-MM-DD, whatever the model copied around the date), so the same overdue source gives the same signal next
-    week, even renamed or saved again, and an updated one a new signal."""
+    week, even renamed or saved again, and an updated one a new signal. A call file is named by its file name instead,
+    since a run may hold several files of one role: two of them with the same newest date are two signals."""
     if info.status is not Freshness.OVERDUE or info.last_updated is None:
         return []
     name = f'"{info.title}"' if info.title else info.file_name
@@ -187,7 +195,8 @@ def _overdue_signal(info: SourceInfo) -> list[Signal]:
         f"{name} is overdue for its {info.review_rhythm} review: last updated {spoken(info.last_updated)}, "
         f"next review {spoken(review)}."
     )
-    evidence = Evidence(ref=info.role.value, quote=info.last_updated.isoformat())
+    ref = info.file_name if info.role in _MANY_PER_RUN else info.role.value
+    evidence = Evidence(ref=ref, quote=info.last_updated.isoformat())
     return [
         Signal.create(
             SignalKind.SOURCE_OVERDUE,

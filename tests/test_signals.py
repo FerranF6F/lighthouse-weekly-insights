@@ -178,6 +178,8 @@ def test_fr29_each_piece_of_evidence_names_the_file_it_comes_from(kit):
     assert files[transcript_id(2)] == FILES[AssetRole.CALL_TRANSCRIPTS]  # a transcript, by its file's key
     assert files["brief"] == files["PP2"] == FILES[AssetRole.BRIEF]  # an overdue source's role; a proof point
     assert files["previous_email"] == FILES[AssetRole.PREVIOUS_EMAIL]
+    for role in (AssetRole.CALL_EXPORT, AssetRole.CALL_TRANSCRIPTS):  # an overdue call file, by its own name
+        assert files[FILES[role]] == FILES[role]
     assert FILES[AssetRole.BLOG_POST] in files.values()  # the section a product fact is quoted from
     assert "" not in files.values()
 

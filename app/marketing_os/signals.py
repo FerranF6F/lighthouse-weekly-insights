@@ -107,9 +107,10 @@ def _from_sightings(seen: list[sqlite3.Row]) -> Remembered:
 
 
 def _file_finder(pack: ReviewPack) -> Callable[[str], str]:
-    """The file an evidence ref points to, or "" when code cannot tell. A section or a transcript names its file by
-    the file's key ("<key>#4"); an exported call, a proof point or a key message, and an asset role (the evidence of
-    an overdue source) name a role, whose file is the run's one source of that role: the call's, or the brief."""
+    """The file an evidence ref points to, or "" when code cannot tell. An overdue call file is named by its name; a
+    section or a transcript names its file by the file's key ("<key>#4"); an exported call, a proof point or a key
+    message, and an asset role (the evidence of another overdue source) name a role, whose file is the run's one
+    source of that role: the call's, or the brief."""
     by_key = {digest[:8]: name for name, digest in pack.run.asset_files.items()}
     files: dict[AssetRole, list[str]] = {}
     for source in pack.sources:
@@ -121,6 +122,8 @@ def _file_finder(pack: ReviewPack) -> Callable[[str], str]:
     role_of |= {text.id: text.role for text in pack.source_texts if text.kind == "call" and text.role}
 
     def find(ref: str) -> str:
+        if ref in pack.run.asset_files:  # a file named by its name: an overdue call file
+            return ref
         key, hashed, _ = ref.partition("#")
         if hashed and key in by_key:
             return by_key[key]

@@ -217,6 +217,16 @@ def test_fr04_an_overdue_call_file_is_a_signal_to_its_configured_owner(tmp_path)
     assert "8 March 2027" in signal.title  # the next review: the newest call plus one week
 
 
+def test_fr04_two_overdue_call_files_with_the_same_newest_date_are_two_signals(tmp_path):
+    files = [calls_file(name="calls.xlsx"), calls_file(name="more-calls.xlsx")]
+    calls = [call(1, dt.date(2027, 3, 1), "Guesthouses"), call(2, dt.date(2027, 3, 1), "", file="more-calls.xlsx")]
+
+    knowledge = with_every_source(EMPTY, calls, files, None, "weekly_email", sources_settings(tmp_path, WEEKLY))
+
+    assert [signal.source_file for signal in knowledge.signals] == ["calls.xlsx", "more-calls.xlsx"]
+    assert len({signal.key for signal in knowledge.signals}) == 2
+
+
 def test_fr04_a_call_file_without_a_dated_call_has_unknown_freshness(tmp_path):
     knowledge = with_every_source(
         EMPTY, [call(1, None, "")], [calls_file()], None, "weekly_email", sources_settings(tmp_path, WEEKLY)
@@ -226,11 +236,19 @@ def test_fr04_a_call_file_without_a_dated_call_has_unknown_freshness(tmp_path):
     assert knowledge.signals == []
 
 
-def test_fr04_the_previous_email_is_dated_by_the_first_date_it_states(tmp_path):
-    config = '[previous_email]\nowner = "Demand Generation"\nreview = "weekly"\n'
-    sent = email("Sent 2 March 2027", "Subject: Your rates", '"Back on 14 March 2027."')
+EMAIL_CONFIG = '[previous_email]\nowner = "Demand Generation"\nreview = "weekly"\n'
+BODY = ["Subject: Your rates", "Hi {{first_name}},", "Pricing shouldn't take over your week.", "Replies received"]
 
-    knowledge = with_every_source(EMPTY, [], [], sent, "weekly_email", sources_settings(tmp_path, config))
+
+def email_source(tmp_path: Path, sent: Asset) -> SourceInfo:
+    [source] = with_every_source(EMPTY, [], [], sent, "weekly_email", sources_settings(tmp_path, EMAIL_CONFIG)).sources
+    return source
+
+
+def test_fr04_the_previous_email_is_dated_by_the_date_at_its_top(tmp_path):
+    sent = email("Sent 2 March 2027", *BODY, '"Back on 14 March 2027."')
+
+    knowledge = with_every_source(EMPTY, [], [], sent, "weekly_email", sources_settings(tmp_path, EMAIL_CONFIG))
 
     [source] = knowledge.sources
     assert (source.role, source.last_updated, source.owner) == (
@@ -238,9 +256,26 @@ def test_fr04_the_previous_email_is_dated_by_the_first_date_it_states(tmp_path):
         dt.date(2027, 3, 2),
         "Demand Generation",
     )
-    assert source.status is Freshness.OVERDUE and [signal.source_owner for signal in knowledge.signals] == [
-        "Demand Generation"
-    ]
+    assert source.status is Freshness.OVERDUE
+    assert [signal.source_owner for signal in knowledge.signals] == ["Demand Generation"]
+    titled = email(*BODY, title="Weekly Insights, issue of 9 March 2027")
+    assert email_source(tmp_path, titled).last_updated == dt.date(2027, 3, 9)  # the title is the top too
+
+
+def test_fr04_an_email_with_no_date_at_its_top_is_unknown_even_with_a_dated_reply_below(tmp_path):
+    sent = email(*BODY, '"Out of office until 13 March 2027."')  # a reply's date, two days before the "as of" date
+
+    source = email_source(tmp_path, sent)
+
+    assert (source.last_updated, source.status) == (None, Freshness.UNKNOWN)
+
+
+def test_fr04_an_unreadable_sent_date_is_unknown_even_with_a_dated_reply_below(tmp_path):
+    sent = email("Sent 31 June 2026", *BODY, '"Is it still on? 12 March 2027"')
+
+    source = email_source(tmp_path, sent)
+
+    assert (source.last_updated, source.status) == (None, Freshness.UNKNOWN)
 
 
 def test_fr04_a_file_the_sources_config_leaves_out_shows_no_owner_even_with_an_owner_label_inside(tmp_path):
