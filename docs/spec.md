@@ -284,7 +284,7 @@ fallback appears in it.
 **FR-27 · View as a team, and My work.** A selector switches team; which apps each team sees comes from a
 configuration file. My work shows the selected team's items in progress and what waits on whom. Acceptance: Field
 Marketing does not see the email app; after an Ask PMM, Demand Generation sees the Weekly Insights draft with "1
-approval waiting on PMM".
+approval waiting on Product Marketing" (the team's configured name).
 
 **FR-28 · Sources page.** Every source with owner, version, last update, review status and the apps that use it.
 Acceptance: the brief is overdue and used by Weekly Insights; the rules document shows "no owner" (kit).
