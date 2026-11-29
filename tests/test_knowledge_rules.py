@@ -184,6 +184,8 @@ UNREAD_LABELS = [
     "minimum body length",
     "maximum body length",
     "proof point count",
+    "greeting",
+    "sign-off",
 ]
 
 
@@ -296,6 +298,14 @@ def test_fr03_a_limit_is_kept_only_when_its_phrase_writes_the_number(value, phra
 # ---------------------------------------------------------------- what the app checks: a closed list (D-36)
 
 
+# What the app compares exact texts with: the register's banned words, the rules' greeting and sign-off.
+KNOWN = {
+    "banned": ["skyrocket", "unbeatable", "world-class", "AI-driven"],
+    "greeting": "Hi {{first_name}},",
+    "sign_off": "Until next week, The team",
+}
+
+
 @pytest.mark.parametrize(
     ("label", "text", "checked"),
     [
@@ -305,6 +315,7 @@ def test_fr03_a_limit_is_kept_only_when_its_phrase_writes_the_number(value, phra
         ("claims", "Every claim matches the current positioning brief", True),
         ("claims", "Follow the brief for messages and tone.", False),
         ("words", 'Never write: skyrocket, unbeatable, world-class, "AI-driven".', True),
+        ("words", 'Never write: skyrocket, unbeatable, "synergy".', False),  # not every listed word is banned
         ("words", '"You" not "guests."', False),
         ("format", "Subject: 45 characters or fewer.", True),
         ("format", "Subject line | 38 characters at most. Sentence case, never all capitals. No emoji.", False),
@@ -319,7 +330,32 @@ def test_fr03_a_limit_is_kept_only_when_its_phrase_writes_the_number(value, phra
     ],
 )
 def test_fr03_code_confirms_an_app_check_only_from_the_items_own_words(label, text, checked):
-    assert app_checks(label, text) is checked
+    assert app_checks(label, text, **KNOWN) is checked
+
+
+@pytest.mark.parametrize(
+    ("label", "text"),
+    [
+        ("links", "UTM parameters on every link and every link opens the right page"),
+        ("claims", "Every claim is reviewed by Legal"),
+        ("words", "Avoid jargon"),
+        ("words", "Never use exclamation marks"),
+        ("format", "Greeting and sign-off: use the first name; keep it warm"),
+        ("format", "Emoji only in the body"),
+    ],
+)
+def test_fr03_an_item_that_names_a_topic_but_no_check_the_app_runs_is_manual(label, text):
+    """Each of these was confirmed by a pattern that named the topic, though the app never checks it."""
+    assert app_checks(label, text, **KNOWN) is False
+
+
+def test_fr03_a_greeting_or_sign_off_not_read_from_the_rules_is_a_manual_item(tmp_path):
+    def unread(answer: KnowledgeAnswer) -> None:
+        answer.rules.greeting = answer.rules.sign_off = ""
+
+    manual = [item.text for item in compile_answer(tmp_path, edited(recorded_answer(), unread)).rules.checklist]
+
+    assert {UNREAD.format("greeting"), UNREAD.format("sign-off")} <= set(manual)
 
 
 SUBJECT_ROW = "Subject line | 38 characters at most. Sentence case, never all capitals. No emoji."
@@ -330,7 +366,7 @@ SUBJECT_ROW = "Subject line | 38 characters at most. Sentence case, never all ca
     [("38 characters at most.", True), ("No emoji.", True), ("Sentence case, never all capitals.", False)],
 )
 def test_fr03_an_item_is_read_with_what_the_line_that_holds_it_is_about(text, checked):
-    assert app_checks("format", text, SUBJECT_ROW) is checked
+    assert app_checks("format", text, SUBJECT_ROW, **KNOWN) is checked
 
 
 def test_fr03_every_link_opens_the_right_page_stays_manual_whatever_the_model_says(tmp_path):
