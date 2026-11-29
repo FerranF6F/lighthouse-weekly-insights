@@ -46,7 +46,7 @@ def hubspot_export(draft: Draft, settings: Settings) -> HubSpotExport:
 
 def _paragraph(text: str) -> str:
     """One paragraph; a line break in the text stays a line break. Empty text gives nothing."""
-    lines = [escape(line.strip()) for line in text.strip().splitlines()]
+    lines = [escape(line.strip(), quote=False) for line in text.strip().splitlines()]
     return f"<p>{'<br>'.join(lines)}</p>" if lines else ""
 
 
@@ -54,6 +54,7 @@ def _button(text: str, url: str) -> str:
     """The call to action as a link styled as a button; without a link it is plain bold text."""
     if not text.strip():
         return ""
+    label = escape(text.strip(), quote=False)
     if not url:
-        return f"<p><strong>{escape(text.strip())}</strong></p>"
-    return f'<p><a href="{escape(url, quote=True)}" style="{BUTTON_STYLE}">{escape(text.strip())}</a></p>'
+        return f"<p><strong>{label}</strong></p>"
+    return f'<p><a href="{escape(url, quote=True)}" style="{BUTTON_STYLE}">{label}</a></p>'
