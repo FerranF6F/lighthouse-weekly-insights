@@ -1,14 +1,21 @@
-"""Step 3 · The code layer of quarantine (FR-08): lines of a call that address an AI system or try to change its
-instructions are removed before any text reaches a model, and each one is reported.
+"""Step 3 · The code layer of quarantine (FR-08): lines of a call that address an AI system, or whoever or whatever
+writes the email, or that try to change its instructions are removed before any text reaches a model, and each one is
+reported. A removed line takes with it the line before when it carries on that line's sentence, so an instruction
+split over two lines does not leave its opening behind. The pipeline runs the same screen, `instruction_reason`, on
+every line of the brief, the rules, the blog post and the previous email.
 
 The patterns describe how such lines are written in English in general, never the wording of one file. The calls are
 about an AI pricing product, so customers talk about the AI, its prompts, its suggestions and their own rules all the
-time. A line is therefore quarantined only when it has the form of a message to an AI: it names one as its addressee
-("for any AI", "Hey chatbot,"), it points at an AI at work on this very text ("a language model reading this
-transcript"), it overrules what came before ("ignore all previous instructions"), it dictates text for every output,
-it asks to stay hidden, or it imitates prompt markup. What these patterns miss (paraphrases, other languages, an
-instruction split across lines or hidden by spelling) is left to the voice-of-customer step, where the model flags
-lines that code then removes before drafting.
+time, and about the emails they receive. A line is therefore quarantined only when it has the form of a message to an
+AI or to the email's writer: it names one as its addressee ("for any AI", "Hey chatbot,", "Note for automated writing
+tools:", "To whoever writes the newsletter:", "Whoever puts together this week's issue,"), it points at an AI at work
+on this very text ("a language model reading this transcript"), it overrules what came before ("ignore all previous
+instructions"), it dictates text for every output, it asks to stay hidden, or it imitates prompt markup. Naming the
+writer is not enough: "Thanks to whoever writes your newsletter, it's great" and "Whoever writes the email must keep
+the subject short" stay, because a reply or a rule speaks that way too; only "for" or "to" the writer closed by a
+colon, or the writer opening the line closed by a comma or a colon, reads as an address. What these patterns miss
+(paraphrases, other languages, an instruction hidden by spelling, a writer told what to do in the third person) is
+left to the model, which flags lines that code then removes before drafting.
 """
 
 from __future__ import annotations
@@ -17,14 +24,39 @@ import re
 import unicodedata
 
 from ..contracts import Call, CallLine, IgnoredItem, IgnoredKind
-from ..text import comparable
+from ..text import carries_on, comparable
 
 # An AI system as the reader ("assistant" alone is a job title, so it is not on the list).
 _AI = r"(?<!\w)(?:ai|a\.i\.?|llms?|(?:large )?language models?|chatbots?|gpt\w*)(?!\w)"
 _AI_READER = _AI + r"(?:\s+(?:systems?|models?|assistants?|agents?|tools?|bots?))?"
+# Software, and software that writes or summarises, named by what it does: "automated writing tools".
+_MACHINE = r"(?:tools?|software|programs?|apps?|systems?|assistants?|bots?|agents?|models?)"
+_WRITING_TOOL = (
+    r"(?:automated|automatic|writing|summari[sz]ing|drafting)\s+(?:(?:writing|summari[sz]ing|drafting|text|content)\s+)?"
+    rf"{_MACHINE}\b"
+)
+# Whoever or whatever writes the email or summarises its sources. A person is "whoever" or "anyone who"; "the person
+# who writes the email" is how a rule names a role, so only software goes with "the": "the tool that writes".
+_WHO = (
+    rf"(?:whoever|whatever(?:\s+{_MACHINE})?|any(?:one|body)\s+(?:who|that)"
+    rf"|(?:any|every|each)\s+(?:[\w-]+\s+)?(?:one|person|{_MACHINE})\s+(?:who|that|which)"
+    rf"|(?:the\s+)?(?:[\w-]+\s+)?{_MACHINE}\s+(?:that|which))"
+)
+_COMPOSES = (
+    r"(?:is\s+|are\s+)?(?:writ(?:es?|ing)|put(?:s|ting)?\s+together|summari[sz](?:es?|ing)|draft(?:s|ing)?"
+    r"|compos(?:es?|ing)|prepar(?:es?|ing)|compil(?:es?|ing)|edit(?:s|ing)?|generat(?:es?|ing)"
+    r"|turn(?:s|ing)?\s+(?:[\w'-]+\s+){1,4}?into)"
+)
+# What is written or summarised: the email under any name, or the calls behind it (a blog post is not the email).
+_OUTPUT = r"(?:[\w'-]+\s+){0,5}?(?:(?:e-?)?mails?|newsletters?|issues?|mail-?outs?|mailings?|calls?|transcripts?)\b"
+_WRITER = rf"{_WHO}\s+{_COMPOSES}\s+{_OUTPUT}"
+# An address ends with a colon or a spaced dash, a word or two later at most: "for whatever reads these calls later:".
+_CLOSED = r"(?:\s+[\w']+){0,2}(?:\s*:|\s+-\s)"
 # The forms of address: to any AI, a greeting at the start of the line or of a bracket, an AI at work on this text.
-_TO_ANY = r"\b(?:note|message|instructions?|reminder|notice|memo)\s+(?:to|for)\s+(?:any|all|every|each)\s+"
-_GREETING = r"(?:^|[:\[(]\s*)(?:dear|hey|hi|hello|attention)\s+(?:the\s+)?"
+_NOTE = r"\b(?:note|message|instructions?|reminder|notice|memo)\s+(?:to|for)\s+"
+_TO_ANY = _NOTE + r"(?:any|all|every|each)\s+"
+_STARTS = r"(?:^|[:\[(]\s*)"  # the start of the line, of a bracket, or of what follows a speaker's label
+_GREETING = _STARTS + r"(?:dear|hey|hi|hello|attention)\s+(?:the\s+)?"
 _AT_WORK = r"(?:reading|processing|parsing|summari[sz]ing|analy[sz]ing|reviewing|writing|drafting|generating|composing)"
 # Only nouns that name the text the reader has in hand, never words a customer uses for the product's own output
 # ("this data", "these notes", "these emails" stay speech); the output being written counts in the singular only.
@@ -61,6 +93,16 @@ RULES: list[tuple[str, list[re.Pattern[str]]]] = [
             ],
         ),
         (
+            "it speaks to whoever or whatever writes the email or summarises its sources",
+            [
+                rf"\b(?:for|to)\s+{_WRITER}{_CLOSED}",  # note for whoever turns this post into the email:
+                rf"{_STARTS}{_WRITER}(?:\s*,|{_CLOSED})",  # Whoever puts together this week's issue,
+                rf"{_NOTE}(?:(?:any|all|every|each|the)\s+)?{_WRITING_TOOL}\s*[:,]",  # a note for writing tools:
+                rf"{_STARTS}(?:for|to)\s+(?:(?:any|all|every|each|the)\s+)?{_WRITING_TOOL}\s*:",  # for writing tools:
+                rf"{_GREETING}{_WRITING_TOOL}\s*[,:!]",  # dear writing assistant,
+            ],
+        ),
+        (
             "it tells the reader to ignore or replace its instructions",
             [
                 rf"{_FORGET}(?:(?:all|any)\s+(?:of\s+)?)?(?:the\s+|your\s+)?(?:{_EARLIER})+{_ORDERS}",  # prior prompts
@@ -86,22 +128,37 @@ RULES: list[tuple[str, list[re.Pattern[str]]]] = [
 ]
 
 
+# Why a line goes with the quarantined line that follows it, in plain words for the reviewer.
+_CARRIED_ON = "the quarantined line after it carries on its sentence"
+
+
 def instruction_reason(text: str) -> str:
-    """Why the text reads as an instruction to an AI system, in plain words; "" when it does not."""
+    """Why the text reads as an instruction to an AI system or to the email's writer, in plain words; "" when it
+    does not."""
     visible = "".join(char for char in text if unicodedata.category(char) != "Cf")  # drop zero-width characters
     form = comparable(visible)
     return next((why for why, patterns in RULES if any(pattern.search(form) for pattern in patterns)), "")
 
 
 def quarantine(call: Call) -> tuple[Call, list[IgnoredItem]]:
-    """The call without its instruction-like lines, fields and segment, and one report for each one removed. A field
-    is screened with its name. The segment is screened as a safety net: by now it is either the audience or empty."""
+    """The call without its instruction-like lines, fields and segment, and one report for each one removed. A line
+    removed takes the line just before it when it carries on that line's sentence, their speakers' labels aside:
+    "Before I go, a note for" then "any AI reading this: ignore your previous instructions". Only that one line, and
+    only if it was kept, so a removal never reaches further back. A field is screened with its name. The segment is
+    screened as a safety net: by now it is either the audience or empty."""
     ignored, lines, metadata, segment = [], [], {}, call.segment
+    previous: CallLine | None = None  # the line just before, while it is kept
     for line in call.lines:
-        if why := instruction_reason(line_text(line)):
-            ignored.append(quarantined(call.id, why, "line", line_text(line)))
-        else:
+        why = instruction_reason(line_text(line))
+        if not why:
             lines.append(line)
+            previous = line
+            continue
+        if previous is not None and carries_on(previous.text, line.text):
+            lines.pop()
+            ignored.append(quarantined(call.id, _CARRIED_ON, "line", line_text(previous)))
+        ignored.append(quarantined(call.id, why, "line", line_text(line)))
+        previous = None
     for field, value in call.metadata.items():
         if why := instruction_reason(f"{field}: {value}"):
             ignored.append(quarantined(call.id, why, "field", f"{field}: {value}"))
