@@ -327,7 +327,7 @@ def test_fr22_without_a_draft_the_pack_says_why_in_plain_words(client, backend):
 
 
 def test_fr22_uploads_are_saved_under_the_data_folder(client, backend, settings):
-    files = [("files", ("../../brief.docx", b"brief")), ("files", ("calls.xlsx", b"calls"))]
+    files = [("files", ("../../brief.docx", b"brief")), ("files", ("..\..\calls.xlsx", b"calls"))]
 
     screen = client.post("/api/runs", files=files, data={"cta_url": LINK}).json()
 
@@ -335,6 +335,19 @@ def test_fr22_uploads_are_saved_under_the_data_folder(client, backend, settings)
     assert folder.parent == settings.data_dir / "uploads" and screen["folder"] == f"upload:{folder.name}"
     assert sorted(path.name for path in folder.iterdir()) == ["brief.docx", "calls.xlsx"]
     assert backend.run_calls[0]["cta_url"] == LINK
+
+
+@pytest.mark.parametrize("name", ["C:.env", "D:x.docx", "brief?.docx", "notes|old.docx"])
+def test_fr22_an_upload_name_windows_could_place_elsewhere_is_refused(
+    client, backend, settings, tmp_path, monkeypatch, name
+):
+    monkeypatch.chdir(tmp_path)  # where a drive-relative name would land on Windows
+
+    response = client.post("/api/runs", files=[("files", (name, b"x"))], data={"cta_url": LINK})
+
+    assert response.status_code == 400 and name in response.json()["detail"]
+    assert [path.name for path in tmp_path.iterdir()] == ["week"]  # nothing written, here or under data
+    assert not (settings.data_dir / "uploads").exists() and backend.run_calls == []
 
 
 def test_fr22_only_a_sample_folder_or_an_upload_can_be_named(client, backend):

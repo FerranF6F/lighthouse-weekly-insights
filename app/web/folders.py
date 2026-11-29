@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import re
 import uuid
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PureWindowsPath
 
 from ..config import Settings
 
 UPLOADS = "uploads"
 _UPLOAD = re.compile(r"upload:([0-9a-f]{32})")
+_NOT_IN_A_NAME = re.compile(r'[:*?"<>|\x00-\x1f]')  # what Windows does not allow in a file name; ":" names a drive
 
 
 def sample_folders(settings: Settings) -> list[dict[str, str]]:
@@ -26,10 +27,12 @@ def sample_folders(settings: Settings) -> list[dict[str, str]]:
 
 def save_upload(files: list[tuple[str, bytes]], settings: Settings) -> str:
     """Save the uploaded files, given as (file name, content), in a new folder under the data folder, and return its
-    reference. Only the last part of each name is kept, so a name cannot place a file anywhere else."""
-    names = [_file_name(name) for name, _ in files]
+    reference. Only the last part of each name is kept, and a name Windows could read as another place (a drive, a
+    character it does not allow) is refused, so no file lands outside that folder. Every name is checked before
+    anything is written. Raises ValueError, in plain words, for a name that is refused."""
     folder_id = uuid.uuid4().hex
     folder = settings.data_dir / UPLOADS / folder_id
+    names = [_file_name(name, folder) for name, _ in files]
     folder.mkdir(parents=True)
     for name, (_, content) in zip(names, files, strict=True):
         (folder / name).write_bytes(content)
@@ -49,9 +52,15 @@ def resolve(ref: str, settings: Settings) -> Path:
     raise ValueError("These files are no longer available. Upload the week's files or pick a sample folder again.")
 
 
-def _file_name(name: str) -> str:
-    """The file name without any folder before it; raises ValueError when nothing usable is left."""
-    base = PurePosixPath(name.replace("\\", "/")).name
-    if base in {"", ".", ".."}:
-        raise ValueError("One of the uploaded files has no name. Rename it and upload the files again.")
+def _file_name(name: str, folder: Path) -> str:
+    """The file name without any folder before it ("/" or "\\"), checked to stay in the folder once written there.
+    Raises ValueError when the name holds a character Windows does not allow, or when nothing usable is left."""
+    if _NOT_IN_A_NAME.search(name):
+        raise ValueError(
+            f'The file name "{name}" holds a character a file name cannot have (such as : ? * | < > or a quote). '
+            "Rename the file and upload the files again."
+        )
+    base = PureWindowsPath(name).name  # takes both separators away
+    if base in {"", ".", ".."} or (folder / base).resolve().parent != folder.resolve():
+        raise ValueError(f'The file name "{name}" cannot be used. Rename the file and upload the files again.')
     return base
