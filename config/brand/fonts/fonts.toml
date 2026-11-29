@@ -1,0 +1,12 @@
+# The fonts the screens serve themselves (NFR-07, D-38). The brand's own web fonts are licensed and cannot be
+# redistributed, so a free font of the same kind stands in for them; `config/brand.toml` keeps it in its fallback
+# stack. Only the files named here are served, from this folder, and nothing is loaded from the internet.
+
+[[font]]
+family = "DM Sans"                  # a low-contrast grotesque, close to the brand's interface font
+file = "DMSans-Variable.woff2"      # one variable file: every weight, and optical sizes from 9 to 40 pt
+weight = "100 1000"
+style = "normal"
+licence = "OFL.txt"                 # SIL Open Font License 1.1, shipped beside it
+# Taken on 2026-11-29 from the official Google Fonts repository (github.com/google/fonts, ofl/dmsans,
+# "DMSans[opsz,wght].ttf"), cut to the Latin and Latin Extended characters and converted to woff2 with fontTools.
