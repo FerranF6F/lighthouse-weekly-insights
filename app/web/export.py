@@ -2,7 +2,9 @@
 
 The export holds the three fields HubSpot asks for: the subject, the preview text and the HTML body. Every link
 carries the UTM parameters from configuration (`app.checks.add_tracking`). Every text is escaped, so whatever a part
-says is shown as text and never runs as HTML.
+says is shown as text and never runs as HTML. The button wears the brand's primary colour, read from the brand file
+when the export is made (NFR-07, D-38), with its label in bold at 19 px, as the brand sets its buttons: white on the
+brand's orange is large text there, which passes WCAG AA.
 """
 
 from __future__ import annotations
@@ -14,9 +16,12 @@ from pydantic import BaseModel
 from ..checks import add_tracking
 from ..config import Settings
 from ..contracts import Draft
+from .pages import brand_colour
 
+DEFAULT_BUTTON = "#1f4e8c"  # when the brand file gives no primary colour
 BUTTON_STYLE = (
-    "display:inline-block;padding:12px 20px;background:#1f4e8c;color:#ffffff;text-decoration:none;border-radius:4px"
+    "display:inline-block;padding:12px 20px;background:{colour};color:#ffffff;text-decoration:none;"
+    "border-radius:4px;font-size:19px;font-weight:700"
 )
 
 
@@ -57,4 +62,5 @@ def _button(text: str, url: str) -> str:
     label = escape(text.strip(), quote=False)
     if not url:
         return f"<p><strong>{label}</strong></p>"
-    return f'<p><a href="{escape(url, quote=True)}" style="{BUTTON_STYLE}">{label}</a></p>'
+    style = BUTTON_STYLE.format(colour=brand_colour("primary", DEFAULT_BUTTON))  # a colour, checked as one
+    return f'<p><a href="{escape(url, quote=True)}" style="{style}">{label}</a></p>'

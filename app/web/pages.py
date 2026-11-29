@@ -104,6 +104,14 @@ def read_toml(path: Path) -> dict[str, Any]:
         return {}
 
 
+def brand_colour(name: str, default: str) -> str:
+    """A colour of the brand file's [colours], read now, or `default` when the file cannot be read or the value is not
+    a colour: what is written into the email's HTML is always a colour, never the file's text."""
+    colours = _table(read_toml(BRAND), "colours")
+    value = colours.get(name)
+    return value if isinstance(value, str) and _COLOUR.fullmatch(value) else default
+
+
 def font_list(folder: Path) -> list[dict[str, str]]:
     """The fonts `fonts.toml` names whose file is a plain file name in the folder."""
     entries = read_toml(folder / "fonts.toml").get("font", [])

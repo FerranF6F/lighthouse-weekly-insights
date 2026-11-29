@@ -25,6 +25,7 @@ from app.checks import make_check
 from app.checks.parts import whole_draft
 from app.contracts import CheckResult, CheckStatus
 from app.web import pages
+from app.web.export import DEFAULT_BUTTON, hubspot_export
 from app.web.server import create_app
 from app.web.view import CHECK_TITLES, OTHER_CHECKS, check_title, checks_view, evidence_label
 
@@ -239,6 +240,24 @@ def test_nfr07_nothing_is_loaded_from_the_internet(client):
         assert "<link" not in text or all(
             href.startswith("/") for href in re.findall(r'<link[^>]*href="([^"]+)"', text)
         )
+
+
+def test_nfr07_the_email_button_wears_the_brand_colour_read_when_the_export_is_made(tmp_path, monkeypatch):
+    draft = example_draft().model_copy(update={"cta_url": LINK})
+    brand = tmp_path / "brand.toml"
+    monkeypatch.setattr(pages, "BRAND", brand)
+
+    brand.write_text('[colours]\nprimary = "#2255aa"\n')
+    changed = hubspot_export(draft, fast_settings()).html
+    brand.write_text('[colours]\nprimary = "red;} a{color:red"\n')
+    unsafe = hubspot_export(draft, fast_settings()).html
+    monkeypatch.setattr(pages, "BRAND", BRAND)
+    real = hubspot_export(draft, fast_settings()).html
+
+    assert "background:#2255aa;" in changed and "red;}" not in unsafe and f"background:{DEFAULT_BUTTON};" in unsafe
+    colours = tomllib.loads(BRAND.read_text(encoding="utf-8"))["colours"]
+    assert f"background:{colours['primary']};color:#ffffff;" in real and "font-size:19px;font-weight:700" in real
+    assert ratio(colours["white"], colours["primary"]) >= 3.0  # large bold text: 3:1 is AA
 
 
 # ---------------------------------------------------------------- NFR-07: contrast
