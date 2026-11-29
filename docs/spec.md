@@ -75,7 +75,8 @@ variant changes the check without code changes; "every link opens the right page
 
 **FR-04 · Every source shows its freshness and owner.** Status is current, due or overdue from its last update, its
 review rhythm and the "as of" date: the next review is the last update plus one rhythm period; a source is due in the 14
-days before that date and overdue after it. Owner and rhythm come from the asset when it states them, otherwise from the
+days before that date, or in the last half of its period when that is shorter (3 days for a weekly source), and
+overdue after it (D-40). Owner and rhythm come from the asset when it states them, otherwise from the
 sources configuration; with neither, the source shows "no owner". A rhythm code cannot read exactly is unknown and
 reported, never guessed. An overdue source becomes a signal to its owner (FR-29). Acceptance: the brief is overdue
 (last updated 14 August 2026, reviewed quarterly) and PMM gets a signal; the rules document shows no owner, and the
@@ -283,7 +284,7 @@ fallback appears in it.
 **FR-27 · View as a team, and My work.** A selector switches team; which apps each team sees comes from a
 configuration file. My work shows the selected team's items in progress and what waits on whom. Acceptance: Field
 Marketing does not see the email app; after an Ask PMM, Demand Generation sees the Weekly Insights draft with "1
-approval waiting on PMM".
+approval waiting on Product Marketing" (the team's configured name).
 
 **FR-28 · Sources page.** Every source with owner, version, last update, review status and the apps that use it.
 Acceptance: the brief is overdue and used by Weekly Insights; the rules document shows "no owner" (kit).
@@ -343,10 +344,10 @@ from the internet at run time. Acceptance: no requirement id appears on a render
 | Requirement | Task | Status |
 |---|---|---|
 | FR-01 | W0 (readers), W1.1 (role override in W3.1 and W3.2), W3.5a (red-team fixes) | built (W1.1, W3.1, W3.2, W3.5a) |
-| FR-02, FR-03, FR-04, FR-31 | W2.1 (FR-03 closed list in W3.5c; FR-04 for every source in W4.2) | built and recorded on the main model (W2.1, W3.5c: closed list, kit re-recorded); FR-04 display in W4.2 |
+| FR-02, FR-03, FR-04, FR-31 | W2.1 (FR-03 closed list in W3.5c; FR-04 for every source in W4.2) | built and recorded on the main model (W2.1, W3.5c: closed list, kit re-recorded, W4.2: every source) |
 | FR-05, FR-06, FR-07 | W1.2 (FR-05 audience option in W3.1 and W3.2) | built (W1.2, W3.1, W3.2) |
 | FR-08 | W0 (data wrapper), W1.2 (code layer), W2.2 (model flag), W3.1 (removal before drafting), W3.5b (code layer in every document), W3.5c (knowledge step flag) | built (W0, W1.2, W2.2, W3.1, W3.5b, W3.5c) |
-| FR-09, FR-10, FR-11, FR-32 | W2.2 (every reply visible in W3.5c; routing in W4.2) | built (W2.2, W3.5c: every reply visible); routing in W4.2 |
+| FR-09, FR-10, FR-11, FR-32 | W2.2 (every reply visible in W3.5c; routing in W4.2) | built (W2.2, W3.5c: every reply visible, W4.2: routing) |
 | FR-12, FR-13, FR-14, FR-33 | W2.3 (FR-13's reference check in W1.3; angle choice and the second read at approval in W3.2) | built (W1.3, W2.3, W3.1, W3.2) |
 | FR-15, FR-16, FR-17, FR-18, FR-19, FR-21 | W1.3 (FR-17 roadmap phrases in W3.5a) | built (W1.3, W3.5a: FR-17 roadmap phrasings) |
 | FR-20 | W1.3 (re-check), W3.2 (blocking), W3.5a (overdue source warning) | built (W1.3, W3.1, W3.2, W3.5a: overdue source warning) |
@@ -355,8 +356,8 @@ from the internet at run time. Acceptance: no requirement id appears on a render
 | FR-25 | W0.2 (model part), W3.1 | built (W0.2, W3.1) |
 | FR-26 | W1.4 (assets), W3.1, W3.3, W3.5c (stored run unchanged) | built (W1.4, W3.1, W3.5c: stored run unchanged); attack run done (W3.3: 154 of 164) |
 | FR-34 | W3.1 (owner's edits and minutes to approval in W3.2) | built (W2.1, W3.1, W3.2) |
-| FR-27 | W4.1 (API), W4.0 (screens) | approved |
-| FR-28, FR-29 | W4.2 (API and storage; signals produced in W2.1 and W2.2), W4.0 (screens) | approved |
+| FR-27 | W4.1 (API), W4.0 (screens) | API built (W4.1); screens in W4.0 |
+| FR-28, FR-29 | W4.2 (API and storage; signals produced in W2.1 and W2.2), W4.0 (screens) | API and storage built (W4.2); pages in W4.0 |
 | FR-30 | W4.3 | built (W4.3) |
 | NFR-01 | W0.1 | built (W0.1, W0.2) |
 | NFR-02 | W2.1 (cache), W3.1 | built (W2.1, W3.1) |

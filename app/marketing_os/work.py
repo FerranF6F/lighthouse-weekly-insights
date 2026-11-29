@@ -1,0 +1,140 @@
+"""The Marketing OS · My work (FR-27): for the selected team, the email runs in progress with what each waits on,
+and what waits on the team itself.
+
+A team that sees the email app gets its latest runs, newest first, each with where it stands: no draft, draft ready,
+waiting on other teams' approvals, or approved. A request waits on its owner while it is pending and its run is not
+approved (`approvals.waiting`), the rule the inbox lists by, so My work and the inbox always count the same. A
+request names its owner as the week's brief does ("PMM, hotels"); it belongs to the team whose owner name it
+contains (`teams.team_for_owner`, FR-29). An owner that matches no team, or no owner at all, goes to the email app's
+owner team with a note, so no request waits on nobody. What waits on a team is counted for approvals only: signals
+and sources are stored and routed by FR-29, and are not counted here yet.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from collections import Counter
+from typing import Any
+from urllib.parse import quote
+
+from ..config import Settings
+from ..contracts import ApprovalRequest, ReviewPack, Team, TeamsConfig
+from . import approvals, runs, teams
+
+EMAIL_APP = "weekly_email"  # the app whose runs `runs.py` stores: the only app with work in progress so far
+
+
+def my_work(team: Team, config: TeamsConfig, settings: Settings) -> dict[str, Any]:
+    """What My work shows for this team (docs/design.md, "Wave 4: screens and API"): its email runs, if it sees the
+    email app, and the claims that wait on its decision."""
+    everything = approvals.inbox(settings)  # read once: every request, for the counts and the dates
+    waiting = approvals.waiting(everything, settings)
+    packs = runs.recent_packs(settings) if EMAIL_APP in team.apps else []
+    return {
+        "team": {"id": team.id, "name": team.name},
+        "items": [_item(pack, everything, waiting, config) for pack in packs],
+        "for_you": _for_you(team, waiting, config),
+    }
+
+
+def _item(
+    pack: ReviewPack, everything: list[ApprovalRequest], waiting: list[ApprovalRequest], config: TeamsConfig
+) -> dict[str, Any]:
+    """One run as My work shows it: where it stands in plain words, and whose approvals it waits on."""
+    run = pack.run
+    waits = _waits([request for request in waiting if request.run_id == run.run_id], config)
+    if run.approved_at is not None:
+        status, words = "approved", f"Approved on {approvals.when_words(run.approved_at)}"
+    elif pack.draft is None:
+        status, words = "no_draft", f"No draft. {pack.error}".strip()
+    elif waits:
+        status = "waiting_on_others"
+        words = "Draft ready · " + "; ".join(f"{wait['what']} waiting on {wait['team_name']}" for wait in waits)
+    else:
+        status, words = "draft_ready", "Draft ready for review"
+    asked = [request for request in everything if request.run_id == run.run_id]
+    moments = [run.started_at, run.draft_ready_at, run.approved_at]
+    moments += [moment for request in asked for moment in (request.created_at, request.decided_at)]
+    app_name = next((app.name for app in config.apps if app.id == EMAIL_APP), EMAIL_APP)
+    return {
+        "app": EMAIL_APP,
+        "title": f"{app_name} · {pack.audience}" if pack.audience else app_name,
+        "run_id": run.run_id,
+        "status": status,
+        "status_words": words,
+        "waiting_on": waits,
+        "updated_at": max(moment.astimezone(dt.UTC) for moment in moments if moment).isoformat(),
+        "link": f"/#run={quote(run.run_id, safe='')}",
+    }
+
+
+def _waits(requests: list[ApprovalRequest], config: TeamsConfig) -> list[dict[str, Any]]:
+    """The approvals these requests wait on, counted by owner team, in the order first asked. The team's name says
+    whom they wait on; an owner placed by default keeps an entry of its own, with its name and the note, so it is
+    never hidden in another count."""
+    counts: Counter[tuple[str, str, str]] = Counter()
+    shown: dict[tuple[str, str, str], tuple[str, str]] = {}  # the team's name and the owner, as first asked
+    for request in requests:
+        team, note = _placed(request.owner_team, config)
+        owner = request.owner_team.strip() if note else ""
+        key = (team.id, owner.casefold(), note)  # owner names compared as the inbox compares them
+        counts[key] += 1
+        shown.setdefault(key, (team.name, owner))
+    return [
+        {
+            "team": key[0],
+            "team_name": shown[key][0],
+            "what": _counted(count, "approval") + _whose(shown[key][1], key[2]),
+            "count": count,
+        }
+        for key, count in counts.items()
+    ]
+
+
+def _for_you(team: Team, waiting: list[ApprovalRequest], config: TeamsConfig) -> list[dict[str, Any]]:
+    """The claims that wait on this team's decision, in the order first asked, one entry per owner name, each linked
+    to the inbox filtered by that name. The inbox keeps a request whose owner contains the name, ignoring case
+    (`approvals.of_owners`), so each entry is counted by that same function: its count is what its link opens. A name
+    that contains another of the team's names ("PMM, hotels" and "PMM") is left to that one's entry, so no claim
+    is counted twice. The inbox cannot show only the claims whose owner is not named: their entry says so."""
+    names: dict[str, tuple[str, str]] = {}  # comparison form -> the name as first asked, and its note
+    for request in waiting:
+        placed, note = _placed(request.owner_team, config)
+        if placed.id == team.id:
+            name = request.owner_team.strip()
+            names.setdefault(name.casefold(), (name, note))
+    entries = []
+    for key, (name, note) in names.items():
+        if any(other and other != key and other in key for other in names):
+            continue  # counted in the entry of the shorter name it contains
+        if name:
+            count = len(approvals.of_owners(waiting, [name]))
+            words = f"{_counted(count, 'claim')} to approve{_whose(name, note)}"
+            link = f"/inbox#owner={quote(name, safe='')}"
+        else:
+            count = sum(not request.owner_team.strip() for request in waiting)
+            listed = "it" if count == 1 else "them"
+            words = f"{_counted(count, 'claim')} to approve ({note}): the inbox shows {listed} among every owner's"
+            words += " requests"
+            link = "/inbox"
+        entries.append({"kind": "approval", "count": count, "words": words, "link": link})
+    return entries
+
+
+def _placed(owner: str, config: TeamsConfig) -> tuple[Team, str]:
+    """The team an owner named in a request belongs to, and a note when it goes there by default (FR-29)."""
+    team = teams.team_for_owner(owner, config)
+    if team is not None:
+        return team, ""
+    note = "no team matches this owner" if owner.strip() else "no owner is named"
+    return teams.default_team(EMAIL_APP, config), note
+
+
+def _whose(owner: str, note: str) -> str:
+    """The owner, when given, and the note, when there is one: " for Lifecycle Marketing (no team matches this
+    owner)"."""
+    return (f" for {owner}" if owner else "") + (f" ({note})" if note else "")
+
+
+def _counted(count: int, noun: str) -> str:
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"

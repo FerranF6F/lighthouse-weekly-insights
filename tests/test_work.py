@@ -1,0 +1,402 @@
+"""Teams, "View as" and My work: the JSON API (FR-27), task W4.1.
+
+The runs and the approval requests are built here and stored as the pipeline and Ask PMM store them, so the counts do
+not depend on the recorded kit draft. One test runs the kit itself, from the run to Ask PMM to My work.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.contracts import ApprovalRequest, Check, CheckStatus, Draft, DraftPart, ReviewPack, RunRecord
+from app.marketing_os import approvals, runs
+from app.web.edits import draft_texts
+from app.web.server import create_app
+from app.weekly_email.pipeline import run_week
+
+from .checks_kit import BRIEF_OWNER
+from .conftest import KIT_AS_OF, KIT_DIR, fast_settings
+
+STARTED = dt.datetime(2026, 11, 27, 9, 0, tzinfo=dt.UTC)
+
+
+@pytest.fixture
+def settings(tmp_path):
+    return fast_settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache")
+
+
+@pytest.fixture
+def client(settings) -> TestClient:
+    return TestClient(create_app(settings))
+
+
+def a_draft() -> Draft:
+    return Draft(
+        angle_id="angle-1",
+        subject=DraftPart(text="This week"),
+        preview=DraftPart(text="What hotels asked"),
+        greeting="Hi,",
+        body=[DraftPart(text="A first sentence."), DraftPart(text="A second sentence.")],
+        cta=DraftPart(text="Read more"),
+        sign_off="The team",
+    )
+
+
+def store_run(
+    settings, run_id: str = "run-1", *, minutes: int = 0, audience: str = "Independents", error: str = ""
+) -> ReviewPack:
+    """A stored run, as the pipeline leaves it: with a draft, or without one and the reason."""
+    started = STARTED + dt.timedelta(minutes=minutes)
+    pack = ReviewPack(
+        run=RunRecord(run_id=run_id, started_at=started, as_of=KIT_AS_OF, draft_ready_at=None if error else started),
+        audience=audience,
+        draft=None if error else a_draft(),
+        error=error,
+    )
+    runs.save_pack(pack, settings)
+    return pack
+
+
+def ask(settings, owner: str, run_id: str = "run-1", claim: str = "Approval mode") -> ApprovalRequest:
+    """Ask PMM: a request to the owner of an amber claim, as the review screen sends it."""
+    check = Check(
+        id=f"{run_id}/{owner}/{claim}",
+        requirement="FR-18",
+        status=CheckStatus.AMBER,
+        part="body",
+        index=0,
+        span=claim,
+        reason="A product fact the brief does not mention.",
+        approver=owner,
+    )
+    return approvals.request_approval(
+        run_id, check, f"{claim} is new.", [], requested_by="weekly_email", settings=settings
+    )
+
+
+def my_work(client: TestClient, team: str | None = None) -> dict[str, Any]:
+    response = client.get("/api/my-work", params={"team": team} if team is not None else {})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def opened_by(client: TestClient, link: str) -> list[dict[str, Any]]:
+    """The requests the inbox lists when its page is opened on this link: `/inbox#owner=PMM` asks the inbox's API
+    for that owner's requests, as the page does."""
+    owners = parse_qs(urlsplit(link).fragment).get("owner", [])
+    response = client.get("/api/approvals", params={"owner": owners})
+    assert response.status_code == 200, response.text
+    return response.json()["requests"]
+
+
+# ---------------------------------------------------------------- teams and "View as"
+
+
+def test_fr27_field_marketing_does_not_get_the_email_app(client):
+    answer = client.get("/api/teams").json()
+    apps_of = {team["id"]: team["apps"] for team in answer["teams"]}
+
+    assert "weekly_email" not in apps_of["field_marketing"]
+    assert "weekly_email" in apps_of["demand_generation"]
+    assert {"id": "weekly_email", "name": "Weekly Insights", "owner": "demand_generation"} in answer["apps"]
+
+
+def test_fr27_the_teams_come_in_the_configuration_order_with_the_email_owner_as_default(client):
+    answer = client.get("/api/teams").json()
+
+    assert [team["id"] for team in answer["teams"]][:2] == ["demand_generation", "product_marketing"]
+    assert answer["teams"][1] == {
+        "id": "product_marketing",
+        "name": "Product Marketing",
+        "apps": ["my_work", "approvals", "sources", "signals"],
+    }
+    assert answer["default_team"] == "demand_generation"
+
+
+def test_fr27_a_teams_configuration_that_cannot_be_read_is_said_in_plain_words(tmp_path, caplog):
+    missing = fast_settings(data_dir=tmp_path / "data", teams_config=tmp_path / "nowhere.toml")
+    client = TestClient(create_app(missing))
+
+    for route in ("/api/teams", "/api/my-work"):
+        with caplog.at_level(logging.ERROR):
+            response = client.get(route)
+        detail = response.json()["detail"]
+        assert response.status_code == 500
+        assert detail.startswith("The teams configuration could not be read")
+        assert "nowhere.toml" not in detail and str(tmp_path) not in detail  # the server's folders stay in its log
+    assert "nowhere.toml" in caplog.text
+
+
+# ---------------------------------------------------------------- My work: the items
+
+
+def test_fr27_after_an_ask_pmm_demand_generation_sees_the_draft_waiting_on_pmm(client, settings):
+    store_run(settings)
+    ask(settings, BRIEF_OWNER)
+
+    (item,) = my_work(client, "demand_generation")["items"]
+
+    assert item == {
+        "app": "weekly_email",
+        "title": "Weekly Insights · Independents",
+        "run_id": "run-1",
+        "status": "waiting_on_others",
+        "status_words": "Draft ready · 1 approval waiting on Product Marketing",
+        "waiting_on": [
+            {"team": "product_marketing", "team_name": "Product Marketing", "what": "1 approval", "count": 1}
+        ],
+        "updated_at": item["updated_at"],
+        "link": "/#run=run-1",
+    }
+
+
+def test_fr27_approvals_are_counted_by_owner_team_whatever_name_the_asset_gives(client, settings):
+    store_run(settings)
+    ask(settings, BRIEF_OWNER, claim="Approval mode")
+    ask(settings, "Product Marketing (Guesthouses)", claim="Rate alerts")
+    ask(settings, "Sales enablement", claim="Onboarding in a day")
+
+    (item,) = my_work(client)["items"]
+
+    assert item["waiting_on"] == [
+        {"team": "product_marketing", "team_name": "Product Marketing", "what": "2 approvals", "count": 2},
+        {"team": "sales_enablement", "team_name": "Sales enablement", "what": "1 approval", "count": 1},
+    ]
+    assert item["status_words"] == (
+        "Draft ready · 2 approvals waiting on Product Marketing; 1 approval waiting on Sales enablement"
+    )
+
+
+def test_fr27_a_decided_request_no_longer_waits(client, settings):
+    store_run(settings)
+    request = ask(settings, BRIEF_OWNER)
+    decided = approvals.decide(request.id, "approved", settings)
+
+    (item,) = my_work(client)["items"]
+
+    assert (item["status"], item["status_words"], item["waiting_on"]) == ("draft_ready", "Draft ready for review", [])
+    assert item["updated_at"] == decided.decided_at.isoformat()  # the last thing that happened to the run
+
+
+def test_fr27_an_approved_run_shows_as_approved_not_waiting(client, settings):
+    store_run(settings)
+    ask(settings, BRIEF_OWNER)  # rewritten away, so still pending when the run is approved
+    record = runs.record_approval("run-1", [], dt.datetime.now(dt.UTC), settings)
+
+    (item,) = my_work(client)["items"]
+
+    assert (item["status"], item["waiting_on"]) == ("approved", [])
+    assert item["status_words"] == f"Approved on {approvals.when_words(record.approved_at)}"
+    assert item["updated_at"] == record.approved_at.isoformat()
+    assert my_work(client, "product_marketing")["for_you"] == []  # nothing waits on PMM's decision any more
+
+
+def test_fr27_a_run_without_a_draft_says_why(client, settings):
+    store_run(settings, error="The model could not be reached, so there is no draft.")
+
+    (item,) = my_work(client)["items"]
+
+    assert item["status"] == "no_draft"
+    assert item["status_words"] == "No draft. The model could not be reached, so there is no draft."
+
+
+def test_fr27_runs_are_listed_newest_first(client, settings):
+    store_run(settings, "run-old", minutes=0)
+    store_run(settings, "run-new", minutes=30, audience="")
+
+    items = my_work(client)["items"]
+
+    assert [item["run_id"] for item in items] == ["run-new", "run-old"]
+    assert items[0]["title"] == "Weekly Insights"  # no audience: the app's name alone
+    assert items[0]["updated_at"] == (STARTED + dt.timedelta(minutes=30)).isoformat()
+
+
+def test_fr27_a_run_id_is_quoted_in_its_link(client, settings):
+    store_run(settings, "run 1&x")
+
+    (item,) = my_work(client)["items"]
+
+    assert item["link"] == "/#run=run%201%26x"
+
+
+def test_fr27_a_team_that_does_not_see_the_email_app_gets_no_email_items(client, settings):
+    store_run(settings)
+    ask(settings, BRIEF_OWNER)
+
+    assert my_work(client, "product_marketing")["items"] == []
+    assert my_work(client, "field_marketing") == {
+        "team": {"id": "field_marketing", "name": "Field Marketing"},
+        "items": [],
+        "for_you": [],
+    }
+
+
+# ---------------------------------------------------------------- My work: what waits on the team itself
+
+
+def test_fr27_pmm_sees_the_claims_to_approve_with_a_link_to_its_inbox(client, settings):
+    store_run(settings)
+    ask(settings, BRIEF_OWNER, claim="Approval mode")
+    ask(settings, BRIEF_OWNER, claim="Rate alerts")
+    ask(settings, "Sales enablement", claim="Onboarding in a day")
+
+    work = my_work(client, "product_marketing")
+
+    assert work["team"] == {"id": "product_marketing", "name": "Product Marketing"}
+    assert work["for_you"] == [
+        {
+            "kind": "approval",
+            "count": 2,
+            "words": "2 claims to approve for PMM Independents",
+            "link": "/inbox#owner=PMM%20Independents",
+        }
+    ]
+
+
+def test_fr27_each_for_you_count_is_what_its_link_opens_in_the_inbox(client, settings):
+    store_run(settings)
+    ask(settings, BRIEF_OWNER, claim="Approval mode")
+    ask(settings, "PMM", claim="Rate alerts")  # "PMM Independents" contains it: the inbox's PMM link lists both
+    ask(settings, "pmm independents", claim="Night audit")  # the same name in other case
+    ask(settings, "  PMM Independents ", claim="Group rates")  # and with spaces around it
+    ask(settings, "Product Marketing (Guesthouses)", claim="Channel mix")  # contains no other name: its own link
+
+    for_you = my_work(client, "product_marketing")["for_you"]
+
+    assert [(entry["count"], entry["link"]) for entry in for_you] == [
+        (4, "/inbox#owner=PMM"),
+        (1, "/inbox#owner=Product%20Marketing%20%28Guesthouses%29"),
+    ]
+    assert [len(opened_by(client, entry["link"])) for entry in for_you] == [4, 1]
+    assert sum(entry["count"] for entry in for_you) == 5  # no claim counted twice
+
+
+def test_fr27_an_unmatched_owner_waits_on_the_email_owner_team_not_on_pmm(client, settings):
+    store_run(settings)
+    ask(settings, "Lifecycle Marketing", claim="Approval mode")
+    ask(settings, "", claim="Rate alerts")
+
+    assert my_work(client, "product_marketing")["for_you"] == []
+    assert [entry["count"] for entry in my_work(client, "demand_generation")["for_you"]] == [1, 1]
+
+
+def test_fr27_requests_of_every_run_wait_on_the_owner(client, settings):
+    store_run(settings, "run-1")
+    store_run(settings, "run-2", minutes=5)
+    ask(settings, BRIEF_OWNER, run_id="run-1")
+    ask(settings, BRIEF_OWNER, run_id="run-2")
+
+    (entry,) = my_work(client, "product_marketing")["for_you"]
+
+    assert (entry["count"], entry["words"]) == (2, "2 claims to approve for PMM Independents")
+
+
+def test_fr27_an_owner_that_matches_no_team_goes_to_the_email_owner_team_with_a_note(client, settings):
+    store_run(settings)
+    ask(settings, "Lifecycle Marketing", claim="Approval mode")
+    ask(settings, "", claim="Rate alerts")  # a brief that names no owner
+
+    work = my_work(client, "demand_generation")
+    (item,) = work["items"]
+
+    assert item["waiting_on"] == [
+        {
+            "team": "demand_generation",
+            "team_name": "Demand Generation",
+            "what": "1 approval for Lifecycle Marketing (no team matches this owner)",
+            "count": 1,
+        },
+        {
+            "team": "demand_generation",
+            "team_name": "Demand Generation",
+            "what": "1 approval (no owner is named)",
+            "count": 1,
+        },
+    ]
+    unmatched, unnamed = work["for_you"]
+    assert unmatched == {
+        "kind": "approval",
+        "count": 1,
+        "words": "1 claim to approve for Lifecycle Marketing (no team matches this owner)",
+        "link": "/inbox#owner=Lifecycle%20Marketing",
+    }
+    assert [request["claim"] for request in opened_by(client, unmatched["link"])] == ["Approval mode"]
+    assert unnamed == {
+        "kind": "approval",
+        "count": 1,
+        "words": "1 claim to approve (no owner is named): the inbox shows it among every owner's requests",
+        "link": "/inbox",
+    }
+    assert "Rate alerts" in [request["claim"] for request in opened_by(client, unnamed["link"])]
+
+
+def test_fr27_the_same_unmatched_owner_in_other_case_waits_once(client, settings):
+    store_run(settings)
+    ask(settings, "Lifecycle Marketing", claim="Approval mode")
+    ask(settings, " lifecycle marketing", claim="Rate alerts")
+
+    work = my_work(client)
+    (item,) = work["items"]
+    (entry,) = work["for_you"]
+
+    assert [(wait["what"], wait["count"]) for wait in item["waiting_on"]] == [
+        ("2 approvals for Lifecycle Marketing (no team matches this owner)", 2)
+    ]
+    assert (entry["count"], len(opened_by(client, entry["link"]))) == (2, 2)
+
+
+# ---------------------------------------------------------------- the selected team
+
+
+def test_fr27_without_a_team_the_email_owner_team_is_used(client, settings):
+    store_run(settings)
+
+    work = my_work(client)
+
+    assert work["team"] == {"id": "demand_generation", "name": "Demand Generation"}
+    assert [item["run_id"] for item in work["items"]] == ["run-1"]
+
+
+@pytest.mark.parametrize("team", ["", "   "])
+def test_fr27_an_empty_or_blank_team_falls_back_to_the_email_owner_team(client, settings, team):
+    store_run(settings)
+
+    work = my_work(client, team)
+
+    assert work["team"] == {"id": "demand_generation", "name": "Demand Generation"}
+    assert [item["run_id"] for item in work["items"]] == ["run-1"]
+
+
+def test_fr27_an_unknown_team_gets_404_in_plain_words(client):
+    response = client.get("/api/my-work", params={"team": "marketing_ops"})
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": 'There is no team "marketing_ops". Pick a team from the "View as" list.'}
+
+
+# ---------------------------------------------------------------- the kit, end to end
+
+
+def test_fr27_on_the_kit_an_ask_pmm_reaches_both_teams_my_work(client, settings):
+    pack = run_week(KIT_DIR, settings=settings)
+    run_id = pack.run.run_id
+    screen = client.get(f"/api/runs/{run_id}").json()
+    claim = next(check for check in screen["checks"]["checks"] if check["can_ask"])
+    asked = client.post(
+        f"/api/runs/{run_id}/ask",
+        json={"check_id": claim["id"], "texts": draft_texts(pack.draft).model_dump()},
+    )
+    assert asked.status_code == 200, asked.text
+
+    (item,) = my_work(client, "demand_generation")["items"]
+    (entry,) = my_work(client, "product_marketing")["for_you"]
+
+    assert (item["title"], item["status"]) == (f"Weekly Insights · {pack.audience}", "waiting_on_others")
+    assert item["status_words"] == "Draft ready · 1 approval waiting on Product Marketing"
+    assert (entry["count"], entry["link"]) == (1, f"/inbox#owner={BRIEF_OWNER.replace(' ', '%20')}")
