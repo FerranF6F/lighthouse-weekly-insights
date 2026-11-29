@@ -427,7 +427,7 @@ def test_fr27_the_shell_shows_the_apps_each_team_sees_and_keeps_the_team(client)
     assert '"/api/teams"' in common and "team.apps.includes(app.id)" in common
     assert "writeHash({ team: id })" in common  # kept in the address, beside what each page keeps there
     assert "try { localStorage.setItem" in common and "try { return localStorage.getItem" in common
-    assert "The teams could not be read, so every app is shown." in common
+    assert "note(`${error.message} Every app is shown meanwhile.`)" in common  # the server's reason, then what it means
 
 
 def test_fr27_my_work_reads_its_api_and_shows_what_waits_on_whom(client):

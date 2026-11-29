@@ -114,6 +114,7 @@
   .reasons { list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 15px; color: var(--ink); }
   .reasons li { display: flex; gap: 8px; align-items: flex-start; }
   .reasons svg { width: 16px; height: 16px; margin-top: 3px; color: var(--red-ink); flex: none; }
+  .reasons li.ok svg { color: var(--green-ink); }
   .reasons .why { font-weight: 600; color: var(--ink-strong); }
   .inbox-link { font-size: 14px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
   .inbox-link svg { width: 15px; height: 15px; }
@@ -649,10 +650,10 @@ function renderChecks(checks) {
   $("approve").textContent = approved ? "Approved" : "Approve and export";
   $("approve").disabled = approved || checks.blocked || state.busy || !state.pack.draft;
   fill($("approve-reasons"), ...(approved
-    ? [el("li", {}, icon("green"), el("span", {}, "This run is approved. Start a new run to send another version."))]
+    ? [el("li", { class: "ok" }, icon("green"), el("span", {}, "This run is approved. Start a new run to send another version."))]
     : !state.pack.draft ? [el("li", {}, icon("red"), el("span", {}, "There is no draft to approve."))]
     : checks.blocked ? [el("li", { class: "why" }, "What blocks approval:"), ...checks.blocking_reasons.map((reason) => el("li", {}, icon("red"), el("span", {}, reason)))]
-    : [el("li", {}, icon("green"), el("span", {}, "Nothing blocks approval. One more check runs when you approve."))]));
+    : [el("li", { class: "ok" }, icon("green"), el("span", {}, "Nothing blocks approval. One more check runs when you approve."))]));
 }
 
 function passingList(checks, title) {

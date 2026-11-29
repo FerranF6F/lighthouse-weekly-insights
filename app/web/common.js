@@ -137,7 +137,7 @@ function errorState({ title, text, retry, heading = "h2" }) {
 
 const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" });
 const DATE_SHORT = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
-const TIME = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const TIME = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
 
 // A date as "14 March 2025", or "14 Mar 2025" when short. A date alone ("2025-03-14") is that day wherever the
 // browser is.
@@ -147,9 +147,10 @@ function formatDate(iso, short = false) {
   return Number.isNaN(date.getTime()) ? iso : (short ? DATE_SHORT : DATE).format(date);
 }
 
+// A moment as "14 Mar, 09:30 UTC": in UTC, as the server words its own times, so a page never shows two clocks.
 function formatTime(iso) {
   const date = new Date(iso);
-  return iso && !Number.isNaN(date.getTime()) ? TIME.format(date) : iso || "";
+  return iso && !Number.isNaN(date.getTime()) ? `${TIME.format(date)} UTC` : iso || "";
 }
 
 function counted(number, one, more) { return `${number} ${number === 1 ? one : more}`; }
@@ -216,7 +217,7 @@ function startShell({ app, title, onTeam }) {
   });
   api("GET", "/api/brand").then(showBrand).catch(() => { /* the logo and the product's name stay as they are */ });
   api("GET", "/api/teams").then(showTeams).catch((error) => {
-    note(`The teams could not be read, so every app is shown. ${error.message}`);
+    note(`${error.message} Every app is shown meanwhile.`);
     fill($("view-as"), el("option", {}, "Every team"));
     drawApps(null);
     if (shell.onTeam) shell.onTeam(null);
