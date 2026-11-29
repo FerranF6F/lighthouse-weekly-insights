@@ -1,23 +1,26 @@
 """The pipeline: every step of the Weekly Insights email in order, from a folder of assets to the review pack
-(FR-01, FR-05, FR-08, FR-12, FR-20, FR-25, FR-26, FR-33, FR-34, NFR-02, NFR-03).
+(FR-01, FR-05, FR-08, FR-12, FR-20, FR-25, FR-26, FR-32, FR-33, FR-34, NFR-02, NFR-03).
 
 Interface fixed by the lead before wave 3. W3.1 implements it and the command line on top of it; W3.2's review
-screen calls these four functions and does not edit this file. Every function records its model requests in the
-run's record (`app.marketing_os.runs`). `compile_week` is the same run without the draft: the command line checks a
-draft given as a file against it (FR-26).
+screen calls these functions and does not edit this file. Every function that asks the model for a run records its
+requests in the run's record (`app.marketing_os.runs`). `compile_week` is the same run without the draft: the
+command line checks a draft given as a file against it with `check_draft_file`, which changes no stored run (FR-26).
 
 A run, in order:
 1. read the folder and apply the roles the owner picked (FR-01). A missing document, two files for a role the run
    uses once, or a file of such a role whose role code is not sure of stops the run before any model request;
-   a call file code is not sure of is left out until the owner confirms it;
+   a call file code is not sure of is left out until the owner confirms it. Text hidden in a document never
+   reaches a model and is shown (FR-08);
 2. screen every document that will reach a model with the code layer of quarantine (FR-08);
-3. compile the knowledge, clean the calls for the audience, hear the customers: one client for the whole run, so
-   every request lands in one record (FR-34);
-4. remove every line the voice-of-customer step flagged as an instruction (FR-08, the model layer);
+3. compile the knowledge, and remove every line of the brief, the rules and the blog post it flagged as an
+   instruction (FR-08, the model layer); one client for the whole run, so every request lands in one record (FR-34);
+4. clean the calls for the audience and hear the customers; remove every line the voice-of-customer step flagged,
+   and show every reply to the previous email that ended nowhere else (FR-08, FR-32);
 5. write and check the draft for the first angle (FR-12 to FR-14, FR-33).
-When the model fails at any step, the run stops there and the pack shows everything gathered so far, with the
-reason (FR-25). Nothing that holds planted text verbatim (the ignored list, the flagged lines) is ever sent to a
-model.
+What is removed, and how, is in `screening.py`: a removed line takes with it the line before and the line after
+when they are parts of its sentence (FR-08). When the model fails at any step, the run stops there and the pack
+shows everything gathered so far, with the reason (FR-25). Nothing that holds planted text verbatim (the ignored
+list, the flagged lines) is ever sent to a model.
 """
 
 from __future__ import annotations
@@ -25,11 +28,12 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import uuid
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..calls import clean_calls
 from ..calls.parse import segment_matches
-from ..calls.quarantine import instruction_reason, line_text, quarantined
+from ..calls.quarantine import line_text
 from ..checks import check_draft, find_span, reading_order
 from ..config import Settings
 from ..contracts import (
@@ -45,7 +49,6 @@ from ..contracts import (
     DraftResult,
     IgnoredItem,
     IgnoredKind,
-    InstructionFlag,
     Knowledge,
     ModelCall,
     ReviewPack,
@@ -63,11 +66,23 @@ from ..text import is_verbatim
 from ..voc import voice_of_customer
 from ..voc.request import STEP as VOC_STEP
 from .draft import ANGLE_STEP, DRAFT_STEP, REPAIR_STEP, draft_for_angle, write_draft
+from .screening import (
+    FLAGGED,
+    as_written,
+    hidden_texts,
+    not_already_removed,
+    quotes_kept,
+    unused_replies,
+    without_flagged,
+    without_lines,
+)
+from .screening import screened as screen
 from .second_read import STEP as SECOND_READ_STEP
 from .second_read import claim_check, second_read
 
 CALL_ROLES = (AssetRole.CALL_EXPORT, AssetRole.CALL_TRANSCRIPTS)
 DOCUMENTS = (AssetRole.BRIEF, AssetRole.RULES, AssetRole.BLOG_POST, AssetRole.PREVIOUS_EMAIL)  # they reach a model
+USED = (*DOCUMENTS, *CALL_ROLES)  # the files a run reads: text hidden in them is shown (FR-08)
 CITABLE_DOCUMENTS = (AssetRole.BRIEF, AssetRole.BLOG_POST)  # the documents a sentence may cite (FR-13, FR-16)
 DRAFT_ITEMS = {"draft", SECOND_READ_STEP}  # refs of ignored items about one draft, not about the run's evidence
 FAILING_STEPS = {  # what each request was doing, for the reason there is no draft (FR-25)
@@ -174,24 +189,69 @@ def read_for_approval(
     approval then stays blocked and the screen says so (FR-25). A flag that points to no sentence of the draft is
     logged and used nowhere: it can neither block nor clear anything."""
     current = load_pack(pack.run.run_id, settings) or pack  # the stored flags, which an earlier read may have grown
-    knowledge, _ = _week_of(current)
-    checks = recheck(current, draft)
-    _, flags = _flags_kept(current, draft, knowledge)
+    checks, flags = _read_by_code(current, draft)
     if unchanged_draft(current, draft):
         return checks, flags
     client: LLMClient | None = None
-    added: list[Check] = []
     new_flags: list[ClaimFlag] = []
-    dropped: list[IgnoredItem] = []
     try:
         client = build_client(settings, fault=fault)
-        added, new_flags, dropped = second_read(client, draft, knowledge)
+        checks, flags, new_flags = _read_again(current, draft, checks, flags, client)
     finally:  # answered or failed, the request belongs in the run's record (FR-34)
         _add_to_stored_run(current, client, settings, fault, new_flags)
+    return checks, flags
+
+
+@dataclass(frozen=True)
+class DraftCheck:
+    """What checking a draft file gives (FR-26): its checks and second-read flags, the model requests the check made,
+    and, when the second read could not run, why."""
+
+    checks: CheckResult
+    flags: list[ClaimFlag]
+    requests: list[ModelCall] = field(default_factory=list)
+    second_read_error: str = ""
+
+
+def check_draft_file(pack: ReviewPack, draft: Draft, *, settings: Settings, fault: str | None = None) -> DraftCheck:
+    """A draft given as a file, checked against a compiled week the same way as at approval (`read_for_approval`):
+    the code checks, the run's flags whose sentences the draft still holds, and the second read when the draft is not
+    the one the run wrote (FR-26). Nothing is stored: the stored run, its flags and its record stay as they are, so
+    the record keeps counting only the owner's requests (D-36); the requests the check made are returned for the
+    caller to show. When the second read cannot run, the code checks come back with the reason, and approval stays
+    blocked."""
+    current = load_pack(pack.run.run_id, settings) or pack
+    checks, flags = _read_by_code(current, draft)
+    if unchanged_draft(current, draft):
+        return DraftCheck(checks, flags)
+    client: LLMClient | None = None
+    try:
+        client = build_client(settings, fault=fault)
+        checks, flags, _ = _read_again(current, draft, checks, flags, client)
+    except LLMError as exc:
+        return DraftCheck(checks, flags, client.calls if client else [], exc.message)
+    return DraftCheck(checks, flags, client.calls)
+
+
+def _read_by_code(pack: ReviewPack, draft: Draft) -> tuple[CheckResult, list[ClaimFlag]]:
+    """The code checks of a draft, with the run's second-read flags whose sentences it still holds (`recheck`)."""
+    knowledge, _ = _week_of(pack)
+    _, flags = _flags_kept(pack, draft, knowledge)
+    return recheck(pack, draft), flags
+
+
+def _read_again(
+    pack: ReviewPack, draft: Draft, checks: CheckResult, flags: list[ClaimFlag], client: LLMClient
+) -> tuple[CheckResult, list[ClaimFlag], list[ClaimFlag]]:
+    """The second read of a draft the run did not write (FR-33): the checks and flags with its amber claims added,
+    and its new flags apart. It can only add. A flag that points to no sentence of the draft is logged and used
+    nowhere. Raises LLMError when the read cannot run."""
+    knowledge, _ = _week_of(pack)
+    added, new_flags, dropped = second_read(client, draft, knowledge)
     for item in dropped:  # FR-33: ignored and logged
-        log.warning("Run %s, second read at approval: %s Flagged: %r", pack.run.run_id, item.reason, item.detail)
-    flags += [flag for flag in new_flags if flag not in flags]
-    return CheckResult(checks=_unique_checks([*checks.checks, *added])), flags
+        log.warning("Run %s, second read of an edited draft: %s Flagged: %r", pack.run.run_id, item.reason, item.detail)
+    every = [*flags, *(flag for flag in new_flags if flag not in flags)]
+    return CheckResult(checks=_unique_checks([*checks.checks, *added])), every, new_flags
 
 
 def unchanged_draft(pack: ReviewPack, draft: Draft) -> bool:
@@ -220,14 +280,15 @@ def _compile(
         run=record,
         assets=[_summary(asset) for asset in assets],
         cta_url=cta_url or settings.cta_url,
-        ignored=[*ignored_assets(assets), *_left_to_owner(assets)],
+        ignored=[*ignored_assets(assets), *_left_to_owner(assets), *hidden_texts(assets, USED)],
     )
     call_assets = [asset for asset in assets if asset.role in CALL_ROLES and asset.role_confident]
     stop = _not_ready(assets)
     if stop:
         return _evidence(pack, call_assets, audience, settings, error=stop), None
 
-    screened = [_screened(_confirmed(assets, role)) for role in DOCUMENTS]
+    written = [_confirmed(assets, role) for role in DOCUMENTS]  # as the files hold them: the order of their lines
+    screened = [screen(document) for document in written]
     brief, rules, blog, previous = (document for document, _ in screened)
     assert brief is not None and rules is not None and blog is not None  # require_assets made sure
     quarantine = [item for _, items in screened for item in items]
@@ -242,15 +303,31 @@ def _compile(
     except LLMError as exc:
         error = _failed(exc)
         return _evidence(pack, call_assets, audience, settings, citable, error=error), client
+    model_calls = _from_cache(brief, rules, blog, client, settings)  # asked with the documents the model read
+    flagged = {(flag.ref, flag.line) for flag in knowledge.instruction_flags}
+    (brief, out_of_brief), (_, out_of_rules), (blog, out_of_blog) = (
+        without_lines(document, flagged, FLAGGED, source=source, by_section=False)
+        for document, source in zip((brief, rules, blog), written[:3], strict=True)
+    )
+    citable = [brief, blog]  # neither a draft nor the drafting model sees a flagged line
     audience = audience.strip() or knowledge.claims.audience_segment
     calls = clean_calls(call_assets, audience)
+    gone = [item for item in [*pack.ignored, *calls.ignored] if item.kind is IgnoredKind.QUARANTINED_LINE]
     pack = pack.model_copy(
         update={
-            "run": pack.run.model_copy(update={"model_calls": _from_cache(brief, rules, blog, client, settings)}),
+            "run": pack.run.model_copy(update={"model_calls": model_calls}),
             "knowledge": knowledge,
+            "blog_sections": blog.sections,
             "sources": knowledge.sources,
             "signals": knowledge.signals,
-            "ignored": [*pack.ignored, *knowledge.ignored, *calls.ignored],
+            "ignored": [
+                *pack.ignored,
+                *not_already_removed(knowledge.ignored, gone),
+                *out_of_brief,
+                *out_of_rules,
+                *out_of_blog,
+                *calls.ignored,
+            ],
         }
     )
     try:
@@ -258,12 +335,22 @@ def _compile(
     except LLMError as exc:
         error = _failed(exc)
         return _evidence(pack, call_assets, audience, settings, citable, knowledge, calls.calls, error=error), client
-    kept, removed = _without_flagged(calls.calls, voc.instruction_flags)
+    kept, out_of_calls = without_flagged(calls.calls, voc.instruction_flags, as_written(call_assets, audience))
+    flagged_replies = {(flag.ref, flag.line) for flag in voc.instruction_flags}
+    out_of_replies = (  # never drafted from: only shown
+        without_lines(previous, flagged_replies, FLAGGED, source=written[3])[1] if previous else []
+    )
     pack = pack.model_copy(
         update={
-            "voc": voc,
+            "voc": quotes_kept(voc, kept),
             "signals": [*pack.signals, *voc.signals],
-            "ignored": [*pack.ignored, *voc.ignored, *removed],
+            "ignored": [
+                *pack.ignored,
+                *not_already_removed(voc.ignored, gone),
+                *out_of_calls,
+                *out_of_replies,
+                *unused_replies(previous, voc, out_of_replies),
+            ],
         }
     )
     return _evidence(pack, call_assets, audience, settings, citable, knowledge, kept), client
@@ -356,31 +443,6 @@ def _confirmed(assets: list[Asset], role: AssetRole) -> Asset | None:
     return next((asset for asset in assets if asset.role is role and asset.role_confident), None)
 
 
-def _screened(asset: Asset | None) -> tuple[Asset | None, list[IgnoredItem]]:
-    """FR-08, the code layer, on a document that will reach a model: every heading or line that reads as an
-    instruction to an AI system is removed and reported; the rest of the document is kept."""
-    if asset is None:
-        return None, []
-    ignored: list[IgnoredItem] = []
-
-    def kept(text: str, what: str) -> bool:
-        why = instruction_reason(text)
-        if why:
-            ignored.append(quarantined(asset.file_name, why, what, text, rest="document"))
-        return not why
-
-    sections = [
-        section.model_copy(
-            update={
-                "heading": section.heading if kept(section.heading, "heading") else "",
-                "lines": [line for line in section.lines if kept(line, "line")],
-            }
-        )
-        for section in asset.sections
-    ]
-    return asset.model_copy(update={"sections": sections}), ignored
-
-
 def _from_cache(brief: Asset, rules: Asset, blog: Asset, client: LLMClient, settings: Settings) -> list[ModelCall]:
     """FR-34 for knowledge that came from the cache, which made no request: the model that compiled it, as a record
     with provider "cache" and no attempts. A compiled request is already in the client's calls."""
@@ -396,23 +458,6 @@ def _from_cache(brief: Asset, rules: Asset, blog: Asset, client: LLMClient, sett
             model_version=provenance.model_version,
         )
     ]
-
-
-def _without_flagged(calls: list[Call], flags: list[InstructionFlag]) -> tuple[list[Call], list[IgnoredItem]]:
-    """FR-08, the model layer: every line the voice-of-customer step flagged as an instruction, which code found
-    word for word, is removed before drafting, and the rest of its call is kept. A flagged reply to the previous
-    email is reported the same way; that email never reaches the drafting model."""
-    flagged = {(flag.ref, flag.line) for flag in flags}
-    kept = [
-        call.model_copy(update={"lines": [line for line in call.lines if (call.id, line.text) not in flagged]})
-        for call in calls
-    ]
-    reason = (
-        "Flagged by the model as an instruction to an AI system, and found word for word in this source: removed "
-        "before drafting. Data is never obeyed; the rest is kept."
-    )
-    removed = [IgnoredItem(kind=IgnoredKind.QUARANTINED_LINE, ref=f.ref, reason=reason, detail=f.line) for f in flags]
-    return kept, removed
 
 
 def _source_texts(

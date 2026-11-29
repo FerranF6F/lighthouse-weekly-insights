@@ -29,6 +29,7 @@ from ..contracts import (
     IgnoredItem,
     IgnoredKind,
     Knowledge,
+    ProductFact,
     Section,
     SourceText,
     Theme,
@@ -36,6 +37,7 @@ from ..contracts import (
 )
 from ..llm import LLMClient, LLMRequest
 from ..llm.data import DATA_RULE, render_sections, wrap_data
+from ..text import is_verbatim
 from . import render
 from .second_read import second_read
 
@@ -227,7 +229,8 @@ def _week(
 ) -> _Week:
     """The week as the model reads it. With fewer usable calls than the settings ask for, or no theme at all, there
     is little customer evidence and an angle may rely on the blog post alone (FR-12, FR-25). The competitor names are
-    the ones the voice-of-customer step found in the calls."""
+    the ones the voice-of-customer step found in the calls. A product fact whose blog section no longer holds its
+    sentence, because it was removed as an instruction, is not shown: it stays for the checks only (FR-08)."""
     usable_calls = sum(text.kind == "call" for text in source_texts)
     little_evidence = usable_calls < settings.min_usable_calls or not voc.themes
     data = "\n\n".join(
@@ -236,11 +239,20 @@ def _week(
             render.format_rules(knowledge.rules),
             wrap_data("blog_post", render_sections(blog_sections)),
             render.themes(voc.themes),
-            render.product_facts(knowledge.product_facts),
+            render.product_facts(_still_written(knowledge.product_facts, blog_sections)),
             render.customer_evidence(usable_calls, little_evidence),
         ]
     )
     return _Week(knowledge, source_texts, voc.competitor_names, little_evidence, data)
+
+
+def _still_written(facts: list[ProductFact], blog_sections: list[Section]) -> list[ProductFact]:
+    """The product facts drafting may read: each one taken from a section of the blog post still holds its sentence
+    there, heading included. A fact from another source is kept as it is."""
+    sections = {section.id: "\n".join([section.heading, *section.lines]) for section in blog_sections}
+    return [
+        fact for fact in facts if fact.source_id not in sections or is_verbatim(fact.quote, sections[fact.source_id])
+    ]
 
 
 def _angle_problem(

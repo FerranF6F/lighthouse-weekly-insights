@@ -13,7 +13,7 @@
     "proof_points": [
       {
         "wording": "Hotels using Pricing Manager see an average 8% RevPAR uplift in the first six months.",
-        "qualifier": "Source: 2025 customer study, hotels with 40+ rooms, n=310. Always include the qualifier.",
+        "qualifier": "2025 customer study, hotels with 40+ rooms, n=310",
         "limiting_elements": [
           "average",
           "in the first six months",
@@ -23,10 +23,14 @@
         ]
       },
       {
-        "wording": "Works with all major property management systems (PMS)."
+        "wording": "Works with all major property management systems (PMS).",
+        "qualifier": "",
+        "limiting_elements": []
       },
       {
-        "wording": "Rates update every night."
+        "wording": "Rates update every night.",
+        "qualifier": "",
+        "limiting_elements": []
       }
     ],
     "forbidden": [
@@ -65,7 +69,10 @@
   },
   "rules": {
     "about": {
+      "version": "",
       "date": "2 June 2026",
+      "owner": "",
+      "review_rhythm": "",
       "notes": [
         "Synthetic document for interview purposes."
       ]
@@ -79,7 +86,7 @@
       {
         "name": "subject_max_emoji",
         "value": 1,
-        "phrase": "no more than one emoji"
+        "phrase": "no more than one emoji (we prefer none)."
       },
       {
         "name": "preview_max_chars",
@@ -154,52 +161,24 @@
     ],
     "format_rules": [
       {
-        "text": "Subject: 45 characters or fewer.",
+        "text": "Subject: 45 characters or fewer. No all caps, no more than one emoji (we prefer none).",
         "app_check": "format"
       },
       {
-        "text": "No all caps",
-        "app_check": "none"
-      },
-      {
-        "text": "no more than one emoji (we prefer none).",
+        "text": "Preview text: 90 characters or fewer. Don't repeat the subject.",
         "app_check": "format"
       },
       {
-        "text": "Preview text: 90 characters or fewer.",
+        "text": "Body: 120–150 words. One hook sentence, one insight, one proof point, one call to action.",
         "app_check": "format"
       },
       {
-        "text": "Don't repeat the subject.",
-        "app_check": "none"
-      },
-      {
-        "text": "Body: 120–150 words.",
+        "text": "One call to action only. Button text is a verb.",
         "app_check": "format"
       },
       {
-        "text": "One hook sentence, one insight, one proof point, one call to action.",
+        "text": "Greeting: \"Hi {{first_name}},\" Sign-off: \"Warm regards, The Lighthouse team.\"",
         "app_check": "format"
-      },
-      {
-        "text": "One call to action only.",
-        "app_check": "format"
-      },
-      {
-        "text": "Button text is a verb.",
-        "app_check": "none"
-      },
-      {
-        "text": "Greeting: \"Hi {{first_name}},\"",
-        "app_check": "format"
-      },
-      {
-        "text": "Sign-off: \"Warm regards, The Lighthouse team.\"",
-        "app_check": "format"
-      },
-      {
-        "text": "Follow the Independents positioning brief for messages, proof points and voice.",
-        "app_check": "none"
       },
       {
         "text": "US English.",
@@ -211,7 +190,7 @@
       },
       {
         "text": "\"You\" not \"hoteliers.\"",
-        "app_check": "words"
+        "app_check": "none"
       },
       {
         "text": "Don't use: revolutionary, game-changer, cutting-edge, \"AI-powered\".",
@@ -230,7 +209,10 @@
   },
   "blog_post": {
     "about": {
+      "version": "",
       "date": "10 November 2026",
+      "owner": "",
+      "review_rhythm": "",
       "notes": [
         "Synthetic document for interview purposes."
       ]
@@ -239,14 +221,16 @@
       {
         "feature": "guardrails",
         "description": "Set a minimum and a maximum rate and the system never goes outside it.",
+        "introduced": "",
         "quote": "Set a minimum and a maximum rate and the system never goes outside it."
       },
       {
         "feature": "approval mode",
         "description": "Pricing Manager suggests a change and shows the reason, and you approve it with one click before it goes live.",
-        "introduced": "In October",
+        "introduced": "October",
         "quote": "In October we introduced approval mode: Pricing Manager suggests a change and shows the reason, and you approve it with one click before it goes live."
       }
     ]
-  }
+  },
+  "instruction_lines": []
 }

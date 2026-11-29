@@ -30,10 +30,10 @@ from app.text import is_verbatim
 from . import checks_kit
 from .conftest import KIT_AS_OF, KIT_DIR, RECORDINGS_DIR, fast_settings
 
-KIT_ANSWER = RECORDINGS_DIR / "knowledge-8df1073c38a8e543.json"
+KIT_ANSWER = RECORDINGS_DIR / "knowledge-96587932cec46b67.json"
 PP1_WORDING = "Hotels using Pricing Manager see an average 8% RevPAR uplift in the first six months."
 PP1_QUALIFIER = "2025 customer study, hotels with 40+ rooms, n=310."
-KIT_QUALIFIER = f"{PP1_QUALIFIER} Always include the qualifier."  # as recorded, once its "Source:" label is removed
+KIT_QUALIFIER = PP1_QUALIFIER.removesuffix(".")  # as recorded: the main model gave no label and no note this time
 PP1_ELEMENTS = ["average", "in the first six months", "2025 customer study", "hotels with 40+ rooms", "n=310"]
 
 
@@ -130,8 +130,20 @@ def test_fr02_kit_register_has_three_proof_points_in_the_briefs_order(tmp_path):
 def test_fr02_kit_8_percent_proof_point_keeps_every_limiting_element(tmp_path):
     pp1 = compile_kit(tmp_path).claims.proof_points[0]
 
-    assert pp1.qualifier == KIT_QUALIFIER  # its label is removed; the usage note for the writer stays
+    assert pp1.qualifier == KIT_QUALIFIER
     assert set(PP1_ELEMENTS) <= set(pp1.limiting_elements)
+
+
+def test_fr02_a_label_before_a_qualifier_goes_and_a_usage_note_for_the_writer_stays(tmp_path):
+    """D-35: an earlier answer gave the qualifier with its "Source:" label and the brief's note to writers."""
+    noted = f"{PP1_QUALIFIER} Always include the qualifier."
+
+    def labelled(answer: KnowledgeAnswer) -> None:
+        answer.brief.proof_points[0].qualifier = f"Source: {noted}"
+
+    pp1 = compile_answer(tmp_path, edited(recorded_answer(), labelled)).claims.proof_points[0]
+
+    assert pp1.qualifier == noted and set(PP1_ELEMENTS) <= set(pp1.limiting_elements)
 
 
 def test_fr02_a_label_before_a_qualifier_is_not_kept(tmp_path):
