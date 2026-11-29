@@ -1,42 +1,29 @@
 <!doctype html>
 <!--
-  Step 7 · The review screen (FR-01, FR-05, FR-12, FR-20, FR-22, FR-23, FR-24, FR-33).
-  One page, plain JavaScript. It renders what the server sends and sends back only the texts the owner wrote; the
-  server checks every edit and decides whether the draft can be approved. Every text from the run is inserted as
-  text (textContent), never as HTML, because the week's files are untrusted data.
+  Step 7 · The review screen (FR-01, FR-05, FR-12, FR-20, FR-22, FR-23, FR-24, FR-30, FR-33).
+  One page, plain JavaScript, with the helpers every page shares in common.js. It renders what the server sends and
+  sends back only the texts the owner wrote; the server checks every edit and decides whether the draft can be
+  approved. Every text from the run is inserted as text (textContent), never as HTML, because the week's files are
+  untrusted data. The approvals inbox opens in another tab; back on this one, the draft is checked again so the
+  owners' decisions show, and unsent edits are kept in the tab so a reload does not lose them.
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Weekly Insights review</title>
+<link rel="stylesheet" href="/assets/common.css">
 <style>
-  :root {
-    --ink: #1d2433; --muted: #5b6475; --line: #d9dee7; --paper: #ffffff; --page: #f4f6f9;
-    --red: #b42318; --red-bg: #fef3f2; --amber: #b54708; --amber-bg: #fffaeb;
-    --warning: #475467; --warning-bg: #f2f4f7; --green: #067647; --green-bg: #ecfdf3; --accent: #1f4e8c;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--page); }
-  header { background: var(--ink); color: #fff; padding: 12px 20px; display: flex; gap: 16px; align-items: baseline; }
-  header h1 { font-size: 17px; margin: 0; }
-  header span { color: #c7cdd8; font-size: 13px; }
-  main { max-width: 1280px; margin: 0 auto; padding: 16px 20px 80px; }
-  section, .panel { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; }
+  main { max-width: 1280px; }
   h2 { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
   label { display: block; font-weight: 600; margin: 10px 0 4px; }
   .hint { color: var(--muted); font-size: 13px; font-weight: 400; }
   input[type=text], input[type=url], select, textarea { font: inherit; width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); }
   textarea { resize: vertical; overflow: hidden; min-height: 38px; }
-  button { font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
-  button.secondary { background: #fff; color: var(--accent); }
-  button:disabled { background: #98a2b3; border-color: #98a2b3; color: #fff; cursor: not-allowed; }
   .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: end; }
   .row > * { flex: 1 1 240px; }
   .choice { display: flex; gap: 8px; align-items: center; font-weight: 600; margin: 6px 0; }
   .choice input { width: auto; }
-  .status-line { margin-top: 10px; color: var(--muted); min-height: 1.4em; }
-  .status-line.error { color: var(--red); }
   .grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 14px; align-items: start; }
   .side { position: sticky; top: 10px; max-height: calc(100vh - 20px); overflow: auto; }
   @media (max-width: 900px) { .grid { grid-template-columns: minmax(0, 1fr); } .side { position: static; max-height: none; } }
@@ -72,14 +59,12 @@
   .approve-bar { position: sticky; bottom: 0; background: var(--paper); border-top: 1px solid var(--line); padding: 10px 0 2px; }
   .approve-bar button { width: 100%; padding: 11px; }
   ul.plain { margin: 4px 0; padding-left: 20px; }
-  .muted { color: var(--muted); }
   .quote { font-style: italic; }
   iframe { width: 100%; height: 360px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
-  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
-<header><h1>Weekly Insights · review</h1><span id="header-info"></span></header>
+<header><h1>Weekly Insights · review</h1><span id="header-info"></span><a href="/inbox" target="_blank" rel="noopener">Approvals inbox (opens in a new tab)</a></header>
 <main>
   <section id="start">
     <h2>1 · The week's files</h2>
@@ -171,45 +156,12 @@
   </div>
 </main>
 
+<script src="/assets/common.js"></script>
 <script>
 "use strict";
+// $, el, api and setStatus come from common.js.
 
 const state = { folder: "", pack: null, texts: null, checks: null, sequence: 0, timer: null, busy: false };
-const $ = (id) => document.getElementById(id);
-
-// Build an element; strings become text nodes, so nothing from the run is ever read as HTML.
-function el(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (key === "class") node.className = value;
-    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
-    else if (value === true) node.setAttribute(key, "");
-    else if (value !== false && value !== null && value !== undefined) node.setAttribute(key, value);
-  }
-  for (const child of children.flat()) {
-    if (child !== null && child !== undefined && child !== false) node.append(child);
-  }
-  return node;
-}
-
-async function api(method, url, body) {
-  const options = { method };
-  if (body instanceof FormData) options.body = body;
-  else if (body !== undefined) { options.body = JSON.stringify(body); options.headers = { "Content-Type": "application/json" }; }
-  const response = await fetch(url, options);
-  let data = {};
-  try { data = await response.json(); } catch { data = {}; }
-  if (!response.ok) {
-    const message = data.message || (typeof data.detail === "string" ? data.detail : "The server could not do this. Try again.");
-    throw Object.assign(new Error(message), { status: response.status, data });
-  }
-  return data;
-}
-
-function setStatus(id, text, isError = false) {
-  $(id).textContent = text;
-  $(id).classList.toggle("error", isError);
-}
 
 function setBusy(busy) {
   state.busy = busy;
@@ -276,7 +228,8 @@ function showScreen(data) {
   clearTimeout(state.timer);
   state.sequence++;  // a re-check still on its way belongs to the draft being replaced: it is not shown
   state.pack = pack;
-  state.texts = pack.draft ? draftTexts(pack.draft) : null;
+  const kept = pack.draft && !pack.approved_at ? keptEdits(pack) : null;
+  state.texts = kept || (pack.draft ? draftTexts(pack.draft) : null);
   location.hash = `run=${encodeURIComponent(pack.run_id)}&folder=${encodeURIComponent(state.folder)}`;
   $("header-info").textContent = `as of ${pack.as_of}` + (pack.audience ? ` · audience: ${pack.audience}` : "");
   $("export").hidden = true;
@@ -292,6 +245,32 @@ function showScreen(data) {
   renderManual(pack.manual);
   renderSources(pack.sources);
   renderChecks(data.checks);
+  if (kept) {  // the checks above are the generated draft's: check the owner's edits instead
+    setStatus("approve-status", "Your unsent edits to this draft were kept.");
+    recheck();
+  }
+}
+
+// The owner's unsent edits are kept in this tab, by run and draft, so a reload never loses them. They come back only
+// on the same draft of the same run, and the server checks them like any other edit.
+function editsKey(runId, draftKey) { return `weekly-insights-edits:${runId}:${draftKey}`; }
+
+function keepEdits() {
+  try { sessionStorage.setItem(editsKey(state.pack.run_id, state.texts.draft_key), JSON.stringify(state.texts)); } catch { /* no storage: the edits live in the page only */ }
+}
+
+function forgetEdits() {
+  try { sessionStorage.removeItem(editsKey(state.pack.run_id, state.texts.draft_key)); } catch { /* nothing kept */ }
+}
+
+function keptEdits(pack) {
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(editsKey(pack.run_id, pack.draft.key))); } catch { return null; }
+  const texts = draftTexts(pack.draft);
+  if (!saved || saved.angle_id !== texts.angle_id || saved.draft_key !== texts.draft_key || !Array.isArray(saved.body) || saved.body.length !== texts.body.length) return null;
+  for (const name of ["subject", "preview", "greeting", "cta", "sign_off"]) if (typeof saved[name] === "string") texts[name] = saved[name];
+  saved.body.forEach((text, index) => { if (typeof text === "string") texts.body[index] = text; });
+  return JSON.stringify(texts) === JSON.stringify(draftTexts(pack.draft)) ? null : texts;
 }
 
 // The texts name the draft they were written on, so the server refuses them on any other draft of the run.
@@ -363,7 +342,7 @@ function renderDraft(pack) {
 function partKey(name, index) { return index === null || index === undefined ? name : `${name}-${index}`; }
 
 function partRow(name, index, label, part) {
-  const text = typeof part === "string" ? part : part.text;
+  const text = index === null ? state.texts[name] : state.texts.body[index];  // the owner's text, kept edits too
   const key = partKey(name, index);
   const limit = state.pack.limits[name];
   const counter = limit ? el("span", { id: `count-${key}` }, `${[...text].length}/${limit} characters`) : null;
@@ -385,6 +364,7 @@ function fit(textarea) { textarea.style.height = "auto"; textarea.style.height =
 function edited(name, index, textarea) {
   fit(textarea);
   if (name === "body") state.texts.body[index] = textarea.value; else state.texts[name] = textarea.value;
+  keepEdits();
   const counter = $(`count-${partKey(name, index)}`);
   const limit = state.pack.limits[name];
   if (counter) counter.textContent = `${[...textarea.value].length}/${limit} characters`;
@@ -462,7 +442,7 @@ async function askOwner(checkId) {
   try {
     const data = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/ask`, { check_id: checkId, texts: state.texts });
     renderChecks(data.checks);
-    setStatus("approve-status", `Sent to ${data.request.owner_team || "the brief's owner"} with the claim, the sentence and its sources.`);
+    setStatus("approve-status", `Sent to ${data.request.owner_team || "the brief's owner"} with the claim, the sentence and its sources. Their decision shows here when you come back to this tab.`);
   } catch (error) {
     setStatus("approve-status", error.message, true);
   }
@@ -474,6 +454,7 @@ async function approve() {
   try {
     const data = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/approve`, state.texts);
     state.pack.approved_at = new Date().toISOString();
+    forgetEdits();  // approved: the record holds them now
     renderAngles(state.pack);
     renderChecks(data.checks);
     showExport(data);
@@ -578,6 +559,11 @@ $("approve").addEventListener("click", approve);
 $("copy-html").addEventListener("click", () => navigator.clipboard.writeText($("export-html").value));
 $("files").addEventListener("change", () => { $("source-upload").checked = true; });
 $("sample").addEventListener("change", () => { $("source-sample").checked = true; });
+// Back on this tab, for example from the approvals inbox: check the owner's draft again, so the decisions of the
+// claims' owners show without typing (FR-30).
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && state.texts && !state.busy) recheck();
+});
 loadSetup().catch((error) => setStatus("status", error.message, true)).then(reopen);
 </script>
 </body>
