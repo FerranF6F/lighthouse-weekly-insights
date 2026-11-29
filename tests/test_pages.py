@@ -397,6 +397,36 @@ def test_nfr07_every_status_a_page_shows_has_a_tone_a_word_and_an_icon():
     assert states["freshness"]["overdue"][0] == "warning"  # an overdue source never blocks: not an amber claim
 
 
+def test_nfr07_status_is_a_tinted_pill_and_pills_are_for_status_only():
+    css = (WEB / "common.css").read_text(encoding="utf-8")
+
+    for tone in TONES:  # its tint behind its ink, which passes AA on it (tested above)
+        assert f".status.tone-{tone} {{ background: var(--{tone}-bg); }}" in css
+    status = re.search(r"\.status \{([^}]*)\}", css).group(1)
+    assert "border-radius: var(--radius-pill)" in status and "text-transform" not in css
+    rules = re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)  # the style sheet without its comments
+    pills = {selector.strip() for selector in re.findall(r"([^{}]+)\{[^}]*border-radius: var\(--radius-pill\)", rules)}
+    assert pills == {".skip-link", ".button", "input[type=file]::file-selector-button", ".status"}
+
+
+def test_fr27_the_sidebar_lists_the_team_s_apps_with_icons_names_and_counts():
+    common, css = (WEB / "common.js").read_text(encoding="utf-8"), (WEB / "common.css").read_text(encoding="utf-8")
+
+    assert all(app["icon"] in js_icons() for app in js_data("APPS"))
+    assert (
+        'el("nav", { class: "shell-nav", "aria-label": "Apps" }' in common
+        and '"aria-current": app.id === shell.app' in common
+    )
+    assert "title: appName(app.id)" in common and 'el("span", { class: "nav-label" }, appName(app.id))' in common
+    assert "badge.hidden = !counts[id];" in common  # a count shows only above zero
+    assert 'el("label", { for: "view-as", class: "switcher-label" }, "Viewing as")' in common
+    assert (
+        ":root { --shell-width: 232px; }" in css
+        and "--shell-width: 60px;" in css.split("@media (max-width: 1023px)")[1]
+    )
+    assert "background: var(--card); border-right: 1px solid var(--stroke);" in css  # a calm surface, a hairline
+
+
 def test_fr27_each_team_sees_only_its_apps_in_the_navigation(client):
     apps = {app["id"] for app in js_data("APPS")}
 
@@ -689,6 +719,17 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
                     assert width <= inner, (path, team, width)
                     assert not REQUIREMENT_ID.search(text), (path, team)
                     assert not {"null", "undefined", "NaN"} & set(re.findall(r"\w+", text)), (path, team)
+            side_by_side = (
+                "(() => { const draft = document.getElementById('draft-panel').getBoundingClientRect();"
+                " const side = document.querySelector('.side').getBoundingClientRect();"
+                " return [side.left >= draft.right, document.documentElement.scrollWidth <= innerWidth]; })()"
+            )
+            for width in (1280, 1440):  # with the sidebar open, the draft and its checks stay side by side
+                call("Emulation.setDeviceMetricsOverride", width=width, height=1000, deviceScaleFactor=1, mobile=False)
+                call("Page.navigate", url=f"{base}/#run={run_id}&folder=sample:kit&team=demand_generation")
+                rendered(call)
+                result = call("Runtime.evaluate", expression=side_by_side, returnByValue=True)["result"]["value"]
+                assert result == [True, True], width
     finally:
         browser.terminate()
         browser.wait(10)

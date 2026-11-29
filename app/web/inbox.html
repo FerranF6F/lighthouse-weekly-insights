@@ -197,6 +197,7 @@ async function decide(pending, status) {
     setStatus("status", error.message, true);
   }
   await load();
+  refreshCounts();  // the sidebar's counts follow
 }
 
 startShell({ app: "approvals", title: "Approvals" });
