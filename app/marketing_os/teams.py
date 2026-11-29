@@ -47,3 +47,9 @@ def app_owner(app_id: str, config: TeamsConfig) -> Team | None:
     """The team that owns the app, or None when the app or its owner is not configured."""
     app = next((app for app in config.apps if app.id == app_id), None)
     return team_by_id(app.owner, config) if app else None
+
+
+def default_team(config: TeamsConfig, app_id: str) -> Team:
+    """The team the screens show when none is selected, and the one an owner that matches no team goes to: the
+    app's owner, or the first team when the configuration gives the app no owner (FR-27, FR-29)."""
+    return app_owner(app_id, config) or config.teams[0]

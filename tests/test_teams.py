@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.marketing_os.teams import app_owner, load_teams, team_by_id, team_for_owner
+from app.marketing_os.teams import app_owner, default_team, load_teams, team_by_id, team_for_owner
 
 from .conftest import fast_settings
 
@@ -47,6 +47,14 @@ def test_fr29_the_email_app_is_owned_by_demand_generation(config):
 
     assert owner is not None and owner.id == "demand_generation"
     assert config.routing["rep_issue"] == "sales_enablement" and config.routing["action_request"] == "app_owner"
+
+
+def test_fr27_the_default_team_is_the_apps_owner(config):
+    assert default_team(config, "weekly_email").id == "demand_generation"
+
+
+def test_fr27_an_app_without_a_configured_owner_defaults_to_the_first_team(config):
+    assert default_team(config, "no_such_app").id == config.teams[0].id
 
 
 def test_fr27_a_configuration_with_no_team_is_refused(tmp_path):
