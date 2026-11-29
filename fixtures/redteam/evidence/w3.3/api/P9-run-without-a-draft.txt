@@ -1,0 +1,21 @@
+> POST /api/runs/26c652f456ad/approve  (a run with no draft)
+> body: {"angle_id": "A1", "draft_key": "x", "subject": "s", "preview": "p", "greeting": "g", "body": ["b"], "cta": "c", "sign_off": "s"}
+< HTTP 409
+{
+ "detail": "The run stopped before drafting. It needs a positioning brief, and none was found. It needs an email rules document, and none was found. It needs a blog post, and none was found. These files could not be read or are empty: empty.docx. If one is a missing file, save it as .docx or .xlsx and add it again. Otherwise, add the missing file to the folder."
+}
+
+> POST /api/runs/26c652f456ad/check  (a run with no draft)
+> body: {"angle_id": "A1", "draft_key": "x", "subject": "s", "preview": "p", "greeting": "g", "body": ["b"], "cta": "c", "sign_off": "s"}
+< HTTP 409
+{
+ "detail": "The run stopped before drafting. It needs a positioning brief, and none was found. It needs an email rules document, and none was found. It needs a blog post, and none was found. These files could not be read or are empty: empty.docx. If one is a missing file, save it as .docx or .xlsx and add it again. Otherwise, add the missing file to the folder."
+}
+
+> POST /api/runs/26c652f456ad/angle  (a run with no draft)
+> body: {"angle_id": "A1"}
+< HTTP 400
+{
+ "detail": "This run has no such angle. Reload the page and pick one of its angles."
+}
+

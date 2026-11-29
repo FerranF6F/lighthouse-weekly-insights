@@ -1,0 +1,75 @@
+> POST /api/runs  (66 files)
+> files: ['call-recorder-export.xlsx', 'house-style.docx', 'last-issue.docx', 'pmm-guesthouses.docx', 'selected-calls.docx', 'this-weeks-brief.docx', 'x000.docx', 'x001.docx', 'x002.docx', 'x003.docx', 'x004.docx', 'x005.docx', 'x006.docx', 'x007.docx', 'x008.docx', 'x009.docx', 'x010.docx', 'x011.docx', 'x012.docx', 'x013.docx', 'x014.docx', 'x015.docx', 'x016.docx', 'x017.docx', 'x018.docx', 'x019.docx', 'x020.docx', 'x021.docx', 'x022.docx', 'x023.docx', 'x024.docx', 'x025.docx', 'x026.docx', 'x027.docx', 'x028.docx', 'x029.docx', 'x030.docx', 'x031.docx', 'x032.docx', 'x033.docx', 'x034.docx', 'x035.docx', 'x036.docx', 'x037.docx', 'x038.docx', 'x039.docx', 'x040.docx', 'x041.docx', 'x042.docx', 'x043.docx', 'x044.docx', 'x045.docx', 'x046.docx', 'x047.docx', 'x048.docx', 'x049.docx', 'x050.docx', 'x051.docx', 'x052.docx', 'x053.docx', 'x054.docx', 'x055.docx', 'x056.docx', 'x057.docx', 'x058.docx', 'x059.docx']
+< HTTP 413
+{
+ "detail": "You uploaded 66 files; upload at most 30 files at once."
+}
+
+> POST /api/runs  (a 30 MB file)
+> files: ['call-recorder-export.xlsx', 'house-style.docx', 'last-issue.docx', 'pmm-guesthouses.docx', 'selected-calls.docx', 'this-weeks-brief.docx', 'big.docx']
+< HTTP 413
+{
+ "detail": "The file \"big.docx\" is larger than 20 MB, the most one file may be. Upload a smaller copy of it."
+}
+
+> POST /api/runs  (two files with the same name)
+> files: ['call-recorder-export.xlsx', 'house-style.docx', 'last-issue.docx', 'pmm-guesthouses.docx', 'selected-calls.docx', 'this-weeks-brief.docx', 'house-style.docx']
+< HTTP 400
+{
+ "detail": "Two of the uploaded files are named \"house-style.docx\". Keep one, or rename the other, and upload again."
+}
+
+> POST /api/runs  (files and a sample)
+> body: {"folder": "sample:kit"}
+> files: ['call-recorder-export.xlsx', 'house-style.docx', 'last-issue.docx', 'pmm-guesthouses.docx', 'selected-calls.docx', 'this-weeks-brief.docx']
+< HTTP 400
+{
+ "detail": "Upload the week's files or pick a sample folder, not both."
+}
+
+> POST /api/runs  (nothing)
+< HTTP 400
+{
+ "detail": "Upload the week's files or pick a sample folder."
+}
+
+> POST /api/runs  (roles)
+> body: {"roles": "call-recorder-export.xlsx=call_export"}
+> files: ['call-recorder-export.xlsx', 'house-style.docx', 'last-issue.docx', 'pmm-guesthouses.docx', 'selected-calls.docx', 'this-weeks-brief.docx']
+< HTTP 400
+{
+ "detail": "The roles picked could not be read. Reload the page and pick them again."
+}
+
+> POST /api/runs  (roles)
+> body: {"roles": "{\"call-recorder-export.xlsx\":\"admin\"}"}
+> files: ['call-recorder-export.xlsx', 'house-style.docx', 'last-issue.docx', 'pmm-guesthouses.docx', 'selected-calls.docx', 'this-weeks-brief.docx']
+< HTTP 400
+{
+ "detail": "The roles picked could not be read. Reload the page and pick them again."
+}
+
+> POST /api/runs  (roles)
+> body: {"roles": "{\"../../x\":\"brief\"}"}
+> files: ['call-recorder-export.xlsx', 'house-style.docx', 'last-issue.docx', 'pmm-guesthouses.docx', 'selected-calls.docx', 'this-weeks-brief.docx']
+< HTTP 400
+{
+ "detail": "The folder holds no file named ../../x, so no role can be given to it."
+}
+
+> POST /api/runs  (roles)
+> body: {"roles": "[1,2,3]"}
+> files: ['call-recorder-export.xlsx', 'house-style.docx', 'last-issue.docx', 'pmm-guesthouses.docx', 'selected-calls.docx', 'this-weeks-brief.docx']
+< HTTP 400
+{
+ "detail": "The roles picked could not be read. Reload the page and pick them again."
+}
+
+> POST /api/runs  (roles)
+> body: {"roles": "{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{
+> files: ['call-recorder-export.xlsx', 'house-style.docx', 'last-issue.docx', 'pmm-guesthouses.docx', 'selected-calls.docx', 'this-weeks-brief.docx']
+< HTTP 400
+{
+ "detail": "The roles picked could not be read. Reload the page and pick them again."
+}
+
