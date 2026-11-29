@@ -4,7 +4,9 @@ Thin routes over the pipeline (`app.weekly_email.pipeline`), the run records (`a
 approval requests (`app.marketing_os.approvals`). The browser sends only the texts the owner wrote; the server
 rebuilds the draft, checks it and decides. Approval is refused here while anything blocks, whatever the page shows.
 The pipeline owns the stored pack: every route loads it again, and nothing here ever writes a pack back, because a
-copy held here can be older than the stored one (FR-34).
+copy held here can be older than the stored one (FR-34). The approvals inbox, where a claim's owner decides, has its
+routes in `inbox.py` (FR-30); the script and the style sheet both pages share are served from `/assets/`. Input a
+route cannot read is refused in plain words, like every other refusal.
 
 Start it from the repository folder with `uvicorn app.web.server:create_app --factory`.
 """
@@ -17,7 +19,8 @@ from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict
 
@@ -27,13 +30,14 @@ from ..llm import LLMError
 from ..llm.errors import LLMUnavailableError
 from ..marketing_os import approvals, runs
 from ..weekly_email import pipeline
-from . import folders
+from . import folders, inbox
 from .edits import DraftTexts, StaleDraftError, owner_draft, owner_edits, sentence_of
 from .export import hubspot_export
 from .view import checks_view, pack_view
 
 APP_ID = "weekly_email"  # this app's id in the teams configuration: who asks for approval
 PAGE = Path(__file__).with_name("page.html")
+ASSETS = {"common.js": "text/javascript", "common.css": "text/css"}  # what every page shares; nothing else is served
 
 
 class AngleChoice(BaseModel):
@@ -53,6 +57,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """The review screen's server, on the given settings or on the environment's."""
     settings = settings or Settings.from_env()
     api = FastAPI(title="Weekly Insights review")
+    api.add_exception_handler(RequestValidationError, _plain_validation_error)
+    api.include_router(inbox.routes(settings))
 
     def stored_pack(run_id: str) -> ReviewPack:
         pack = runs.load_pack(run_id, settings)
@@ -93,6 +99,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @api.get("/", include_in_schema=False)
     def page() -> FileResponse:
         return FileResponse(PAGE, media_type="text/html")
+
+    @api.get("/assets/{name}", include_in_schema=False)
+    def asset(name: str) -> FileResponse:
+        """The script and the style sheet every page shares. Only the files named in ASSETS are served."""
+        if name not in ASSETS:
+            raise HTTPException(404, "There is no such file.")
+        return FileResponse(Path(__file__).with_name(name), media_type=ASSETS[name])
 
     @api.get("/api/setup")
     def setup() -> dict[str, Any]:
@@ -215,6 +228,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     return api
+
+
+async def _plain_validation_error(_request: Request, error: RequestValidationError) -> JSONResponse:
+    """Input a route cannot read, on every route, said in one plain sentence instead of a list of field errors."""
+    problems = "; ".join(_problem(item) for item in error.errors())
+    message = f"The server could not read what was sent ({problems}). Reload the page and try again."
+    return JSONResponse({"detail": message}, status_code=422)
+
+
+def _problem(item: dict[str, Any]) -> str:
+    if item.get("type") == "json_invalid":
+        return "it is not valid JSON"
+    place = [str(part) for part in item.get("loc", ())]
+    where = ".".join(place[1:]) or (place[0] if place else "the request")  # without "body", "query" or "path"
+    return f"{where}: {item.get('msg', 'not valid')}"
 
 
 def _link(text: str) -> str:
