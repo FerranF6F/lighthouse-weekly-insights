@@ -53,6 +53,9 @@
 
   /* step 2: the files and their roles */
   .unsure td { background: var(--amber-bg); }
+  .file-name { display: flex; gap: 8px; align-items: flex-start; overflow-wrap: anywhere; }
+  .file-name svg { width: 16px; height: 16px; flex: none; margin-top: 3px; }
+  #cta-note { margin-top: var(--space-2); }
   #files-panel .disclosure > summary { font-size: 17px; }
   #files-panel .callout { margin-bottom: var(--space-3); }
   .audience-again { display: flex; gap: var(--space-2); align-items: flex-end; flex-wrap: wrap; margin-top: var(--space-2); }
@@ -251,6 +254,8 @@
       </div>
     </section>
 
+    <div id="banners" role="region" aria-label="Messages about this run"></div>
+
     <section id="files-panel" class="card" hidden aria-labelledby="files-title">
       <details class="disclosure" id="files-details">
         <summary id="files-title">The week's files and their roles</summary>
@@ -265,8 +270,6 @@
         </div>
       </details>
     </section>
-
-    <div id="banners" role="region" aria-label="Messages about this run"></div>
 
     <section id="export" class="card export" hidden aria-labelledby="export-title" tabindex="-1">
       <div class="card-banner"><span id="export-icon"></span><div><h2 id="export-title">Approved and ready for HubSpot</h2><p>Copy each part into the email in HubSpot. Every link already carries its tracking.</p></div></div>
@@ -527,7 +530,7 @@ function renderAssets(pack) {
         pack.role_choices.map((choice) => el("option", { value: choice.value }, choice.label)));
     }
     return el("tr", { class: asset.confident || setAside(asset) ? "" : "unsure" },
-      el("td", {}, el("span", { class: "row" }, icon("file"), asset.file_name)), el("td", {}, role), el("td", { class: "muted" }, asset.reason));
+      el("td", {}, el("span", { class: "file-name" }, icon("file"), asset.file_name)), el("td", {}, role), el("td", { class: "muted" }, asset.reason));
   }));
   const toPick = pack.assets.filter((asset) => !asset.confident && !setAside(asset)).length;
   const asideCount = pack.assets.filter(setAside).length;
