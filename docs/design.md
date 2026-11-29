@@ -259,6 +259,12 @@ The screens should feel like the company's own tool. The brand comes from `confi
   scroll from 768 px up.
 - **Served from this repository.** No font or script from the internet at run time; free fonts close to the brand's
   are shipped with their licences.
+- **Restraint over decoration** (the user's review of the first version, D-38). A real product trusts the reader: no
+  subtitle that explains the obvious, no uppercase label above every block, no badge for what is fine (checks that
+  pass fold into one line), no card inside a card. Lists people scan (sources, signals, runs) are compact tables
+  with rows that open; the review screen keeps the draft and a fixed checks panel side by side, with what blocks
+  always in view. The brand's orange marks the primary action only. Icons come from one set (Lucide, ISC licence),
+  copied into the repository: only the ones used.
 
 ### API (W4.1 and W4.2)
 
@@ -277,7 +283,7 @@ ISO 8601. Every list is ordered as the page shows it.
   "status_words", "next_review", "notes", "used_by": [app names], "run_id"}]}`. One entry per source of the latest
   run of each app; `owner_team` is "" when the owner matches no team.
 - `GET /api/signals?team=` (W4.2): `{"signals": [{"key", "kind", "kind_words", "title", "severity", "owner_team",
-  "owner_team_name", "for_information": bool, "note", "evidence": [{"ref", "quote", "source_file"}], "source_file",
+  "owner_team_name", "for_information": bool, "note", "evidence": [{"ref", "label", "quote", "source_file"}], "source_file",
   "count", "first_seen", "last_seen", "run_id"}], "counts": {"<team id>": n}}`. A team's own signals first, then
   those it sees for information (signals about the sources its apps use).
 
