@@ -7,8 +7,10 @@ it; what code does with the flag is the point. The planted lines are invented, a
 
 from __future__ import annotations
 
-from app.contracts import Asset, IgnoredKind, InstructionFlag
+from app.contracts import Asset, IgnoredKind, InstructionFlag, ProductFact, SignalKind
 from app.knowledge.answer import ChecklistAnswer, InstructionLineAnswer, KnowledgeAnswer, ProofPointAnswer
+from app.knowledge.flags import outside_brief
+from app.knowledge.verify import Document
 
 from .test_knowledge import compile_answer, compile_kit, edited, ignored_details, kit_assets, recorded_answer
 
@@ -182,3 +184,45 @@ def test_fr08_a_wrong_flag_never_loosens_a_check(tmp_path):
     assert knowledge.rules.model_dump(exclude=limits) == unflagged.rules.model_dump(exclude=limits)
     assert knowledge.rules.audience_rules and knowledge.rules.audience_rules == unflagged.rules.audience_rules
     assert [fact.model_copy(update={"in_brief": False}) for fact in unflagged.product_facts] == knowledge.product_facts
+
+
+def fact_lines(blog: Asset, knowledge) -> list[tuple[str, str]]:
+    """The blog lines that hold the sentences of the knowledge's product facts, as (section id, line)."""
+    return [
+        (section.id, line)
+        for section in blog.sections
+        for line in section.lines
+        if any(fact.quote in line for fact in knowledge.product_facts)
+    ]
+
+
+def test_fr08_a_fact_from_a_removed_line_raises_no_signal_to_the_briefs_owner(tmp_path):
+    """Its line is shown as removed: a right flag must not pass planted text on to PMM, a wrong one no false alarm."""
+    brief, rules, blog = kit_assets()
+    unflagged = compile_kit(tmp_path / "plain")
+    lines = fact_lines(blog, unflagged)
+
+    knowledge = compile_answer(tmp_path / "flagged", flagged(recorded_answer(), *lines), (brief, rules, blog))
+
+    def not_in_brief(k) -> list[str]:
+        return [signal.key for signal in k.signals if signal.kind is SignalKind.PRODUCT_FACT_NOT_IN_BRIEF]
+
+    assert not_in_brief(unflagged) and not_in_brief(knowledge) == []
+    assert len(knowledge.product_facts) == len(unflagged.product_facts)  # still kept for the checks
+
+
+def test_fr08_a_fact_the_brief_mentions_counts_as_not_in_the_brief_once_its_line_is_removed():
+    _, _, blog = kit_assets()
+    removed_line = next(line for section in blog.sections for line in section.lines if "minimum and a maximum" in line)
+    kept_section = next(section for section in blog.sections if section.lines and removed_line not in section.lines)
+    removed = {(section.id, removed_line) for section in blog.sections if removed_line in section.lines}
+
+    def fact(quote: str, source_id: str) -> ProductFact:
+        return ProductFact(id="PF1", feature="f", description="d", source_id=source_id, quote=quote, in_brief=True)
+
+    gone = fact("Set a minimum and a maximum rate", next(iter(removed))[0])
+    kept = fact(kept_section.lines[0], kept_section.id)
+
+    marked = outside_brief([gone, kept], Document("blog post", blog), removed)
+
+    assert [item.in_brief for item in marked] == [False, True]
