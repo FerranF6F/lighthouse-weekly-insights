@@ -35,7 +35,9 @@ PAGES = {"/my-work": "my_work.html", "/sources": "sources.html", "/signals": "si
 MEDIA_TYPES = {".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".woff": "font/woff"}
 AA_TEXT = 4.5  # WCAG 2.1 AA contrast for normal text
 TEXT_SURFACES = ("background", "card", "card_strong", "white")  # where text sits: the shade must pass on each
-GENERIC_FONTS = {"serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-sans-serif"}
+GENERIC_FONTS = {"serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "math", "emoji"}
+GENERIC_FONTS |= {"ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded"}
+FONT_FORMATS = {".woff2": "woff2", ".woff": "woff"}  # what @font-face says each file is
 
 _KEY = re.compile(r"[a-z][a-z0-9_]*")
 _COLOUR = re.compile(r"#(?:[0-9a-fA-F]{3}){1,2}")
@@ -150,7 +152,8 @@ def brand_css(brand: dict[str, Any], fonts: list[dict[str, str]]) -> str:
         lines.append(f"  --brand-primary-text: {text_shade(primary, surfaces)};")
     shape = _table(brand, "shape")
     for key, value in shape.items():
-        if key == "spacing" and isinstance(value, list) and all(isinstance(step, int) for step in value):
+        steps = value if key == "spacing" and isinstance(value, list) else None
+        if steps is not None and all(isinstance(step, int) and not isinstance(step, bool) for step in steps):
             lines += [f"  --brand-space-{number}: {step}px;" for number, step in enumerate(value, start=1)]
         elif _KEY.fullmatch(key) and isinstance(value, str) and _LENGTH.fullmatch(value):
             lines.append(f"  --brand-{_name(key)}: {value};")
@@ -171,7 +174,7 @@ def brand_css(brand: dict[str, Any], fonts: list[dict[str, str]]) -> str:
     faces = [
         "@font-face {\n"
         f'  font-family: "{font["family"]}";\n'
-        f'  src: url("/brand/fonts/{font["file"]}") format("woff2");\n'
+        f'  src: url("/brand/fonts/{font["file"]}") format("{FONT_FORMATS.get(Path(font["file"]).suffix, "woff2")}");\n'
         f"  font-weight: {_safe(font['weight'], '400')};\n"
         f"  font-style: {_safe(font['style'], 'normal')};\n"
         "  font-display: swap;\n"
