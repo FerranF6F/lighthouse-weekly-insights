@@ -208,25 +208,29 @@ Four screens on top of the app, all fed by real kit data:
   its count instead of being duplicated). On the kit: to PMM, the approved PMS claim contradicted by customers, the
   "only … local event data" message contradicted by a prospect, approval mode missing from the brief, and the overdue
   brief; to Sales enablement, reps promising guarantees, a rep's roadmap statement, a rep confusing approval mode
-  with guardrails, and the answers made outdated by approval mode; to Demand Generation, a removal request in the
-  previous email's replies. A team also sees, for information, the signals about the sources its apps use.
+  with guardrails, the answers made outdated by approval mode, and the overdue call files (D-39); to Demand
+  Generation, a removal request in the previous email's replies, the overdue previous email and the rules document
+  that names no owner (D-41). A team also sees, for information, the signals about the sources its apps use. Each
+  signal says what to do next.
 - **Approvals**: the PMM inbox. A request from the email app shows the claim, the sentence and the source; PMM
   approves or rejects; the email's check turns green or stays blocked.
 
-A "View as" selector switches team. A teams configuration file (its name is fixed in wave 0) says which apps each
-team sees, which sources each team owns and where each kind of signal is routed. Example: Demand Generation sees the
-email app; PMM sees approvals and its sources; Field Marketing does not see the email app.
+A "View as" selector switches team; it stands in for single sign-on and is not access control. A teams
+configuration file (`config/teams.toml`) says which apps each team sees, which owner names stand for it and where each
+kind of signal is routed; a source's owner comes from the document or from `config/sources.toml`. Example: Demand
+Generation sees the email app; PMM sees approvals; Field Marketing does not see the email app. Teams that approve the
+email's claims or own a source it reads see the week's email read-only in My work.
 
 ```
 ┌─ Marketing OS ──────────────────────────── View as: [Demand Generation ▾] ─┐
-│ My work │ Weekly Insights │ Sources │ Signals (1)                          │
+│ My work │ Weekly Insights │ Sources │ Signals (3)                          │
 ├────────────────────────────────────────────────────────────────────────────┤
 │ THIS WEEK                                                                  │
 │ ✉ Weekly Insights · Independents   Draft ready · 1 approval waiting on PMM │
-│ SIGNALS FOR YOU                                                            │
-│ 🔴 1 removal request not processed (reply to the 21 Oct email)             │
-│ SOURCES YOUR APPS USE                                                      │
-│ ℹ The positioning brief is overdue for review (owner: PMM)                 │
+│ WAITING FOR YOU                                                            │
+│ 🔴 3 signals: a removal request, the overdue last issue, rules with no owner│
+│ (the early sketch; the built screens use a left sidebar, see W4.0)         │
+│                                                                            │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -277,7 +281,7 @@ ISO 8601. Every list is ordered as the page shows it.
   "default_team": "<team id>"}`.
 - `GET /api/my-work?team=` (W4.1): `{"team": {"id", "name"}, "items": [{"app", "title", "run_id", "status",
   "status_words", "waiting_on": [{"team", "team_name", "what", "count"}], "updated_at", "as_of", "link"}], "for_you":
-  [{"kind": "approval" | "signal" | "source", "count", "words", "link"}]}`. `status` is one of `no_draft`,
+  [{"kind": "approval", "count", "words", "link"}]}`; the page adds the team's signal count from `/api/signals`. `status` is one of `no_draft`,
   `draft_ready`, `waiting_on_others`, `approved`. Approvals waiting on a team are counted with
   `approvals.waiting()`.
 - `GET /api/sources?team=` (W4.2): `{"as_of", "sources": [{"role", "file_name", "title", "version",

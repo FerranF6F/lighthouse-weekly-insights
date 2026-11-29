@@ -4,6 +4,10 @@
 # The entries below are assumptions stated for this case (D-39); the memo lists them. The rules document is left out
 # on purpose: it names no owner, and the review screen must show that.
 
+[blog_post]
+owner = "Content"          # the content team: the email owner agrees the week's blog with it (D-41)
+# no review rhythm: a blog post is published once, not reviewed on a schedule
+
 [call_export]
 owner = "Sales enablement"   # the team that runs the call recorder and coaches the reps
 review = "weekly"            # this week's calls: older than a week means the email is written from stale calls
