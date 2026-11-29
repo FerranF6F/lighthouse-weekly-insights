@@ -473,6 +473,7 @@ class SignalKind(StrEnum):
     REP_ISSUE = "rep_issue"
     OUTDATED_ANSWERS = "outdated_answers"
     ACTION_REQUEST = "action_request"
+    SOURCE_WITHOUT_OWNER = "source_without_owner"  # a source no document or configuration gives an owner (D-41)
 
 
 class Evidence(Contract):
