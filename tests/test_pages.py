@@ -824,7 +824,8 @@ def served_kit(tmp_path, monkeypatch):
 def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requirement_id(served_kit, tmp_path):
     """A smoke test in a real browser: each page, rendered with its data at tablet width, fits its width and shows
     no requirement id, no id code gives a claim ("PP1", "KM2"), no "null" and no "undefined", also once every row and
-    fold is opened; the review screen draws its draft. Each page is opened from a blank one, so that a page that only
+    fold is opened; the review screen draws its draft, read-only for the team that approves its claims and not at all
+    for a team that neither writes nor reads it. Each page is opened from a blank one, so that a page that only
     changes its address's hash is still loaded afresh."""
     from websockets.sync import client as sync_client  # noqa: PLC0415 - only this test talks to a browser
 
@@ -861,10 +862,18 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
                     assert width <= inner, (path, team, width)
                     if "run=" in path and team == "demand_generation":  # the draft, its checks and the action
                         assert "Sentence 1" in text and "Approve and export" in text and "Checks" in text
+                    if "run=" in path and team == "product_marketing":  # it approves the claims: read-only (FR-27)
+                        assert "Read-only" in text and "You approve its claims" in text and "Sentence 1" in text
+                        result = call("Runtime.evaluate", expression=READ_ONLY, returnByValue=True)["result"]["value"]
+                        assert result == {"locked": True, "approve": False, "ask": 0}, result
                     opened = call("Runtime.evaluate", expression=OPEN_ALL, returnByValue=True)["result"]["value"]
                     for shown in (text, opened):
                         assert not REQUIREMENT_ID.search(shown) and not CLAIM_ID.search(shown), (path, team)
                         assert not {"null", "undefined", "NaN"} & set(re.findall(r"\w+", shown)), (path, team)
+            call("Page.navigate", url="about:blank")  # a team that neither writes nor reads the email
+            call("Page.navigate", url=f"{base}/#run={run_id}&folder=sample:kit&team=field_marketing")
+            _, _, text = rendered(call)
+            assert "Field Marketing does not use" in text and "Sentence 1" not in text
             side_by_side = (
                 "(() => { const draft = document.getElementById('draft-panel').getBoundingClientRect();"
                 " const side = document.querySelector('.side').getBoundingClientRect();"
@@ -881,6 +890,15 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
         browser.terminate()
         browser.wait(10)
 
+
+# On the review screen: whether every part of the draft is read-only, whether Approve shows, and how many Ask
+# buttons show (a button that does not show has no box).
+READ_ONLY = (
+    "(() => ({ locked: [...document.querySelectorAll('#draft textarea')].every((input) => input.readOnly),"
+    " approve: document.getElementById('approve').getClientRects().length > 0,"
+    " ask: [...document.querySelectorAll('#checks button')].filter((b) => b.textContent.startsWith('Ask ')"
+    " && b.getClientRects().length > 0).length }))()"
+)
 
 # Opens every row that opens and every fold of the page, then gives the text it shows.
 OPEN_ALL = (
