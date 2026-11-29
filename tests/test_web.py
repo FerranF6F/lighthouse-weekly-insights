@@ -1291,6 +1291,29 @@ def test_fr23_the_kit_goes_from_its_folder_to_the_export(kit_app):
     assert record.approved_at is not None and record.owner_edits == [] and record.minutes_to_approval is not None
 
 
+def test_fr30_the_claims_of_one_sentence_reach_the_inbox_together_with_their_reasons(kit_app):
+    """On the kit, a product fact and a claim the model flags share one sentence: the inbox gets both requests with
+    the reason each was found, so the page shows them as one card and decides the sentence once."""
+    client, _settings = kit_app
+    screen = client.post("/api/runs", data={"folder": "sample:kit", "cta_url": LINK}).json()
+    run_id, draft = screen["pack"]["run_id"], screen["pack"]["draft"]
+    ambers = [check for check in screen["checks"]["checks"] if check["status"] == "amber"]
+    for check in ambers:
+        ask_owner(client, run_id, check["id"], texts_of(draft))
+
+    waiting = inbox(client)["requests"]
+
+    by_sentence: dict[str, list[dict[str, Any]]] = {}
+    for item in waiting:
+        by_sentence.setdefault(item["sentence"], []).append(item)
+    shared = [items for items in by_sentence.values() if len(items) > 1]
+    assert shared and all(item["reason"] for item in waiting)
+    reasons = {item["reason"] for item in shared[0]}
+    assert len(reasons) == len(shared[0]) and reasons <= {check["reason"] for check in ambers}  # one reason each
+    page = client.get("/inbox").text
+    assert "function sentences(requests)" in page and r"${request.run.id}\u0000${request.sentence}" in page
+
+
 def test_fr33_an_edited_kit_draft_cannot_be_read_offline_so_approval_stays_blocked(kit_app):
     client, settings = kit_app
     screen = client.post("/api/runs", data={"folder": "sample:kit", "cta_url": LINK}).json()

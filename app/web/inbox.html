@@ -3,7 +3,9 @@
   The Marketing OS · the approvals inbox (FR-24, FR-30, NFR-07).
   One page, plain JavaScript, inside the shell every page shares (common.js, common.css and the brand's /brand.css).
   It lists what an app asked a claim's owner to approve and sends back only the owner's decision; the server records
-  it once. A decision is confirmed on the card itself before it is sent, since it cannot be undone. Every text of a
+  it once. The requests of one run about one exact sentence (a product fact and a claim the model flagged, for
+  example) are one card, with each claim and its reason, so the owner decides the sentence once; the decision is
+  sent for each of its requests. A decision is confirmed on the card itself before it is sent, since it cannot be undone. Every text of a
   request is inserted as text (textContent), never as HTML, because a claim, its sentence and its sources come from
   the week's files.
 -->
@@ -27,8 +29,12 @@
   .request-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-2); flex-wrap: wrap; }
   .request-head .who { font-weight: 600; color: var(--ink-strong); }
   .claim-label { font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 0; }
-  .claim { font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
-  .sentence { background: var(--amber-bg); border-left-color: var(--amber-line); font-size: 16px; color: var(--ink-strong); }
+  .claims { list-style: none; display: flex; flex-direction: column; gap: var(--space-2); }
+  .claims li { display: flex; flex-direction: column; gap: 4px; padding-left: var(--space-2); border-left: 3px solid var(--stroke); }
+  .claims .claim { font-size: 18px; font-weight: 600; color: var(--ink-strong); overflow-wrap: anywhere; }
+  .claims .reason { color: var(--ink); overflow-wrap: anywhere; }
+  .claims .chip { align-self: flex-start; }
+  .sentence { margin: 0; padding: var(--space-2) var(--space-3); background: var(--amber-bg); border-left: 3px solid var(--amber-line); border-radius: 0 10px 10px 0; font: 500 18px/1.45 var(--font-body); color: var(--ink-strong); white-space: pre-wrap; overflow-wrap: anywhere; }
   .request.approved .sentence { background: var(--green-bg); border-left-color: var(--green-line); }
   .request.rejected .sentence, .request.closed .sentence { background: var(--card); border-left-color: var(--line-strong); }
   .sources .disclosure-body { display: flex; flex-direction: column; gap: var(--space-1); }
@@ -123,38 +129,74 @@ function emptyWords() {
   return `Nothing waits for a decision${whose}.` + (state.owner ? " Pick “Every owner” to see the others." : "");
 }
 
+// The requests of one run about one exact sentence are one card: the owner decides the sentence once, and that
+// decision is sent for each of its claims through the same API.
+function sentences(requests) {
+  const groups = new Map();
+  for (const request of requests) {
+    const key = `${request.run.id}\u0000${request.sentence}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(request);
+  }
+  return [...groups.values()];
+}
+
+// Where a sentence stands: waiting while any of its claims waits; otherwise rejected if any claim was, approved if
+// every open one was, closed when its run was approved without them.
+function standing(group) {
+  const statuses = group.map((request) => request.status);
+  if (statuses.includes("pending")) return "pending";
+  if (statuses.includes("rejected")) return "rejected";
+  return statuses.includes("approved") ? "approved" : "closed";
+}
+
 function renderRequests(requests) {
   const waiting = requests.filter((request) => request.status === "pending").length;
-  fill($("summary"), chip(waiting ? "amber" : "green", waiting ? `${waiting} waiting` : "Nothing waiting", waiting ? "clock" : "green"));
+  fill($("summary"), chip(waiting ? "amber" : "green", waiting ? `${counted(waiting, "claim", "claims")} waiting` : "Nothing waiting", waiting ? "clock" : "green"));
   if (!requests.length) {
     fill($("requests"), emptyState({ iconName: "inbox", title: "You are up to date", text: emptyWords() }));
     return;
   }
-  fill($("requests"), ...requests.map(requestCard));
+  fill($("requests"), ...sentences(requests).map(sentenceCard));
 }
 
-function requestCard(request) {
-  const run = request.run;
-  const [tone, words, iconName] = STATUS[request.status] || ["neutral", request.status, "neutral"];
-  const card = el("article", { class: `card request ${request.status}`, "aria-label": `${words}: ${request.claim}` },
-    el("div", { class: "request-head" }, chip(tone, words, iconName), el("span", { class: "who" }, `For ${request.owner}`)),
-    el("p", { class: "claim-label" }, "The claim"),
-    el("h2", { class: "claim" }, `“${request.claim}”`),
-    el("p", { class: "claim-label" }, "In this exact sentence"),
-    el("blockquote", { class: "sentence" }, request.sentence),
-    run.found ? sourceList(request.sources) : el("p", { class: "muted" }, run.note),
-    el("p", { class: "meta" }, el("span", {}, `Asked by ${request.asked_by} on ${request.asked}`),
+function sentenceCard(group) {
+  const first = group[0];
+  const run = first.run;
+  const status = standing(group);
+  const [tone, words, iconName] = STATUS[status] || ["neutral", status, "neutral"];
+  const pending = group.filter((request) => request.status === "pending");
+  const sources = [...new Map(group.flatMap((request) => request.sources).map((source) => [source.label, source])).values()];
+  const card = el("article", { class: `card request ${status}`, "aria-label": `${words}: ${first.sentence}` },
+    el("div", { class: "request-head" }, chip(tone, words, iconName), el("span", { class: "who" }, `For ${first.owner}`)),
+    el("p", { class: "claim-label" }, "The sentence"),
+    el("h2", { class: "sentence" }, first.sentence),
+    el("p", { class: "claim-label" }, group.length === 1 ? "Why it needs approval" : `Why it needs approval: ${counted(group.length, "claim", "claims")}`),
+    el("ul", { class: "claims" }, group.map((request) => claimItem(request, group.length > 1 && standing(group) !== request.status))),
+    run.found ? sourceList(sources) : el("p", { class: "muted" }, run.note),
+    el("p", { class: "meta" }, el("span", {}, `Asked by ${first.asked_by} on ${first.asked}`),
       el("span", {}, "Run ", el("a", { href: run.link, target: "_blank", rel: "noopener" }, run.id), run.as_of ? `, as of ${formatDate(run.as_of)}` : ""),
       run.subject ? el("span", {}, `Subject “${run.subject}”`) : null));
-  if (request.status === "pending") card.append(actions(request));
-  else card.append(el("p", { class: "decision" }, icon(iconName), el("span", {}, request.decided)));
+  if (pending.length) card.append(actions(pending));
+  else card.append(el("p", { class: "decision" }, icon(iconName), el("span", {}, [...new Set(group.map((request) => request.decided))].join(" "))));
   return card;
 }
 
-function actions(request) {
+// One claim of the sentence: what it is about and why code or the model found it. Its own status shows only when it
+// differs from the sentence's, for example one claim decided before the other was asked.
+function claimItem(request, ownStatus) {
+  const [tone, words, iconName] = STATUS[request.status] || ["neutral", request.status, "neutral"];
+  const bare = (text) => text.trim().replace(/[.!?]+$/, "").toLowerCase();
+  const whole = bare(request.claim) === bare(request.sentence);  // the claim is the sentence: it is not quoted twice
+  return el("li", {}, el("span", { class: "claim" }, whole ? "The whole sentence" : `“${request.claim}”`),
+    request.reason ? el("span", { class: "reason" }, request.reason) : null,
+    ownStatus ? chip(tone, words, iconName) : null);
+}
+
+function actions(pending) {
   return el("div", { class: "actions" },
-    el("button", { type: "button", class: "button button-secondary", onclick: (event) => ask(event.target.closest(".actions"), request, "approved") }, icon("check"), "Approve this sentence"),
-    el("button", { type: "button", class: "button button-ghost", onclick: (event) => ask(event.target.closest(".actions"), request, "rejected") }, "Reject it"));
+    el("button", { type: "button", class: "button button-secondary", onclick: (event) => ask(event.target.closest(".actions"), pending, "approved") }, icon("check"), "Approve this sentence"),
+    el("button", { type: "button", class: "button button-ghost", onclick: (event) => ask(event.target.closest(".actions"), pending, "rejected") }, "Reject it"));
 }
 
 function sourceList(sources) {
@@ -164,23 +206,28 @@ function sourceList(sources) {
 }
 
 // A decision cannot be undone, so the card asks once more, in place, before it is sent.
-function ask(box, request, status) {
+function ask(box, pending, status) {
+  const each = pending.length > 1 ? ` The decision is recorded for each of its ${pending.length} claims.` : "";
   const question = status === "approved"
-    ? "Approve this exact sentence? The email can then go out with it. A decision cannot be undone."
-    : "Reject this sentence? The email's owner will have to rewrite or remove it. A decision cannot be undone.";
-  const yes = el("button", { type: "button", class: status === "approved" ? "button button-primary" : "button button-secondary", onclick: () => decide(request, status) },
+    ? `Approve this exact sentence? The email can then go out with it.${each} A decision cannot be undone.`
+    : `Reject this sentence? The email's owner will have to rewrite or remove it.${each} A decision cannot be undone.`;
+  const yes = el("button", { type: "button", class: status === "approved" ? "button button-primary" : "button button-secondary", onclick: () => decide(pending, status) },
     status === "approved" ? "Yes, approve it" : "Yes, reject it");
   fill(box, el("p", { class: "question" }, question), yes,
-    el("button", { type: "button", class: "button button-ghost", onclick: () => { box.replaceWith(actions(request)); } }, "Cancel"));
+    el("button", { type: "button", class: "button button-ghost", onclick: () => { box.replaceWith(actions(pending)); } }, "Cancel"));
   yes.focus();
 }
 
-async function decide(request, status) {
+// The sentence's decision, sent for each claim still waiting, one after the other. If one is refused (someone else
+// decided it meanwhile), the message says so and the list is read again, so it shows what was recorded.
+async function decide(pending, status) {
   document.querySelectorAll("#requests button").forEach((button) => { button.disabled = true; });
   try {
-    await api("POST", `/api/approvals/${encodeURIComponent(request.id)}/decision`, { status });
+    for (const request of pending) {
+      await api("POST", `/api/approvals/${encodeURIComponent(request.id)}/decision`, { status });
+    }
     setStatus("status", status === "approved"
-      ? "Approved. The email's owner sees the claim green when they go back to the review."
+      ? "Approved. The email's owner sees the sentence green when they go back to the review."
       : "Rejected. The email's owner sees that the sentence must be rewritten when they go back to the review.", "done");
   } catch (error) {
     setStatus("status", error.message, true);
