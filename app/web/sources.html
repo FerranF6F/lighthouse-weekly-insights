@@ -81,6 +81,7 @@
 const TONES = { current: ["green", "green"], due: ["warning", "clock"], overdue: ["amber", "amber"], unknown: ["neutral", "neutral"] };
 const OWNER_FROM = { asset: "Named in the document", config: "Set in the sources configuration", none: "" };
 const ORDER = ["overdue", "due", "unknown", "current"];
+const WORDS = { current: "Current", due: "Due for review", overdue: "Overdue", unknown: "Review date unknown" };  // the chip's word; the sentence is the API's
 const COUNT_WORDS = { overdue: "overdue", due: "due for review", unknown: "with no review date", current: "current" };
 let team = null;
 let sources = [];
@@ -137,7 +138,7 @@ function row(source) {
       source.owner ? el("div", { class: "source-name" }, source.owner) : chip("neutral", "No owner", "users"),
       source.owner_team_name || yours ? el("div", { class: "owner-team" }, source.owner_team_name ? el("span", { class: "tag" }, source.owner_team_name) : null, yours ? el("span", { class: "tag tag-strong" }, "Your team") : null) : null,
       el("div", { class: "from" }, source.owner ? OWNER_FROM[source.owner_from] || "" : "Neither the document nor the configuration names one."))),
-    el("td", { "data-label": "Review" }, el("div", {}, chip(tone, source.status_words, iconName), source.review_rhythm ? el("div", { class: "rhythm" }, `Reviewed ${source.review_rhythm}`) : el("div", { class: "rhythm" }, "No review rhythm given"))),
+    el("td", { "data-label": "Review" }, el("div", {}, chip(tone, WORDS[source.status] || source.status, iconName), el("div", { class: "rhythm" }, source.status_words))),
     el("td", { "data-label": "Last update", class: "date" }, source.last_updated ? formatDate(source.last_updated, true) : el("span", { class: "muted" }, "Not given")),
     el("td", { "data-label": "Next review", class: "date" }, source.next_review ? formatDate(source.next_review, true) : el("span", { class: "muted" }, "Unknown")),
     el("td", { "data-label": "Used by" }, source.used_by.length ? el("div", { class: "used-by" }, source.used_by.map((name) => el("span", { class: "tag" }, name))) : el("span", { class: "muted" }, "No app")));
