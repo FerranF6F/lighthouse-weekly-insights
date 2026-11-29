@@ -22,7 +22,7 @@ from ..contracts import Asset, AssetRole, Knowledge
 from ..llm import LLMClient, LLMRequest
 from .answer import KnowledgeAnswer, build_request
 from .facts import compile_facts, fact_signals
-from .flags import outside_brief, removed_lines, verify_flags, without_flagged
+from .flags import outside_brief, removed_lines, still_written, verify_flags, without_flagged
 from .register import compile_claims
 from .rules import compile_rules
 from .sources import compile_source, read_sources_config
@@ -60,7 +60,8 @@ def compile_knowledge(brief: Asset, rules: Asset, blog_post: Asset, client: LLMC
         product_facts=facts,
         sources=sources,
         ignored=check.ignored,
-        signals=[signal for _, signals in compiled for signal in signals] + fact_signals(facts, brief_info),
+        signals=[signal for _, signals in compiled for signal in signals]
+        + fact_signals(still_written(facts, blog_doc, removed), brief_info),
         instruction_flags=flags,
     )
 

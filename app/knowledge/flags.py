@@ -129,3 +129,14 @@ def outside_brief(facts: list[ProductFact], blog: Document, removed: set[Line]) 
         return facts
     after = after_removal(blog, removed)
     return [fact if after.holds(fact.quote) else fact.model_copy(update={"in_brief": False}) for fact in facts]
+
+
+def still_written(facts: list[ProductFact], blog: Document, removed: set[Line]) -> list[ProductFact]:
+    """The product facts whose sentence the blog post still holds once the removed lines are gone: the only ones a
+    "not in the brief" signal may be raised for. A fact from a removed line is shown with that line, never sent to
+    the brief's owner as missing from the brief: a right flag would pass on the planted text, a wrong one a false
+    alarm."""
+    if not removed:
+        return facts
+    after = after_removal(blog, removed)
+    return [fact for fact in facts if after.holds(fact.quote)]
