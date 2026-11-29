@@ -38,7 +38,7 @@ from app.weekly_email.pipeline import run_week
 
 from .checks_kit import FILES
 from .conftest import KIT_AS_OF, KIT_DIR, fast_settings
-from .test_signals import UNREADABLE_TEAMS, read_by, two_apps_settings
+from .os_helpers import UNREADABLE_TEAMS, read_by, two_apps_settings
 
 RULES_NOTE = "Synthetic document for interview purposes."  # the note the kit's rules make about themselves
 DAY = dt.date(2027, 3, 15)
@@ -408,19 +408,23 @@ def test_fr28_status_words_say_when_the_review_is_due_or_why_code_cannot_tell(
     assert status_words(source, review) == words
 
 
+def listed_after(settings, runs: list[tuple[str, int, list[SourceInfo]]]) -> dict:
+    """What the sources page reads once the runs, each a run id, the hour it started and its sources, are stored."""
+    for run_id, hour, sources in runs:
+        started = dt.datetime(2027, 3, 15, hour, tzinfo=dt.UTC)
+        save_pack(ReviewPack(run=RunRecord(run_id=run_id, started_at=started, as_of=DAY), sources=sources), settings)
+    return TestClient(create_app(settings)).get("/api/sources").json()
+
+
 def test_fr28_the_list_holds_the_latest_run_of_each_app_and_every_app_that_reads_a_source(tmp_path):
-    settings = two_apps_settings(tmp_path)
-    runs = [  # run id, hour, its sources: the newsletter's run is the newest; the email's older run is replaced
+    runs = [  # the newsletter's run is the newest; the email's older run is replaced by its newer one
         ("email-old", 8, [read_by("old.docx", "weekly_email")]),
         ("email", 9, [read_by("brief.docx", "weekly_email"), read_by("calls.xlsx", "weekly_email")]),
         ("newsletter", 10, [read_by("brief.docx", "newsletter")]),
         ("handbook", 11, [read_by("guide.docx", "handbook")]),  # an app the teams configuration does not name
     ]
-    for run_id, hour, sources in runs:
-        started = dt.datetime(2027, 3, 15, hour, tzinfo=dt.UTC)
-        save_pack(ReviewPack(run=RunRecord(run_id=run_id, started_at=started, as_of=DAY), sources=sources), settings)
 
-    page = TestClient(create_app(settings)).get("/api/sources").json()
+    page = listed_after(two_apps_settings(tmp_path), runs)
 
     listed = {source["file_name"]: (source["used_by"], source["run_id"]) for source in page["sources"]}
     assert listed == {
@@ -429,6 +433,14 @@ def test_fr28_the_list_holds_the_latest_run_of_each_app_and_every_app_that_reads
         "calls.xlsx": (["Weekly Insights"], "email"),
     }
     assert [source["file_name"] for source in page["sources"]] == ["guide.docx", "brief.docx", "calls.xlsx"]
+
+
+def test_fr28_a_run_stored_before_sources_named_their_apps_is_left_out(tmp_path):
+    runs = [("email", 9, [read_by("brief.docx", "weekly_email")]), ("before-wave-4", 10, [read_by("stale.docx")])]
+
+    page = listed_after(two_apps_settings(tmp_path), runs)
+
+    assert [(source["file_name"], source["run_id"]) for source in page["sources"]] == [("brief.docx", "email")]
 
 
 def test_fr28_a_teams_configuration_that_cannot_be_read_is_a_500_in_plain_words(tmp_path, caplog):

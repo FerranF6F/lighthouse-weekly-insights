@@ -26,54 +26,11 @@ from app.weekly_email.pipeline import choose_angle, run_week
 
 from .checks_kit import FILES, transcript_id
 from .conftest import KIT_AS_OF, KIT_DIR, REPO_ROOT, fast_settings
+from .os_helpers import UNREADABLE_TEAMS, read_by, two_apps_settings
 
 PMM, SALES, DEMAND = "product_marketing", "sales_enablement", "demand_generation"
 REMOVAL = "Please remove me from your list. I sold the hotel."  # the kit's reply that asks for an action
 OUTDATED = ["call_005", "call_007", "call_018", "call_020", "call_022", "call_025", "call_029"]  # FR-10 (kit)
-UNREADABLE_TEAMS = "The teams configuration could not be read, so no team can be shown."
-TWO_APPS = """
-[[team]]
-id = "demand_generation"
-name = "Demand Generation"
-owner_names = ["Demand Generation"]
-apps = ["weekly_email"]
-
-[[team]]
-id = "brand_content"
-name = "Brand and Content"
-owner_names = ["Brand"]
-apps = ["newsletter"]
-
-[[team]]
-id = "product_marketing"
-name = "Product Marketing"
-owner_names = ["PMM"]
-apps = []
-
-[apps.weekly_email]
-name = "Weekly Insights"
-owner = "demand_generation"
-
-[apps.newsletter]
-name = "Newsletter"
-owner = "brand_content"
-
-[routing]
-source_overdue = "source_owner"
-outdated_answers = "product_marketing"
-"""
-
-
-def two_apps_settings(tmp_path: Path):
-    """Settings with a state file of their own and a teams configuration with two apps: Weekly Insights, which
-    Demand Generation sees, and a newsletter, which Brand and Content sees."""
-    config = tmp_path / "two-apps.toml"
-    config.write_text(TWO_APPS, encoding="utf-8")
-    return fast_settings(data_dir=tmp_path / "data", teams_config=config)
-
-
-def read_by(file_name: str, app: str) -> SourceInfo:
-    return SourceInfo(role=AssetRole.BRIEF, file_name=file_name, used_by=[app])
 
 
 @pytest.fixture(scope="module")
@@ -303,6 +260,36 @@ def test_fr29_a_source_that_names_no_owner_goes_to_the_email_owner_team_with_a_n
 
     assert routed_signal.signal.owner_team == DEMAND
     assert routed_signal.note.startswith("Its source names no owner, so it goes to Demand Generation")
+
+
+@pytest.mark.parametrize("kind", list(SignalKind))
+def test_fr29_every_signal_has_one_owner_team_even_from_an_app_no_team_owns(kind):
+    unmatched = Remembered(signal(kind, "Lifecycle Marketing"), "handbook", "run", KIT_AS_OF)
+
+    [routed_signal] = routed([unmatched], load_teams(fast_settings()))
+
+    assert routed_signal.signal.owner_team in {DEMAND, SALES}  # the first team of config/teams.toml, or the rule's
+
+
+def test_fr29_a_signal_from_an_app_no_team_owns_goes_to_the_first_team_with_a_note():
+    config = load_teams(fast_settings())
+    raised = [
+        Remembered(signal(SignalKind.ACTION_REQUEST), "handbook", "run", KIT_AS_OF),  # to the app's owner: none
+        Remembered(signal(SignalKind.SOURCE_OVERDUE, "Lifecycle Marketing", n=2), "handbook", "run", KIT_AS_OF),
+    ]
+
+    unowned, unmatched = routed(raised, config)
+
+    first = config.teams[0]
+    assert unowned.signal.owner_team == unmatched.signal.owner_team == first.id == DEMAND
+    assert unowned.note == (
+        "No team owns handbook, the app that raised it, so it goes to Demand Generation, the first team of the teams "
+        "configuration."
+    )
+    assert unmatched.note == (
+        'The owner its source names, "Lifecycle Marketing", matches no team, and no team owns handbook, so it goes to '
+        "Demand Generation, the first team of the teams configuration."
+    )
 
 
 def test_fr29_routing_is_read_when_signals_are_shown_so_a_change_of_configuration_reroutes_them(tmp_path):

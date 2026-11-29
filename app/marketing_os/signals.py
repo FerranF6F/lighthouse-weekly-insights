@@ -11,7 +11,8 @@ Routing is computed when signals are read, from the routing table of the teams c
 configuration re-routes every remembered signal and a run never fails on it. "source_owner" and "brief_owner" send a
 signal to the team of the owner its source names, "app_owner" to the team that owns the app that raised it, and any
 other value names a team. An owner that matches no team, or a source that names none, goes to the app's owner team
-with a note that says so: the app never guesses an owner. A team also sees, for information, the signals about the
+(the first team of the configuration when no team owns the app) with a note that says so: the app never guesses an
+owner, and every signal has one owner team. A team also sees, for information, the signals about the
 sources its apps read, as the latest sources say (`sources.py`).
 """
 
@@ -27,7 +28,7 @@ from dataclasses import dataclass, field, replace
 from ..config import Settings
 from ..contracts import AssetRole, ReviewPack, Signal, SourceInfo, Team, TeamsConfig
 from .store import connect
-from .teams import app_owner, team_by_id, team_for_owner
+from .teams import app_owner, default_team, team_by_id, team_for_owner
 
 _TABLE = """CREATE TABLE IF NOT EXISTS signal_sightings (
     key TEXT NOT NULL,
@@ -142,8 +143,9 @@ def routed(items: list[Remembered], config: TeamsConfig) -> list[Remembered]:
 
 
 def _route(item: Remembered, config: TeamsConfig) -> Remembered:
-    """One owner team for the signal. When the rule finds no team, the team that owns the app that raised it takes
-    the signal, and the note says why."""
+    """One owner team for the signal, always (FR-29). When the rule finds no team, the team that owns the app that
+    raised it takes the signal, or the first team of the configuration when no team owns the app (`default_team`),
+    and the note says why."""
     rule = config.routing.get(item.signal.kind.value, "")
     team: Team | None = None
     why = ""  # why the rule found no team
@@ -156,13 +158,14 @@ def _route(item: Remembered, config: TeamsConfig) -> Remembered:
         why = f'The routing names "{rule}", which is no team' if rule else "The routing names no owner for this kind"
     note = ""
     if team is None:  # the app's owner team: by the rule, or because the rule found no team
-        team = app_owner(item.app, config)
+        team = default_team(item.app, config)
         app = next((app.name for app in config.apps if app.id == item.app), item.app)
-        if team is None:
-            note = f"{why + '. ' if why else ''}No team owns {app}, the app that raised it, so it has no owner team."
-        elif why:
-            note = f"{why}, so it goes to {team.name}, the team that owns {app}."
-    signal = item.signal.model_copy(update={"owner_team": team.id if team else ""})
+        if app_owner(item.app, config) is not None:
+            note = f"{why}, so it goes to {team.name}, the team that owns {app}." if why else ""
+        else:
+            reasons = f"{why}, and no team owns {app}" if why else f"No team owns {app}, the app that raised it"
+            note = f"{reasons}, so it goes to {team.name}, the first team of the teams configuration."
+    signal = item.signal.model_copy(update={"owner_team": team.id})
     return replace(item, signal=signal, note=note)
 
 
