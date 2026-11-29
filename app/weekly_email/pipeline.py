@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import sqlite3
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -636,7 +637,10 @@ def _saved(pack: ReviewPack, client: LLMClient | None, settings: Settings, fault
     )
     pack = pack.model_copy(update={"run": record})
     save_pack(pack, settings)
-    remember_signals(pack, APP_ID, settings)  # FR-29: counted once per run, however often the run is stored
+    try:  # FR-29: counted once per run, however often the run is stored
+        remember_signals(pack, APP_ID, settings)
+    except sqlite3.Error:  # the run is stored and its pack holds the signals: the owner's request still answers
+        log.exception("Run %s is stored, but its signals could not be remembered.", pack.run.run_id)
     return pack
 
 

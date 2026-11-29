@@ -12,7 +12,7 @@ configuration re-routes every remembered signal and a run never fails on it. "so
 signal to the team of the owner its source names, "app_owner" to the team that owns the app that raised it, and any
 other value names a team. An owner that matches no team, or a source that names none, goes to the app's owner team
 with a note that says so: the app never guesses an owner. A team also sees, for information, the signals about the
-sources its apps read.
+sources its apps read, as the latest sources say (`sources.py`).
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from contextlib import closing
 from dataclasses import dataclass, field, replace
 
 from ..config import Settings
-from ..contracts import AssetRole, ReviewPack, Signal, Team, TeamsConfig
+from ..contracts import AssetRole, ReviewPack, Signal, SourceInfo, Team, TeamsConfig
 from .store import connect
 from .teams import app_owner, team_by_id, team_for_owner
 
@@ -166,11 +166,19 @@ def _route(item: Remembered, config: TeamsConfig) -> Remembered:
     return replace(item, signal=signal, note=note)
 
 
-def seen_by(team: Team, items: list[Remembered]) -> list[tuple[Remembered, bool]]:
+def seen_by(team: Team, items: list[Remembered], sources: list[SourceInfo]) -> list[tuple[Remembered, bool]]:
     """What a team sees of the routed signals, each with whether it is for information: its own signals first, then
-    the signals about a source read by an app it sees."""
+    those about a source that an app it sees reads, by the `used_by` of the latest sources (`sources.py`). A signal
+    about no one source, such as outdated answers from two call files, is shown to the teams that see the app that
+    raised it; one about a source no app reads any more, only to its owner."""
+    used_by = {source.file_name: source.used_by for source in sources}
+
+    def read_by_its_apps(item: Remembered) -> bool:
+        file = item.signal.source_file
+        return any(app in team.apps for app in (used_by.get(file, []) if file else [item.app]))
+
     own = [item for item in items if item.signal.owner_team == team.id]
-    shown = [item for item in items if item not in own and item.signal.source_file and item.app in team.apps]
+    shown = [item for item in items if item not in own and read_by_its_apps(item)]
     return [(item, False) for item in own] + [(item, True) for item in shown]
 
 

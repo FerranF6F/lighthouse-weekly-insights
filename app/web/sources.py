@@ -1,16 +1,17 @@
 """Sources and signals (FR-04, FR-28, FR-29): the JSON API the pages read, in the shapes of docs/design.md, "Wave 4:
 screens and API".
 
-`/api/sources` gives every source of the latest run (`app.marketing_os.sources`), the same for every team (D-05), with
-its status in plain words; `/api/signals` gives the remembered signals (`app.marketing_os.signals`), routed with the
-teams configuration read on every request: the selected team's own first, then those it sees for information, and how
-many each team owns. Without `team`, the email app's owner team is selected; a team the configuration does not hold is
-refused in plain words.
+`/api/sources` gives every source of the latest run of each app (`app.marketing_os.sources`), the same for every team
+(D-05), with its status in plain words; `/api/signals` gives the remembered signals (`app.marketing_os.signals`),
+routed with the teams configuration read on every request: the selected team's own first, then those it sees for
+information, and how many each team owns. Without `team`, the email app's owner team is selected; a team the
+configuration does not hold is refused in plain words.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import logging
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -20,7 +21,7 @@ from ..contracts import Freshness, SignalKind, SourceInfo, Team, TeamsConfig
 from ..knowledge.dates import next_review, spoken
 from ..marketing_os import teams
 from ..marketing_os.signals import Remembered, counts, remembered, routed, seen_by
-from ..marketing_os.sources import latest_sources
+from ..marketing_os.sources import LatestSource, latest_sources
 
 EMAIL_APP = "weekly_email"  # the app whose owner team is selected when a route names none
 KIND_WORDS = {
@@ -32,6 +33,8 @@ KIND_WORDS = {
     SignalKind.ACTION_REQUEST: "A reply asks for an action",
 }
 
+log = logging.getLogger(__name__)
+
 
 def routes(settings: Settings) -> APIRouter:
     """The routes of this module, on the given settings."""
@@ -39,14 +42,13 @@ def routes(settings: Settings) -> APIRouter:
 
     @router.get("/api/sources")
     def sources(team: str = "") -> dict[str, Any]:
-        """Every source of the latest run, needing attention first, and the date its freshness is from."""
+        """Every source of the latest run of each app, needing attention first, and the latest date their freshness
+        was computed on (the configured "as of" date before any run)."""
         config = teams_config(settings)
         selected_team(team, config)  # the list is every team's; an unknown team is still refused
         latest = latest_sources(settings)
-        if latest is None:
-            return {"as_of": settings.as_of.isoformat(), "sources": []}
-        views = [source_view(source, latest.as_of, latest.run_id, config) for source in latest.sources]
-        return {"as_of": latest.as_of.isoformat(), "sources": views}
+        as_of = max((entry.as_of for entry in latest), default=settings.as_of)
+        return {"as_of": as_of.isoformat(), "sources": [source_view(entry, config) for entry in latest]}
 
     @router.get("/api/signals")
     def signals(team: str = "") -> dict[str, Any]:
@@ -54,20 +56,21 @@ def routes(settings: Settings) -> APIRouter:
         config = teams_config(settings)
         chosen = selected_team(team, config)
         items = routed(remembered(settings), config)
-        views = [signal_view(item, information, config) for item, information in seen_by(chosen, items)]
+        read = [entry.source for entry in latest_sources(settings)]  # which apps read each source, for information
+        views = [signal_view(item, information, config) for item, information in seen_by(chosen, items, read)]
         return {"signals": views, "counts": counts(items, config)}
 
     return router
 
 
 def teams_config(settings: Settings) -> TeamsConfig:
-    """The teams configuration, or an HTTP 500 that says in plain words it could not be read."""
+    """The teams configuration, or an HTTP 500 that says in plain words it could not be read. Where the file is, and
+    why it failed, go to the log, not to the screen."""
     try:
         return teams.load_teams(settings)
     except (OSError, ValueError) as error:  # a missing or unreadable file, bad TOML, or no team in it
-        raise HTTPException(
-            500, f"The teams configuration could not be read, so no team can be shown ({settings.teams_config})."
-        ) from error
+        log.exception("The teams configuration %s could not be read.", settings.teams_config)
+        raise HTTPException(500, "The teams configuration could not be read, so no team can be shown.") from error
 
 
 def selected_team(team_id: str, config: TeamsConfig) -> Team:
@@ -84,11 +87,13 @@ def selected_team(team_id: str, config: TeamsConfig) -> Team:
 # ---------------------------------------------------------------- sources
 
 
-def source_view(source: SourceInfo, as_of: dt.date, run_id: str, config: TeamsConfig) -> dict[str, Any]:
+def source_view(entry: LatestSource, config: TeamsConfig) -> dict[str, Any]:
     """One source as the sources page shows it: its owner and the owner's team ("" when it matches none), its
-    status in plain words, and the names of the apps that read it."""
+    status in plain words, and the names of the apps that read it; an app the teams configuration does not name is
+    shown by its id, with a note."""
+    source = entry.source
     team = teams.team_for_owner(source.owner, config)
-    review = next_review(source.last_updated, source.review_rhythm) if _reviewable(source, as_of) else None
+    review = next_review(source.last_updated, source.review_rhythm) if _reviewable(source, entry.as_of) else None
     apps = {app.id: app.name for app in config.apps}
     return {
         "role": source.role.value,
@@ -105,8 +110,8 @@ def source_view(source: SourceInfo, as_of: dt.date, run_id: str, config: TeamsCo
         "status_words": status_words(source, review),
         "next_review": review.isoformat() if review else None,
         "notes": source.notes,
-        "used_by": [apps.get(app, app) for app in source.used_by],
-        "run_id": run_id,
+        "used_by": [apps.get(app, f"{app} (an app the teams configuration does not name)") for app in source.used_by],
+        "run_id": entry.run_id,
     }
 
 
@@ -128,7 +133,7 @@ def status_words(source: SourceInfo, review: dt.date | None) -> str:
         "no review rhythm is stated or configured" if not source.review_rhythm else "",
     ]
     if not any(missing):
-        return 'Unknown: its last update is after the "as of" date.'
+        return "Unknown: its last update is later than the date the app checks against."
     return "Unknown: " + " and ".join(reason for reason in missing if reason) + "."
 
 

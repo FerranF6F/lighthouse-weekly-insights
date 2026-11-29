@@ -9,15 +9,19 @@ hand, against the real teams configuration (`config/teams.toml`).
 from __future__ import annotations
 
 import datetime as dt
+import logging
+import sqlite3
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.contracts import AssetRole, Evidence, ReviewPack, RunRecord, Signal, SignalKind, SourceInfo
+from app.marketing_os.runs import load_pack, save_pack
 from app.marketing_os.signals import Remembered, remember_signals, remembered, routed
 from app.marketing_os.teams import load_teams
 from app.web.server import create_app
+from app.weekly_email import pipeline
 from app.weekly_email.pipeline import choose_angle, run_week
 
 from .checks_kit import FILES, transcript_id
@@ -26,6 +30,50 @@ from .conftest import KIT_AS_OF, KIT_DIR, REPO_ROOT, fast_settings
 PMM, SALES, DEMAND = "product_marketing", "sales_enablement", "demand_generation"
 REMOVAL = "Please remove me from your list. I sold the hotel."  # the kit's reply that asks for an action
 OUTDATED = ["call_005", "call_007", "call_018", "call_020", "call_022", "call_025", "call_029"]  # FR-10 (kit)
+UNREADABLE_TEAMS = "The teams configuration could not be read, so no team can be shown."
+TWO_APPS = """
+[[team]]
+id = "demand_generation"
+name = "Demand Generation"
+owner_names = ["Demand Generation"]
+apps = ["weekly_email"]
+
+[[team]]
+id = "brand_content"
+name = "Brand and Content"
+owner_names = ["Brand"]
+apps = ["newsletter"]
+
+[[team]]
+id = "product_marketing"
+name = "Product Marketing"
+owner_names = ["PMM"]
+apps = []
+
+[apps.weekly_email]
+name = "Weekly Insights"
+owner = "demand_generation"
+
+[apps.newsletter]
+name = "Newsletter"
+owner = "brand_content"
+
+[routing]
+source_overdue = "source_owner"
+outdated_answers = "product_marketing"
+"""
+
+
+def two_apps_settings(tmp_path: Path):
+    """Settings with a state file of their own and a teams configuration with two apps: Weekly Insights, which
+    Demand Generation sees, and a newsletter, which Brand and Content sees."""
+    config = tmp_path / "two-apps.toml"
+    config.write_text(TWO_APPS, encoding="utf-8")
+    return fast_settings(data_dir=tmp_path / "data", teams_config=config)
+
+
+def read_by(file_name: str, app: str) -> SourceInfo:
+    return SourceInfo(role=AssetRole.BRIEF, file_name=file_name, used_by=[app])
 
 
 @pytest.fixture(scope="module")
@@ -275,11 +323,17 @@ def test_fr29_routing_is_read_when_signals_are_shown_so_a_change_of_configuratio
 # ---------------------------------------------------------------- the store, by hand
 
 
-def pack(*signals: Signal, run_id: str = "run-1", as_of: dt.date = KIT_AS_OF, hour: int = 9) -> ReviewPack:
+def pack(
+    *signals: Signal,
+    run_id: str = "run-1",
+    as_of: dt.date = KIT_AS_OF,
+    hour: int = 9,
+    sources: list[SourceInfo] | None = None,
+) -> ReviewPack:
     started = dt.datetime(as_of.year, as_of.month, as_of.day, hour, tzinfo=dt.UTC)
-    source = SourceInfo(role=AssetRole.BRIEF, file_name="source.docx")
+    sources = [SourceInfo(role=AssetRole.BRIEF, file_name="source.docx")] if sources is None else sources
     return ReviewPack(
-        run=RunRecord(run_id=run_id, started_at=started, as_of=as_of), signals=list(signals), sources=[source]
+        run=RunRecord(run_id=run_id, started_at=started, as_of=as_of), signals=list(signals), sources=sources
     )
 
 
@@ -321,3 +375,52 @@ def test_fr29_storing_signals_never_reads_the_teams_configuration(tmp_path):
     remember_signals(pack(signal(SignalKind.REP_ISSUE)), "weekly_email", settings)
 
     assert len(remembered(settings)) == 1
+
+
+def test_fr29_a_run_whose_signals_cannot_be_stored_is_still_stored_returned_and_logged(tmp_path, monkeypatch, caplog):
+    def locked(*args: object) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(pipeline, "remember_signals", locked)
+    settings = fast_settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache")
+    (tmp_path / "week").mkdir()
+
+    with caplog.at_level(logging.ERROR, logger=pipeline.__name__):
+        stored = run_week(tmp_path / "week", settings=settings)  # no files: the run stops before any request
+
+    assert load_pack(stored.run.run_id, settings) == stored
+    assert f"Run {stored.run.run_id} is stored, but its signals could not be remembered." in caplog.text
+
+
+# ---------------------------------------------------------------- for information, with two apps
+
+
+def test_fr29_for_information_follows_the_apps_that_read_the_source_not_the_app_that_raised_it(tmp_path):
+    settings = two_apps_settings(tmp_path)
+    overdue = signal(SignalKind.SOURCE_OVERDUE, "PMM", n=1, source_file="brief.docx")
+    across = signal(SignalKind.OUTDATED_ANSWERS, n=2, source_file="")  # answers from two call files: no one source
+    email = pack(overdue, across, run_id="email", hour=9, sources=[read_by("brief.docx", "weekly_email")])
+    newsletter = pack(run_id="newsletter", hour=10, sources=[read_by("brief.docx", "newsletter")])
+    for run, app in ((email, "weekly_email"), (newsletter, "newsletter")):
+        save_pack(run, settings)
+        remember_signals(run, app, settings)
+    client = TestClient(create_app(settings))
+
+    def seen(team: str) -> dict[str, bool]:
+        listed = client.get("/api/signals", params={"team": team}).json()["signals"]
+        return {item["key"]: item["for_information"] for item in listed}
+
+    assert seen("brand_content") == {overdue.key: True}  # the newsletter reads the brief, though it raised nothing
+    assert seen("demand_generation") == {overdue.key: True, across.key: True}  # its app's latest run read the brief
+    assert seen(PMM) == {overdue.key: False, across.key: False}  # its own
+
+
+def test_fr29_a_teams_configuration_that_cannot_be_read_is_a_500_in_plain_words(tmp_path, caplog):
+    missing = tmp_path / "missing.toml"
+    client = TestClient(create_app(fast_settings(data_dir=tmp_path / "data", teams_config=missing)))
+
+    with caplog.at_level(logging.ERROR):
+        response = client.get("/api/signals")
+
+    assert (response.status_code, response.json()) == (500, {"detail": UNREADABLE_TEAMS})
+    assert str(missing) in caplog.text  # where the file is goes to the log, not to the screen

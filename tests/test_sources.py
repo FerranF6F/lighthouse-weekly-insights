@@ -8,6 +8,7 @@ after the knowledge step, so the recorded requests do not change. The other test
 from __future__ import annotations
 
 import datetime as dt
+import logging
 from pathlib import Path
 
 import pytest
@@ -37,6 +38,7 @@ from app.weekly_email.pipeline import run_week
 
 from .checks_kit import FILES
 from .conftest import KIT_AS_OF, KIT_DIR, fast_settings
+from .test_signals import UNREADABLE_TEAMS, read_by, two_apps_settings
 
 RULES_NOTE = "Synthetic document for interview purposes."  # the note the kit's rules make about themselves
 DAY = dt.date(2027, 3, 15)
@@ -392,7 +394,8 @@ def test_fr28_an_unknown_team_is_refused_in_plain_words(kit_state):
         (None, "weekly", "unknown", None, "Unknown: no date of its last update could be read."),
         (None, "", "unknown", None,
          "Unknown: no date of its last update could be read and no review rhythm is stated or configured."),
-        (dt.date(2027, 4, 1), "weekly", "unknown", None, 'Unknown: its last update is after the "as of" date.'),
+        (dt.date(2027, 4, 1), "weekly", "unknown", None,
+         "Unknown: its last update is later than the date the app checks against."),
     ],
 )  # fmt: skip
 def test_fr28_status_words_say_when_the_review_is_due_or_why_code_cannot_tell(
@@ -403,3 +406,37 @@ def test_fr28_status_words_say_when_the_review_is_due_or_why_code_cannot_tell(
     )
 
     assert status_words(source, review) == words
+
+
+def test_fr28_the_list_holds_the_latest_run_of_each_app_and_every_app_that_reads_a_source(tmp_path):
+    settings = two_apps_settings(tmp_path)
+    runs = [  # run id, hour, its sources: the newsletter's run is the newest; the email's older run is replaced
+        ("email-old", 8, [read_by("old.docx", "weekly_email")]),
+        ("email", 9, [read_by("brief.docx", "weekly_email"), read_by("calls.xlsx", "weekly_email")]),
+        ("newsletter", 10, [read_by("brief.docx", "newsletter")]),
+        ("handbook", 11, [read_by("guide.docx", "handbook")]),  # an app the teams configuration does not name
+    ]
+    for run_id, hour, sources in runs:
+        started = dt.datetime(2027, 3, 15, hour, tzinfo=dt.UTC)
+        save_pack(ReviewPack(run=RunRecord(run_id=run_id, started_at=started, as_of=DAY), sources=sources), settings)
+
+    page = TestClient(create_app(settings)).get("/api/sources").json()
+
+    listed = {source["file_name"]: (source["used_by"], source["run_id"]) for source in page["sources"]}
+    assert listed == {
+        "guide.docx": (["handbook (an app the teams configuration does not name)"], "handbook"),
+        "brief.docx": (["Newsletter", "Weekly Insights"], "newsletter"),  # one entry, as the newest run saw it
+        "calls.xlsx": (["Weekly Insights"], "email"),
+    }
+    assert [source["file_name"] for source in page["sources"]] == ["guide.docx", "brief.docx", "calls.xlsx"]
+
+
+def test_fr28_a_teams_configuration_that_cannot_be_read_is_a_500_in_plain_words(tmp_path, caplog):
+    missing = tmp_path / "missing.toml"
+    client = TestClient(create_app(fast_settings(data_dir=tmp_path / "data", teams_config=missing)))
+
+    with caplog.at_level(logging.ERROR):
+        response = client.get("/api/sources")
+
+    assert (response.status_code, response.json()) == (500, {"detail": UNREADABLE_TEAMS})
+    assert str(missing) in caplog.text
