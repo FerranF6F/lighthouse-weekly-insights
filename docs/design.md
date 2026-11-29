@@ -259,6 +259,12 @@ The screens should feel like the company's own tool. The brand comes from `confi
   scroll from 768 px up.
 - **Served from this repository.** No font or script from the internet at run time; free fonts close to the brand's
   are shipped with their licences.
+- **Restraint over decoration** (the user's review of the first version, D-38). A real product trusts the reader: no
+  subtitle that explains the obvious, no uppercase label above every block, no badge for what is fine (checks that
+  pass fold into one line), no card inside a card. Lists people scan (sources, signals, runs) are compact tables
+  with rows that open; the review screen keeps the draft and a fixed checks panel side by side, with what blocks
+  always in view. The brand's orange marks the primary action only. Icons come from one set (Lucide, ISC licence),
+  copied into the repository: only the ones used.
 
 ### API (W4.1 and W4.2)
 

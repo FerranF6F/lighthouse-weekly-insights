@@ -300,7 +300,10 @@ header logo). Code never names the company, both because the kit's company name 
 (NFR-05) and because another company's brand should be a change of one file. The licensed web fonts are replaced by
 free fonts of the same kind, shipped with the repository. The logo is the company's trademark and is used only in
 this private repository for the case. A new task, W4.0, owns every page; W4.1 and W4.2 serve JSON (docs/design.md,
-"Wave 4: screens and API").
+"Wave 4: screens and API"). After seeing the first version, the user asked for less of an "AI-made" look: fewer explanations,
+badges and cards, compact tables for lists, a fixed checks panel, and one icon set (Lucide, ISC licence) copied
+into the repository; a heavier front-end framework was ruled out, since it would add a build step and a rewrite
+of every page for no gain in what the case grades.
 
 **D-39 · Owners of the sources whose documents name none, approved by the user.**
 The call export and the call transcripts are owned by Sales enablement, and the previous email by Demand Generation,
