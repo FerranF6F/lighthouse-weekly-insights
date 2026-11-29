@@ -30,7 +30,8 @@ EMAIL_APP = "weekly_email"  # the app whose runs `runs.py` stores: the only app 
 
 def my_work(team: Team, config: TeamsConfig, settings: Settings) -> dict[str, Any]:
     """What My work shows for this team (docs/design.md, "Wave 4: screens and API"): the email runs it has a part in,
-    newest first, each with its role, and the claims that wait on its decision."""
+    each with its role, the team's own work first and each group newest first, and the claims that wait on its
+    decision."""
     everything = approvals.inbox(settings)  # read once: every request, for the counts, the roles and the dates
     waiting = approvals.waiting(everything, settings)
     items = []
@@ -39,6 +40,7 @@ def my_work(team: Team, config: TeamsConfig, settings: Settings) -> dict[str, An
         role, why = _role(team, pack, asked, config)
         if role:
             items.append({**_item(pack, asked, waiting, config), "role": role, "role_words": why})
+    items.sort(key=lambda item: item["role"] != "owner")  # stable: owner items first, each group still newest first
     return {"team": {"id": team.id, "name": team.name}, "items": items, "for_you": _for_you(team, waiting, config)}
 
 
@@ -60,7 +62,7 @@ def _role(team: Team, pack: ReviewPack, asked: list[ApprovalRequest], config: Te
         reasons.append(f"it reads your {_listed(list(dict.fromkeys(owned)))}")
     if not reasons:
         return "", ""
-    words = "; ".join(reasons)
+    words = " and ".join(reasons)
     return "approver" if approves else "source_owner", words[0].upper() + words[1:]
 
 

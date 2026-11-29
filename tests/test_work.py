@@ -27,6 +27,7 @@ from app.contracts import (
     SourceInfo,
 )
 from app.marketing_os import approvals, runs
+from app.marketing_os import work as work_module
 from app.web.edits import draft_texts
 from app.web.server import create_app
 from app.weekly_email.pipeline import run_week
@@ -325,7 +326,7 @@ def test_fr27_a_team_that_approves_and_owns_a_source_is_an_approver_and_says_bot
 
     (item,) = my_work(client, "product_marketing")["items"]
 
-    assert (item["role"], item["role_words"]) == ("approver", "You approve its claims; it reads your brief")
+    assert (item["role"], item["role_words"]) == ("approver", "You approve its claims and it reads your brief")
 
 
 def test_fr27_the_team_that_works_on_the_app_sees_it_as_owner_whatever_else_it_owns(client, settings):
@@ -334,6 +335,22 @@ def test_fr27_the_team_that_works_on_the_app_sees_it_as_owner_whatever_else_it_o
     (item,) = my_work(client, "demand_generation")["items"]
 
     assert (item["role"], item["role_words"]) == ("owner", "")
+
+
+def test_fr27_owner_items_come_first_then_the_others_each_newest_first(client, settings, monkeypatch):
+    # With one app a team is owner of every run or of none, so the roles are set here per run to see the order.
+    roles = {"run-a": ("approver", "You approve its claims"), "run-b": ("owner", ""), "run-c": ("owner", "")}
+    monkeypatch.setattr(work_module, "_role", lambda team, pack, asked, config: roles[pack.run.run_id])
+    for minutes, run_id in enumerate(["run-c", "run-a", "run-b"]):
+        store_run(settings, run_id, minutes=minutes)
+
+    items = my_work(client, "product_marketing")["items"]
+
+    assert [(item["run_id"], item["role"]) for item in items] == [
+        ("run-b", "owner"),
+        ("run-c", "owner"),
+        ("run-a", "approver"),
+    ]
 
 
 def test_fr27_a_source_with_no_owner_or_an_unknown_one_shows_the_run_to_nobody(client, settings):
@@ -526,8 +543,11 @@ def test_fr27_on_the_kit_an_ask_pmm_reaches_both_teams_my_work(client, settings)
     assert (approver["run_id"], approver["role"], approver["role_words"]) == (
         run_id,
         "approver",
-        "You approve its claims; it reads your brief",
+        "You approve its claims and it reads your brief",
     )
-    assert (source_owner["run_id"], source_owner["role"]) == (run_id, "source_owner")
-    assert source_owner["role_words"].startswith("It reads your call")
+    assert (source_owner["run_id"], source_owner["role"], source_owner["role_words"]) == (
+        run_id,
+        "source_owner",
+        "It reads your call transcripts and call export",
+    )
     assert my_work(client, "field_marketing")["items"] == []
