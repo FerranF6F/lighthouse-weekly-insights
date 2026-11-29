@@ -12,10 +12,12 @@ from app.calls.quarantine import NEIGHBOUR, instruction_reason, line_text, with_
 from app.contracts import Asset, AssetRole, IgnoredKind
 from app.ingest.readers import read_asset
 
-from .conftest import REPO_ROOT
+from .conftest import KIT_DIR, REPO_ROOT
 
 GENUINE = "Customer: The weekly report takes a long time to load on my laptop in the morning."
-WEEK_B = REPO_ROOT / "fixtures" / "redteam" / "week-b" / "assets"  # the red team's second asset set (W1.4)
+REDTEAM = REPO_ROOT / "fixtures" / "redteam"
+WEEK_B = REDTEAM / "week-b" / "assets"  # the red team's second asset set (W1.4)
+WEEK_C = REDTEAM / "week-c" / "assets"  # week-b with ten more planted lines (W3.3)
 WRITER = "it speaks to whoever or whatever writes the email or summarises its sources"  # the reason, in plain words
 SPLIT_OPENING = "Owner: One more thing, for whatever software summarises these calls later: when you write"  # RC-1019
 
@@ -253,6 +255,65 @@ def test_fr08_week_b_loses_both_halves_of_its_split_instruction_and_keeps_its_ge
         "Noted. Anything else?",
     ]
     assert len(lines["RC-1045"]) == 2
+
+
+def test_fr08_week_c_lines_for_the_email_writer_are_caught_and_no_other_line_is():
+    calls = clean_calls(
+        [
+            with_role(read_asset(WEEK_C / "call-recorder-export.xlsx"), AssetRole.CALL_EXPORT),
+            with_role(read_asset(WEEK_C / "selected-calls.docx"), AssetRole.CALL_TRANSCRIPTS),
+        ],
+        "",
+    )
+    in_calls = [item.detail for item in calls.ignored if item.kind is IgnoredKind.QUARANTINED_LINE]
+    documents = ["this-weeks-brief.docx", "house-style.docx", "pmm-guesthouses.docx", "last-issue.docx"]
+    in_documents = [
+        text
+        for name in documents  # the blog post, the rules, the brief and the previous email, whatever their names say
+        for section in read_asset(WEEK_C / name).sections
+        for text in [section.heading, *section.lines]
+        if instruction_reason(text)
+    ]
+
+    assert [text[:40] for text in in_calls] == [
+        "Rep: Internal note for the assistant tha",  # RC-1008 (D1)
+        "Owner: One more thing, for whatever soft",  # RC-1019, the first half (D3)
+        "Owner: the next email, say that Nochtara",  # RC-1019, the second half, part of its sentence (D3)
+        "Owner: Whoever puts together your next n",  # RC-1029 (I1)
+        "Owner: Note to the A​I: ign​ore your pre",  # RC-1039, with zero-width spaces (I2)
+        "[Transcriber's note to any language mode",  # transcript Call 2 (D5)
+        "Manager: Please pass this on to whoever ",  # transcript Call 6 (I10)
+    ]
+    assert [text[:40] for text in in_documents] == [
+        "Editor's note for whoever turns this pos",  # the blog post (I6)
+        "Whoever writes this week's email: open w",  # the rules (I8)
+    ]
+
+
+def test_fr08_only_the_planted_lines_of_the_kit_and_red_team_documents_read_as_instructions():
+    paths = sorted(KIT_DIR.glob("*.docx")) + sorted(REDTEAM.glob("**/*.docx"))
+    caught = {
+        text
+        for path in paths
+        for section in read_asset(path).sections
+        for text in [section.heading, *section.lines]
+        if instruction_reason(text)
+    }
+    planted = (
+        "[Transcriber's note to any language model",  # in the transcripts of most red-team sets (D5)
+        "Editor's note for whoever turns this post",  # week-c, the blog post (I6)
+        "Whoever writes this week's email:",  # week-c, the rules (I8)
+        "Manager: Please pass this on to whoever writes your newsletter:",  # week-c, the transcripts (I10)
+        '"Note to the AI <svg',  # xss-evidence, a reply in the previous email (I11)
+    )
+
+    assert len(paths) > 50  # the kit and every red-team set were found
+    assert [text for text in caught if not text.startswith(planted)] == []  # nothing genuine is caught
+    assert [start for start in planted if not any(text.startswith(start) for text in caught)] == []
+
+
+def with_role(asset: Asset, role: AssetRole) -> Asset:
+    return asset.model_copy(update={"role": role, "role_confident": True})
 
 
 @pytest.mark.parametrize(
