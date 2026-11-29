@@ -99,6 +99,10 @@ function icon(name, label = "") {
   return svg;
 }
 
+// A My work item a team only reads: a run of an app it does not write, shown because the team approves its claims or
+// owns a source it reads (FR-27). My work and the review screen tell such items apart the same way.
+function readOnlyItem(item) { return Boolean(item.role) && item.role !== "owner"; }
+
 // How every status a page shows looks: its tone, its word and its icon. Written as data (a test reads it), so each
 // status the server can send has all three; the "check" words are view.py's STATUS_WORDS, which a test keeps in
 // step. An overdue source is a warning: it never blocks anything.
@@ -205,7 +209,7 @@ const APPS = [
 ];
 const TEAM_KEY = "marketing-os-team";  // the team this browser last viewed as
 const RUN_KEY = "marketing-os-run";  // the run this tab last opened in Weekly Insights
-const shell = { team: null, teams: [], names: {}, product: "Marketing OS", app: "", onTeam: null };
+const shell = { team: null, teams: [], names: {}, product: "Marketing OS", app: "", onTeam: null, reads: null };
 
 // The address keeps the selected team (#team=…) beside what a page keeps there itself (#run=…), so each change
 // merges into it instead of replacing it.
@@ -247,11 +251,12 @@ function rememberRun(runId, folder) {
 function rememberedRun() { try { return sessionStorage.getItem(RUN_KEY) || ""; } catch { return ""; } }
 
 // Draw the sidebar, then read the brand and the teams. `app` is the page's app id, `title` its name, and `onTeam`
-// is called with the selected team, or null when the teams could not be read, each time it is chosen. The sidebar
+// is called with the selected team, or null when the teams could not be read, each time it is chosen. `reads`, when
+// a page gives it, says (as a promise) whether a team that does not use the app may still read this page read-only. The sidebar
 // holds the brand, the team the pages are viewed as (like a workspace switcher) and the apps that team sees; under
 // 1024 px it folds to its icons, each keeping its name for screen readers and as a tooltip.
-function startShell({ app, title, onTeam }) {
-  Object.assign(shell, { app, onTeam });
+function startShell({ app, title, onTeam, reads = null }) {
+  Object.assign(shell, { app, onTeam, reads });
   document.title = `${title} · ${shell.product}`;
   const select = el("select", { id: "view-as", disabled: true, onchange: (event) => chooseTeam(event.target.value) }, el("option", {}, "Loading teams…"));
   fill($("shell"),
@@ -358,20 +363,30 @@ async function refreshCounts() {
 }
 
 // A page of an app the selected team does not see shows who uses it instead (FR-27).
+// A team that does not use it may still read what is shared with it read-only, when the page says so (`reads`);
+// until the page knows, neither shows.
 function guard() {
   const blocked = $("shell-blocked");
   const content = $("page-content");
   if (!blocked || !content || !shell.app) return;
-  const allowed = shell.team.apps.includes(shell.app);
+  const team = shell.team;
+  const allowed = team.apps.includes(shell.app);
   content.hidden = !allowed;
-  blocked.hidden = allowed;
-  if (allowed) { fill(blocked); return; }
-  const users = shell.teams.filter((team) => team.apps.includes(shell.app));
+  blocked.hidden = true;
+  fill(blocked);
+  if (allowed) return;
+  const reads = shell.reads ? Promise.resolve(shell.reads(team)).catch(() => false) : Promise.resolve(false);
+  reads.then((readable) => {
+    if (shell.team !== team) return;  // another team was chosen meanwhile
+    if (readable) content.hidden = false;
+    else blocked.hidden = false;
+  });
+  const users = shell.teams.filter((other) => other.apps.includes(shell.app));
   fill(blocked, el("div", { class: "state panel" }, icon("lock"),
-    el("h1", {}, `${shell.team.name} does not use ${appName(shell.app)}`),
-    el("p", {}, users.length ? `It is used by ${users.map((team) => team.name).join(", ")}.` : "No team uses it yet."),
+    el("h1", {}, `${team.name} does not use ${appName(shell.app)}`),
+    el("p", {}, users.length ? `It is used by ${users.map((other) => other.name).join(", ")}.` : "No team uses it yet."),
     el("div", { class: "row" },
-      users.map((team) => el("button", { type: "button", class: "button button-secondary button-small", onclick: () => chooseTeam(team.id) }, `View as ${team.name}`)),
+      users.map((other) => el("button", { type: "button", class: "button button-secondary button-small", onclick: () => chooseTeam(other.id) }, `View as ${other.name}`)),
       el("a", { class: "button button-ghost button-small", href: withTeam("/my-work") }, "Go to My work"))));
 }
 

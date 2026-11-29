@@ -592,6 +592,37 @@ def test_fr27_my_work_is_a_task_list_from_its_api(client):
     assert 'chip("work", item.status)' in script  # the status from the shared table
 
 
+def test_fr27_my_work_lists_the_runs_a_team_only_reads_after_its_own_quieter_and_says_why(client):
+    script = page_script(client.get("/my-work").text)
+    page = client.get("/my-work").text
+
+    assert (
+        "...rows.filter((row) => !readOnlyItem(row.latest)), ...rows.filter((row) => readOnlyItem(row.latest))"
+        in script
+    )
+    assert 'reader && item.reason ? el("div", { class: "reason" }, item.reason) : null' in script  # why it sees it
+    assert '"View", el("span", { class: "visually-hidden" }, " read-only")' in script  # opens the review read-only
+    assert ".work-table tr.reader td { color: var(--ink-mid); }" in page  # quieter than the team's own
+
+
+def test_fr27_the_review_opens_read_only_for_a_team_my_work_lists_the_run_for(client):
+    page = client.get("/").text
+    script = page_script(page)
+    common = (WEB / "common.js").read_text(encoding="utf-8")
+
+    assert 'startShell({ app: "weekly_email", title: "Weekly Insights", reads: readsRun' in script
+    assert "entry.run_id === runId && readOnlyItem(entry)" in script  # only a run My work lists for the team
+    for hidden in ("#new-run", "#edit-hint", "#approve", "#approve-reasons", "#rerun", ".angle-line details"):
+        assert f"body.reading {hidden}" in page  # nothing that changes the run
+    assert "body.reading .finding-actions .button { display: none; }" in page  # no Ask; "Show in the draft" stays
+    assert "input.readOnly = reading;" in script and "!state.reading) recheck();" in script
+    assert "!state.reading ? keptEdits(pack) : null" in script  # another team never sees the owner's unsent edits
+    assert (
+        "shell.reads ? Promise.resolve(shell.reads(team))" in common
+        and "if (readable) content.hidden = false;" in common
+    )
+
+
 def test_fr27_my_work_names_the_app_once_and_says_whom_a_run_waits_on_first(client):
     script = page_script(client.get("/my-work").text)
 

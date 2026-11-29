@@ -4,8 +4,10 @@
   One page, plain JavaScript, inside the shell every page shares. A plain task list for the team chosen in "View
   as": what waits for the team (the claims to approve from /api/my-work, and its signals as /api/signals counts
   them), shown only when something does, then one row per app this week with the week, its status, what it waits on
-  and one action; the earlier runs of an app open under its row. A run that wrote no draft says so in a few words,
-  with the server's reason under "Details". Every text is inserted as text, never as HTML.
+  and one action; the earlier runs of an app open under its row. After the team's own rows, quieter, come the runs it
+  only reads, with why it sees them (it approves their claims, or owns a source they read); they open the review
+  read-only. A run that wrote no draft says so in a few words, with the server's reason under "Details". Every text
+  is inserted as text, never as HTML.
 -->
 <html lang="en">
 <head>
@@ -24,6 +26,9 @@
   .earlier { list-style: none; display: flex; flex-direction: column; gap: 6px; }
   .earlier li { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
   .failed { margin-top: 4px; font-size: 14px; color: var(--muted); }
+  .work-table tr.reader b { font-weight: 500; color: var(--ink-mid); }
+  .work-table tr.reader td { color: var(--ink-mid); }
+  .reason { margin-top: 2px; font-size: 13px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -59,13 +64,16 @@ async function load() {
 }
 
 // One row per app this week: its latest run, as the API lists them newest first, with the earlier ones under it.
+// The team's own apps come first, then those it only reads (`readOnlyItem` in common.js).
 function weeks(items) {
   const byApp = new Map();
   for (const item of items) {
-    if (!byApp.has(item.app)) byApp.set(item.app, { latest: item, earlier: [] });
-    else byApp.get(item.app).earlier.push(item);
+    const key = `${item.app}\u0000${readOnlyItem(item)}`;
+    if (!byApp.has(key)) byApp.set(key, { latest: item, earlier: [] });
+    else byApp.get(key).earlier.push(item);
   }
-  return [...byApp.values()];
+  const rows = [...byApp.values()];
+  return [...rows.filter((row) => !readOnlyItem(row.latest)), ...rows.filter((row) => readOnlyItem(row.latest))];
 }
 
 // What waits for the team: the claims to approve, then its own signals, which the signals page lists.
@@ -110,19 +118,25 @@ function subtitle(item) {
 }
 
 function actionFor(item) {
+  if (readOnlyItem(item)) return el("a", { class: "action", href: withTeam(item.link) }, "View", el("span", { class: "visually-hidden" }, " read-only"), icon("arrow"));
   const words = item.status === "no_draft" ? "See why" : item.status === "approved" ? "Open" : "Open the draft";
   return el("a", { class: "action", href: withTeam(item.link) }, words, icon("arrow"));
 }
 
 function weekRows({ latest: item, earlier }) {
   const week = el("time", { datetime: item.as_of || "" }, item.as_of ? formatDate(item.as_of, true) : "");
-  const cells = [subtitle(item) ? el("div", { class: "muted small" }, subtitle(item)) : null, week, standing(item), waits(item), actionFor(item)];
-  if (!earlier.length) return [el("tr", {}, el("td", {}, el("b", {}, appName(item.app)), cells[0]), cells.slice(1).map((cell) => el("td", {}, cell)))];
-  return rowThatOpens(appName(item.app), cells,
+  const reader = readOnlyItem(item);
+  const under = [subtitle(item) ? el("div", { class: "muted small" }, subtitle(item)) : null,
+    reader && item.reason ? el("div", { class: "reason" }, item.reason) : null];
+  const cells = [under, week, standing(item), waits(item), actionFor(item)];
+  if (!earlier.length) return [el("tr", { class: reader ? "reader" : null }, el("td", {}, el("b", {}, appName(item.app)), cells[0]), cells.slice(1).map((cell) => el("td", {}, cell)))];
+  const [row, detail] = rowThatOpens(appName(item.app), cells,
     el("div", {}, el("p", { class: "small muted" }, counted(earlier.length, "earlier run", "earlier runs")),
       el("ul", { class: "earlier" }, earlier.map((run) => el("li", {}, chip("work", run.status),
         el("span", { class: "small muted" }, `${run.title} · updated ${formatTime(run.updated_at)}`),
-        el("a", { class: "action small", href: withTeam(run.link) }, "Open", el("span", { class: "visually-hidden" }, ` the run updated ${formatTime(run.updated_at)}`)))))), 5);
+        el("a", { class: "action small", href: withTeam(run.link) }, reader ? "View" : "Open", el("span", { class: "visually-hidden" }, ` the run updated ${formatTime(run.updated_at)}`)))))), 5);
+  if (reader) row.classList.add("reader");
+  return [row, detail];
 }
 
 function emptyWeek() {
