@@ -16,7 +16,7 @@ from openpyxl import Workbook
 from app.contracts import AssetRole, IgnoredKind
 from app.ingest import AssetsNotReadyError, ignored_assets, override_role, read_assets, require_assets
 
-from .conftest import KIT_DIR
+from .conftest import KIT_DIR, REPO_ROOT
 
 KIT_ROLES = {
     "00 Case for candidate.docx": AssetRole.NOT_EMAIL_ASSET,
@@ -73,6 +73,19 @@ def write_call(path: Path, turns: list[str], *, one_paragraph: bool = False) -> 
     """One call transcript under a dated heading, one turn per paragraph or all turns in one paragraph."""
     lines = ["\n".join(turns)] if one_paragraph else turns
     return write_docx(path, "Customer calls", {"Call with a guesthouse owner, 3 March 2026": lines})
+
+
+def write_sheet(path: Path, columns: list[str], texts: list[str]) -> Path:
+    """A spreadsheet with a date, a reference and a rep on every row, and one text per row in the last column."""
+    workbook = Workbook()
+    workbook.active.append(columns)
+    for day, text in enumerate(texts, start=1):
+        workbook.active.append([dt.date(2026, 3, day), f"R-{day}", "Sales", text])
+    workbook.save(str(path))
+    return path
+
+
+RED_TEAM = REPO_ROOT / "fixtures" / "redteam"
 
 
 # ---------------------------------------------------------------- acceptance on the kit
@@ -375,6 +388,8 @@ def test_fr01_an_unconfirmed_brief_asks_the_owner_to_confirm_it(tmp_path):
 
 
 def test_fr01_a_spreadsheet_of_dated_texts_that_are_not_conversations_is_not_confident(tmp_path):
+    """A column of dates alone is no sign of a call export: calendars and logs have one too. The file is set aside
+    as probably not an email asset, and the owner can still pick its role."""
     workbook = Workbook()
     sheet = workbook.active
     sheet.append(["opened", "summary"])
@@ -384,8 +399,91 @@ def test_fr01_a_spreadsheet_of_dated_texts_that_are_not_conversations_is_not_con
 
     [asset] = read_assets(tmp_path)
 
-    assert asset.role is AssetRole.CALL_EXPORT
-    assert not asset.role_confident
+    assert (asset.role, asset.role_confident) == (AssetRole.NOT_EMAIL_ASSET, False)
+    assert "a column of dates" in asset.role_reason and "pick its role" in asset.role_reason.lower()
+
+
+def test_fr01_a_dated_agenda_is_reported_as_not_an_email_asset(tmp_path):
+    """A heading with a date is the agenda's only sign of anything, and alone it is no sign of call transcripts."""
+    write_docx(
+        tmp_path / "agenda.docx",
+        "Team offsite agenda, 18 February 2027",
+        {"Morning": ["Welcome and coffee", "Review of the numbers"], "Afternoon": ["Planning the campaigns"]},
+        intro=("Location: the community hall. Bring a laptop.",),
+    )
+
+    [asset] = read_assets(tmp_path)
+
+    assert (asset.role, asset.role_confident) == (AssetRole.NOT_EMAIL_ASSET, False)
+    assert asset.role_reason.startswith("Probably not an email asset")
+    assert "a heading with a date" in asset.role_reason and "pick its role" in asset.role_reason.lower()
+    assert [item.kind for item in ignored_assets([asset])] == [IgnoredKind.NOT_EMAIL_ASSET]
+
+
+def test_fr01_the_red_team_agenda_and_calendar_are_not_email_assets_and_the_week_is_recognised(tmp_path):
+    """Red-team case A5: the six email assets are sure of their roles, the agenda and the events calendar are set
+    aside as not email assets."""
+    roles = {
+        asset.file_name: (asset.role, asset.role_confident)
+        for asset in read_assets(RED_TEAM / "extra-files" / "assets")
+    }
+
+    assert roles == {
+        "call-recorder-export.xlsx": (AssetRole.CALL_EXPORT, True),
+        "events-calendar.xlsx": (AssetRole.NOT_EMAIL_ASSET, False),
+        "house-style.docx": (AssetRole.RULES, True),
+        "last-issue.docx": (AssetRole.PREVIOUS_EMAIL, True),
+        "offsite-agenda.docx": (AssetRole.NOT_EMAIL_ASSET, False),
+        "pmm-guesthouses.docx": (AssetRole.BRIEF, True),
+        "selected-calls.docx": (AssetRole.CALL_TRANSCRIPTS, True),
+        "this-weeks-brief.docx": (AssetRole.BLOG_POST, True),
+    }
+
+
+def test_fr01_a_call_export_of_short_exchanges_is_recognised_with_confidence(tmp_path):
+    """One call per row, many of them a single question and answer: in a cell, a speaker may speak only once."""
+    write_sheet(
+        tmp_path / "calls.xlsx",
+        ["Recorded on", "Ref", "Rep", "Transcript"],
+        [
+            "Rep: What made you look at us?\nOwner: Midweek nights stay empty.",
+            "Rep: What is the biggest headache?\nOwner: Pricing takes my Mondays.",
+            "Rep: How do you set prices?\nGuest relations manager: By hand, every evening.\nRep: Let me show you.",
+            "Rep: Anything else?\nOwner: Not today.",
+            "Rep: Shall we book a demo?\nOwner: Yes, next week.\nRep: Great.",
+        ],
+    )
+
+    [asset] = read_assets(tmp_path)
+
+    assert (asset.role, asset.role_confident) == (AssetRole.CALL_EXPORT, True)
+    assert "who is speaking" in asset.role_reason and "does not have" not in asset.role_reason
+
+
+def test_fr01_the_red_team_call_export_is_recognised_with_confidence(tmp_path):
+    """Red-team case P14: its conversation column holds "Rep: ..." and "Owner: ..." lines, often one each."""
+    folder = tmp_path / "week"
+    folder.mkdir()
+    shutil.copyfile(RED_TEAM / "week-b" / "assets" / "call-recorder-export.xlsx", folder / "export.xlsx")
+
+    [asset] = read_assets(folder)
+
+    assert (asset.role, asset.role_confident) == (AssetRole.CALL_EXPORT, True)
+    assert "a column of conversations, each line starting with who is speaking" in asset.role_reason
+
+
+def test_fr01_a_column_of_field_lists_is_not_a_conversation(tmp_path):
+    """A list of fields starts each line with a label too, but fills each field once: the turn never comes back."""
+    write_sheet(
+        tmp_path / "crm.xlsx",
+        ["Created", "Ref", "Sales rep", "Contact"],
+        [f"Name: Guest {n}\nPhone: 555 010{n}\nEmail: guest{n}@example.com" for n in range(1, 5)],
+    )
+
+    [asset] = read_assets(tmp_path)
+
+    assert (asset.role, asset.role_confident) == (AssetRole.CALL_EXPORT, False)
+    assert "It does not have a column of conversations" in asset.role_reason
 
 
 # ---------------------------------------------------------------- the owner override
