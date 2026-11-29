@@ -161,8 +161,7 @@ def test_fr03_a_rules_variant_changes_the_rules_without_code_changes(tmp_path):
         ("Every link opens the right page", False),  # checklist lines the answer left out, added by code (D-36)
         ("Images have alt text", False),
         ("Sentence case", False),  # a format rule no app check covers goes to the owner's checklist
-        ("38 characters at most.", False),  # labelled "format", but its words do not say what it limits
-    ]
+    ]  # "38 characters at most." is checked: its line says it is about the subject line
 
 
 def test_fr03_the_kits_values_are_not_kept_for_rules_that_do_not_state_them(tmp_path):
@@ -314,13 +313,24 @@ def test_fr03_a_limit_is_kept_only_when_its_phrase_writes_the_number(value, phra
         ("format", 'Greeting: "Hi {{first_name}},"', True),
         ("format", "Sign-off | Until next week, The team", True),
         ("format", "Body: 120-150 words. One hook sentence, one insight, one proof point.", False),
-        ("format", "38 characters at most.", False),  # it does not say what it limits
+        ("format", "38 characters at most.", False),  # it does not say what it limits, and no line is given
         ("format", "Images have alt text", False),
         ("none", "UTM parameters on every link", False),  # code never upgrades the model's "none"
     ],
 )
 def test_fr03_code_confirms_an_app_check_only_from_the_items_own_words(label, text, checked):
     assert app_checks(label, text) is checked
+
+
+SUBJECT_ROW = "Subject line | 38 characters at most. Sentence case, never all capitals. No emoji."
+
+
+@pytest.mark.parametrize(
+    ("text", "checked"),
+    [("38 characters at most.", True), ("No emoji.", True), ("Sentence case, never all capitals.", False)],
+)
+def test_fr03_an_item_is_read_with_what_the_line_that_holds_it_is_about(text, checked):
+    assert app_checks("format", text, SUBJECT_ROW) is checked
 
 
 def test_fr03_every_link_opens_the_right_page_stays_manual_whatever_the_model_says(tmp_path):

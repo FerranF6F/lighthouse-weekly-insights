@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 
 from ..contracts import ChecklistItem, FormatRules
-from ..text import comparable, normalise
+from ..text import comparable, is_verbatim, normalise
 from .answer import RulesAnswer
 from .verify import Document, Verifier, unique, unquote
 
@@ -103,12 +103,16 @@ def compile_rules(
             field, value = _RULES[rule.name]
             values[field] = value
     checklist = [
-        ChecklistItem(text=_without_box(text), checked_by_app=app_checks(item.app_check, _without_box(text)))
+        ChecklistItem(text=_without_box(text), checked_by_app=app_checks(item.app_check, text, _line_of(text, rules)))
         for item in answer.checklist
         if (text := check.one(item.text, rules, "A checklist item"))
     ]
     checklist += _left_out(checklist, rules, flagged or set())
-    unchecked = [item.text for item in answer.format_rules if not app_checks(item.app_check, item.text)]
+    unchecked = [
+        item.text
+        for item in answer.format_rules
+        if not app_checks(item.app_check, item.text, _line_of(item.text, rules))
+    ]
     checked = check.copied(unchecked, rules, "A rule")
     checklist += [ChecklistItem(text=_without_box(text), checked_by_app=False) for text in checked]
     checklist += [  # a limit code could not read is never silent: the owner checks it by hand
@@ -138,27 +142,41 @@ def states(value: int, phrase: str) -> bool:
     return value == 0 and not _NONE_WORDS.isdisjoint(words) and not other_numbers
 
 
-def app_checks(label: str, text: str) -> bool:
+def app_checks(label: str, text: str, line: str = "") -> bool:
     """Whether the app checks the item: the model's label is one of the app's checks, and each piece of the item
     names one check of that label. A piece is a part of the item between punctuation, read together with what the
-    item is about ("Subject line: under 50 characters. Never all caps" gives "subject line under 50 characters" and
-    "subject line never all caps"). A list of words to avoid is one piece. "Every link opens the right page" names
-    no link check the app runs, so it is manual whatever its label."""
+    item, or the line of the rules that holds it, is about ("Subject line: under 50 characters. Never all caps"
+    gives "subject line under 50 characters" and "subject line never all caps"; "Under 50 characters." on that line
+    gives the first). A list of words to avoid is one piece. "Every link opens the right page" names no link check
+    the app runs, so it is manual whatever its label."""
     patterns = _APP_CHECKS.get(label)
     if not patterns:
         return False
-    pieces = _pieces(text, whole=label == "words")
+    pieces = _pieces(text, line, whole=label == "words")
     return all(any(re.search(pattern, piece) for pattern in patterns) for piece in pieces)
 
 
-def _pieces(text: str, *, whole: bool = False) -> list[str]:
-    """The item's pieces in comparable form, each with what the item is about in front; quoted texts left out."""
+def _pieces(text: str, line: str, *, whole: bool = False) -> list[str]:
+    """The item's pieces in comparable form, each with what its line and the item are about in front; quoted texts
+    left out."""
     form = _QUOTED.sub(" ", comparable(_without_box(text)))
     if whole:
         return [form]
     lead, rest = (match.group(1), match.group(2)) if (match := _LEAD.match(form)) else ("", form)
+    lead = f"{_lead(line)} {lead}".strip()
     pieces = [piece.strip() for piece in _PIECE_END.split(rest) if piece.strip()]
     return [f"{lead} {piece}".strip() for piece in pieces] or [lead]
+
+
+def _lead(line: str) -> str:
+    """What a line of the rules is about, when it says so before a colon or a bar ("Subject line | ..."), or ""."""
+    match = _LEAD.match(_QUOTED.sub(" ", comparable(_without_box(line))))
+    return match.group(1) if match else ""
+
+
+def _line_of(text: str, rules: Document) -> str:
+    """The first line of the rules that holds the text word for word, or ""."""
+    return next((line for line in rules.lines if is_verbatim(unquote(text), line)), "")
 
 
 def _left_out(checklist: list[ChecklistItem], rules: Document, flagged: set[tuple[str, str]]) -> list[ChecklistItem]:
