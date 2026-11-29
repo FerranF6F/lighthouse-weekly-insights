@@ -1,9 +1,9 @@
 """Approval requests: Ask PMM sends an amber claim to its owner with the claim, the exact sentence and its sources
 (FR-24), and the claims the owner approved are the only ones that stop blocking approval (FR-20).
 
-This module stores the requests, one per claim and run, in its own table of the shared state file. W4.3 adds the
-owner's inbox, approve and reject (FR-30); approving sets a request's status to "approved", and
-`approved_check_ids` is where that status reaches the email's checks. An approval names one check id, and a check's
+This module stores the requests, one per claim and run, in its own table of the shared state file, and records the
+owner's decision on one (`decide`). W4.3 adds the owner's inbox (FR-30), which calls `decide`; `approved_check_ids`
+is where an approval reaches the email's checks. An approval names one check id, and a check's
 id changes with any edit to its sentence, so an approved claim opens again as soon as its sentence is edited
 (`CheckResult.blocking`).
 """
@@ -15,6 +15,7 @@ import hashlib
 import json
 import sqlite3
 from contextlib import closing
+from typing import Literal
 
 from ..config import Settings
 from ..contracts import ApprovalRequest, Check, CheckStatus
@@ -62,6 +63,28 @@ def request_approval(
             ),
         )
         row = connection.execute(f"SELECT {_COLUMNS} FROM {TABLE} WHERE id = ?", (request.id,)).fetchone()
+    return _request(row)
+
+
+def decide(request_id: str, status: Literal["approved", "rejected"], settings: Settings) -> ApprovalRequest:
+    """Record the owner's decision on a pending request, with its time, and return the request. Approving lets the
+    claim's check through `approved_check_ids`; rejecting keeps it blocking. A decision stands: a request already
+    decided raises ValueError (after a rejection the sentence has to change, which makes a new claim). Raises
+    KeyError for an unknown request."""
+    if status not in ("approved", "rejected"):
+        raise ValueError("A request is either approved or rejected.")
+    with closing(connect(settings)) as connection, connection:
+        _create_table(connection)
+        row = connection.execute(f"SELECT {_COLUMNS} FROM {TABLE} WHERE id = ?", (request_id,)).fetchone()
+        if row is None:
+            raise KeyError(f"There is no approval request {request_id!r}.")
+        if row["status"] != "pending":
+            raise ValueError(f"This request was already {row['status']}.")
+        decided_at = dt.datetime.now(dt.UTC).isoformat()
+        connection.execute(
+            f"UPDATE {TABLE} SET status = ?, decided_at = ? WHERE id = ?", (status, decided_at, request_id)
+        )
+        row = connection.execute(f"SELECT {_COLUMNS} FROM {TABLE} WHERE id = ?", (request_id,)).fetchone()
     return _request(row)
 
 

@@ -6,22 +6,20 @@ fact the brief does not mention.
 
 from __future__ import annotations
 
-from contextlib import closing
-
 import pytest
 
 from app.contracts import CheckStatus
 from app.marketing_os import approvals
-from app.marketing_os.store import connect
 
 from .checks_kit import APPROVAL_MODE_INDEX, BLOG_CHECK_4, BRIEF_OWNER, blog, checks_of, example_draft, run_checks
 from .conftest import fast_settings
 
 
-def approve_all(settings) -> None:
-    """What the owner's approval in the inbox will do (W4.3): set every request of the state file to approved."""
-    with closing(connect(settings)) as connection, connection:
-        connection.execute(f"UPDATE {approvals.TABLE} SET status = 'approved'")
+def approve_all(settings, run_id: str = "run-1") -> None:
+    """The owner approves every pending request of the run, as the inbox will (W4.3)."""
+    for request in approvals.requests_for_run(run_id, settings):
+        if request.status == "pending":
+            approvals.decide(request.id, "approved", settings)
 
 
 def amber_claim(draft=None):
@@ -107,6 +105,32 @@ def test_fr20_the_approved_ids_of_requests_already_read_follow_the_same_rule(set
 
     assert approvals.approved_ids(requests) == approvals.approved_check_ids("run-1", settings) == {check.id}
     assert approvals.approved_ids([request.model_copy(update={"status": "rejected"}) for request in requests]) == set()
+
+
+def test_fr20_the_owners_decision_approves_or_keeps_a_claim_blocking(settings):
+    draft = example_draft()
+    result, check = run_checks(draft), amber_claim(draft)
+    request = approvals.request_approval("run-1", check, "x", [], requested_by="weekly_email", settings=settings)
+
+    rejected = approvals.decide(request.id, "rejected", settings)
+
+    assert (rejected.status, rejected.decided_at is not None) == ("rejected", True)
+    assert result.blocking(approvals.approved_check_ids("run-1", settings)) == [check]
+    with pytest.raises(ValueError, match="already"):
+        approvals.decide(request.id, "approved", settings)  # a decision stands: a new sentence is a new claim
+    with pytest.raises(KeyError):
+        approvals.decide("no-such-request", "approved", settings)
+
+
+def test_fr20_an_approval_decided_by_the_owner_lets_the_claim_through(settings):
+    draft = example_draft()
+    check = amber_claim(draft)
+    request = approvals.request_approval("run-1", check, "x", [], requested_by="weekly_email", settings=settings)
+
+    approved = approvals.decide(request.id, "approved", settings)
+
+    assert approved.status == "approved" and approvals.requests_for_run("run-1", settings) == [approved]
+    assert run_checks(draft).blocking(approvals.approved_check_ids("run-1", settings)) == []
 
 
 def test_fr20_an_approval_stops_covering_its_sentence_once_it_is_edited(settings):

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -40,7 +39,6 @@ from app.contracts import (
 from app.ingest.readers import read_asset
 from app.llm.errors import LLMNotConfiguredError, LLMUnavailableError
 from app.marketing_os import approvals, runs
-from app.marketing_os.store import connect
 from app.web import folders
 from app.web.edits import DraftTexts, draft_texts, owner_edits
 from app.web.export import hubspot_export
@@ -248,10 +246,11 @@ def texts(**changes: Any) -> dict[str, Any]:
     return {**sent, **changes}
 
 
-def approve_all(settings) -> None:
-    """What the owner's approval in the inbox will do (W4.3)."""
-    with closing(connect(settings)) as connection, connection:
-        connection.execute(f"UPDATE {approvals.TABLE} SET status = 'approved'")
+def approve_all(settings, run_id: str = "run-1") -> None:
+    """The owner approves every pending request of the run, as the inbox will (W4.3)."""
+    for request in approvals.requests_for_run(run_id, settings):
+        if request.status == "pending":
+            approvals.decide(request.id, "approved", settings)
 
 
 def amber_id(checks: dict[str, Any]) -> str:
