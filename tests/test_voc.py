@@ -473,7 +473,8 @@ def test_fr32_contradictions_of_one_claim_become_one_signal_for_the_brief_owner(
     signals = [signal for signal in voc.signals if signal.kind is SignalKind.FIELD_CONTRADICTION]
     assert [[item.ref for item in signal.evidence] for signal in signals] == [["PP1", "c-1", "c-2"], ["KM1", "c-3"]]
     assert signals[0].evidence[0].quote == "Syncs with every booking system."  # the claim comes first
-    assert "PP1" in signals[0].title and "Syncs with every booking system." in signals[0].title
+    assert signals[0].title == 'Customers contradict the brief\'s proof point 1: "Syncs with every booking system."'
+    assert signals[1].title.startswith("Customers contradict the brief's key message 1: ")  # by place, not "KM1"
     assert all(
         (s.source_file, s.source_owner, s.severity) == (BRIEF_FILE, "Product marketing", "high") for s in signals
     )

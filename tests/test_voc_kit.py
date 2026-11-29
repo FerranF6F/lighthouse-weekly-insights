@@ -180,7 +180,7 @@ def contradiction_signal(voc: VoiceOfCustomer, target_id: str) -> Signal:
     return next(
         signal
         for signal in voc.signals
-        if signal.kind is SignalKind.FIELD_CONTRADICTION and f" {target_id} " in signal.title
+        if signal.kind is SignalKind.FIELD_CONTRADICTION and signal.evidence[0].ref == target_id  # the claim first
     )
 
 
