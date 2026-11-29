@@ -3,6 +3,8 @@
 Thin routes over the pipeline (`app.weekly_email.pipeline`), the run records (`app.marketing_os.runs`) and the
 approval requests (`app.marketing_os.approvals`). The browser sends only the texts the owner wrote; the server
 rebuilds the draft, checks it and decides. Approval is refused here while anything blocks, whatever the page shows.
+The pipeline owns the stored pack: every route loads it again, and nothing here ever writes a pack back, because a
+copy held here can be older than the stored one (FR-34).
 
 Start it from the repository folder with `uvicorn app.web.server:create_app --factory`.
 """
@@ -49,9 +51,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """The review screen's server, on the given settings or on the environment's."""
     settings = settings or Settings.from_env()
     api = FastAPI(title="Weekly Insights review")
-    # The last approval read of each run and the draft it read, so that a claim the second read found at approval
-    # can be sent to its owner without asking the model again. Lost on restart: approving again reads again.
-    approval_reads: dict[str, tuple[str, CheckResult]] = {}
 
     def stored_pack(run_id: str) -> ReviewPack:
         pack = runs.load_pack(run_id, settings)
@@ -66,13 +65,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return owner_draft(pack.draft, texts)
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
-
-    def current_checks(pack: ReviewPack, draft: Draft) -> CheckResult:
-        """The checks of this draft: the approval read if it read exactly this draft, otherwise the code checks."""
-        read = approval_reads.get(pack.run.run_id)
-        if read and read[0] == draft.model_dump_json():
-            return read[1]
-        return pipeline.recheck(pack, draft)
 
     def checks_for(run_id: str, result: CheckResult | None) -> dict[str, Any]:
         requests = approvals.requests_for_run(run_id, settings)
@@ -110,13 +102,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if not folder:
                 raise ValueError("Upload the week's files or pick a sample folder.")
             path = folders.resolve(folder, settings)
-            owner_roles = _roles(roles)
-        except ValueError as error:
+            pack = pipeline.run_week(
+                path, settings=settings, audience=audience.strip(), roles=_roles(roles) or None, cta_url=cta_url.strip()
+            )
+        except ValueError as error:  # also a role the pipeline refuses, for a file that is not in the folder
             raise HTTPException(400, str(error)) from error
-        pack = pipeline.run_week(
-            path, settings=settings, audience=audience.strip(), roles=owner_roles or None, cta_url=cta_url.strip()
-        )
-        approval_reads.pop(pack.run.run_id, None)
         return {"folder": folder, **screen(pack)}
 
     @api.get("/api/runs/{run_id}")
@@ -126,7 +116,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @api.post("/api/runs/{run_id}/angle")
     def choose_angle(run_id: str, choice: AngleChoice) -> dict[str, Any]:
-        """The draft for another angle (FR-12). The owner's edits to the current draft are left behind."""
+        """The draft for another angle (FR-12), stored by the pipeline. The owner's edits to the current draft are
+        left behind. When the model fails, the stored draft stays as it was and the reason is shown."""
         pack = stored_pack(run_id)
         try:
             chosen = pipeline.choose_angle(pack, choice.angle_id, settings=settings)
@@ -134,16 +125,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             message = "This run has no such angle. Reload the page and pick one of its angles."
             raise HTTPException(400, message) from error
         except LLMError as error:
-            raise HTTPException(503, f"The draft for this angle could not be written. {error.message}") from error
-        runs.save_pack(chosen, settings)
-        approval_reads.pop(run_id, None)
+            message = f"The draft for this angle could not be written, so the current draft stays. {error.message}"
+            raise HTTPException(503, message) from error
         return screen(chosen)
 
     @api.post("/api/runs/{run_id}/check")
     def check(run_id: str, texts: DraftTexts) -> dict[str, Any]:
-        """The checks of the owner's edited draft, by code alone (FR-20)."""
+        """The checks of the owner's edited draft, by code alone (FR-20). The stored pack holds every claim the second
+        read flagged, at approval too, so a flag stays while its sentence is unchanged (FR-33)."""
         pack = stored_pack(run_id)
-        return checks_for(run_id, current_checks(pack, owners_draft(pack, texts)))
+        return checks_for(run_id, pipeline.recheck(pack, owners_draft(pack, texts)))
 
     @api.post("/api/runs/{run_id}/ask")
     def ask_owner(run_id: str, ask: AskOwner) -> dict[str, Any]:
@@ -151,7 +142,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         (FR-24). The claim is looked up in the server's own checks of that draft, never taken from the browser."""
         pack = stored_pack(run_id)
         draft = owners_draft(pack, ask.texts)
-        result = current_checks(pack, draft)
+        result = pipeline.recheck(pack, draft)
         check = next((check for check in result.checks if check.id == ask.check_id), None)
         if check is None:
             raise HTTPException(409, "This claim is no longer in the draft: its sentence changed. Ask from the checks.")
@@ -178,14 +169,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "Approval stays blocked: the second read of your edited draft could not run, so claims that patterns "
                 f"miss have not been looked for. {error.message} Try again in a minute."
             )
-            return JSONResponse(
-                {"approved": False, "message": message, "checks": checks_for(run_id, current_checks(pack, draft))},
-                status_code=503,
-            )
-        approval_reads[run_id] = (draft.model_dump_json(), result)
+            checks = checks_for(run_id, pipeline.recheck(pack, draft))
+            return JSONResponse({"approved": False, "message": message, "checks": checks}, status_code=503)
         checks = checks_for(run_id, result)
         if checks["blocked"]:
-            return JSONResponse({"approved": False, "message": checks["approve_label"], "checks": checks}, 409)
+            return JSONResponse(
+                {"approved": False, "message": checks["approve_label"], "checks": checks}, status_code=409
+            )
         record = runs.record_approval(run_id, owner_edits(pack.draft, draft), dt.datetime.now(dt.UTC), settings)
         return {
             "approved": True,

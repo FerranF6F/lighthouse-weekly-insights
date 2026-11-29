@@ -22,6 +22,7 @@ from app.contracts import (
     Angle,
     AssetRole,
     AssetSummary,
+    Check,
     ChecklistItem,
     CheckResult,
     CheckStatus,
@@ -89,6 +90,7 @@ def kit_pack(run_id: str = "run-1", **changes: Any) -> ReviewPack:
             for role, name in FILES.items()
         ],
         audience="Independents",
+        cta_url=LINK,
         knowledge=knowledge,
         blog_sections=read_asset(KIT_DIR / FILES[AssetRole.BLOG_POST]).sections,
         source_texts=kit_source_texts(),
@@ -126,56 +128,62 @@ def code_checks(draft: Draft) -> CheckResult:
 
 @dataclass
 class Backend:
-    """Stand-ins for the pipeline and the run records (W3.1), with what the screen asked of them."""
+    """Stand-ins for the pipeline and the run records (W3.1), with what the screen asked of them. They behave as
+    W3.1's interface says: `run_week` and `choose_angle` store the pack, `read_for_approval` adds its new flags to
+    the stored pack, and `recheck` keeps a flag while its sentence is still in a part of the same name."""
 
     packs: dict[str, ReviewPack] = field(default_factory=dict)
     next_pack: ReviewPack | None = None
     run_calls: list[dict[str, Any]] = field(default_factory=list)
     approval_drafts: list[Draft] = field(default_factory=list)
     approvals: list[tuple[str, list[OwnerEdit], dt.datetime]] = field(default_factory=list)
-    saved: list[str] = field(default_factory=list)
+    saved: list[str] = field(default_factory=list)  # packs the screen wrote back: must stay empty
+    angle_fails: bool = False
     second_read_fails: bool = False
 
     def run_week(self, folder: Path, *, settings, audience="", roles=None, cta_url="", fault=None) -> ReviewPack:
         self.run_calls.append({"folder": folder, "audience": audience, "roles": roles, "cta_url": cta_url})
         pack = self.next_pack or kit_pack()
-        self.packs[pack.run.run_id] = pack  # run_week stores the run
+        missing = sorted(set(roles or {}) - {asset.file_name for asset in pack.assets})
+        if missing:
+            raise ValueError(f"A role was picked for {missing[0]}, which is not one of this week's files.")
+        self.packs[pack.run.run_id] = pack
         return pack
 
     def choose_angle(self, pack: ReviewPack, angle_id: str, *, settings, fault=None) -> ReviewPack:
         if angle_id not in {angle.id for angle in pack.angles}:
             raise ValueError(angle_id)
+        if self.angle_fails:
+            raise LLMUnavailableError("The model did not answer, and neither did the fallback model.")
         draft = pack.draft.model_copy(update={"angle_id": angle_id})
         draft.subject = draft.subject.model_copy(update={"text": "Start with the next two weeks"})
-        return pack.model_copy(update={"draft": draft, "checks": code_checks(draft)})
+        chosen = pack.model_copy(update={"draft": draft, "checks": code_checks(draft), "claim_flags": []})
+        self.packs[pack.run.run_id] = chosen
+        return chosen
 
     def recheck(self, pack: ReviewPack, draft: Draft) -> CheckResult:
-        return code_checks(draft)
+        result = code_checks(draft)
+        for part in reading_order(draft):
+            for flag in pack.claim_flags:
+                if flag.part == part.name and flag.sentence in part.text:
+                    result.checks.append(second_read_check(part, flag.sentence))
+        return result
 
     def read_for_approval(self, pack: ReviewPack, draft: Draft, *, settings, fault=None):
         """The code checks, and a second read that flags one paraphrased promise when the owner wrote it."""
         self.approval_drafts.append(draft)
         if self.second_read_fails:
             raise LLMUnavailableError("The model did not answer, and neither did the fallback model.")
-        result = self.recheck(pack, draft)
-        flags = []
-        for part in reading_order(draft):
-            if SECOND_READ_SENTENCE in part.text and draft != pack.draft:
-                flags.append(ClaimFlag(part=part.name, index=part.index, sentence=SECOND_READ_SENTENCE,
-                                       kind="promise", reason="It promises a result."))  # fmt: skip
-                result.checks.append(
-                    make_check(
-                        part,
-                        "FR-33",
-                        "second read",
-                        CheckStatus.AMBER,
-                        SECOND_READ_SENTENCE,
-                        "The second read found a promise the brief does not cover.",
-                        f"Ask {BRIEF_OWNER} to approve this sentence, or rewrite it.",
-                        BRIEF_OWNER,
-                    )  # fmt: skip
-                )
-        return result, flags
+        flags = [
+            ClaimFlag(
+                part=part.name, index=part.index, sentence=SECOND_READ_SENTENCE, kind="promise", reason="A promise."
+            )
+            for part in reading_order(draft)
+            if SECOND_READ_SENTENCE in part.text and draft != pack.draft
+        ]
+        stored = self.packs[pack.run.run_id]
+        self.packs[pack.run.run_id] = stored.model_copy(update={"claim_flags": [*stored.claim_flags, *flags]})
+        return self.recheck(self.packs[pack.run.run_id], draft), flags
 
     def save_pack(self, pack: ReviewPack, settings) -> None:
         self.saved.append(pack.run.run_id)
@@ -189,6 +197,12 @@ class Backend:
         run = self.packs[run_id].run
         minutes = (approved_at - run.draft_ready_at).total_seconds() / 60
         return run.model_copy(update={"owner_edits": edits, "approved_at": approved_at, "minutes_to_approval": minutes})
+
+
+def second_read_check(part, sentence: str) -> Check:
+    reason = "The second read found a promise the brief does not cover."
+    next_step = f"Ask {BRIEF_OWNER} to approve this sentence, or rewrite it."
+    return make_check(part, "FR-33", "second read", CheckStatus.AMBER, sentence, reason, next_step, BRIEF_OWNER)
 
 
 @pytest.fixture
@@ -294,6 +308,7 @@ def test_fr22_without_a_draft_the_pack_says_why_in_plain_words(client, backend):
 
     assert screen["pack"]["error"] == error and screen["pack"]["draft"] is None
     assert screen["pack"]["ignored"]["summary"]  # the evidence is still shown
+    assert screen["pack"]["cta_url"] == LINK  # and the link the button will open
     response = client.post(f"/api/runs/{screen['pack']['run_id']}/approve", json=texts())
     assert response.status_code == 409 and response.json()["detail"] == error
 
@@ -339,6 +354,13 @@ def test_fr01_a_role_that_does_not_exist_is_refused(client, backend):
     assert backend.run_calls == []
 
 
+def test_fr01_a_role_the_pipeline_refuses_is_shown_in_plain_words(client, backend):
+    response = client.post("/api/runs", data={"folder": "sample:week", "roles": '{"other.docx": "brief"}'})
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "A role was picked for other.docx, which is not one of this week's files."
+
+
 def test_fr05_the_audience_the_owner_gives_reaches_the_run(client, backend):
     backend.next_pack = kit_pack(audience="")
 
@@ -360,7 +382,8 @@ def test_fr12_picking_another_angle_drafts_it_and_keeps_it(client, backend):
     assert screen["pack"]["draft"]["angle_id"] == "A2"
     assert [angle["chosen"] for angle in screen["pack"]["angles"]] == [False, True]
     assert screen["pack"]["draft"]["subject"]["text"] == "Start with the next two weeks"
-    assert backend.saved == [run_id] and backend.packs[run_id].draft.angle_id == "A2"
+    assert backend.packs[run_id].draft.angle_id == "A2"  # stored by the pipeline
+    assert backend.saved == []  # the screen never writes a pack back
 
 
 def test_fr12_an_angle_the_run_does_not_hold_is_refused(client, backend):
@@ -368,7 +391,19 @@ def test_fr12_an_angle_the_run_does_not_hold_is_refused(client, backend):
 
     response = client.post(f"/api/runs/{run_id}/angle", json={"angle_id": "A9"})
 
-    assert response.status_code == 400 and backend.saved == []
+    assert response.status_code == 400 and backend.packs[run_id].draft.angle_id == "A1"
+
+
+def test_fr12_when_the_model_fails_the_current_draft_stays_and_the_reason_is_shown(client, backend):
+    run_id = start(client)["pack"]["run_id"]
+    backend.angle_fails = True
+
+    response = client.post(f"/api/runs/{run_id}/angle", json={"angle_id": "A2"})
+
+    assert response.status_code == 503
+    assert response.json()["detail"].startswith("The draft for this angle could not be written, so the current draft")
+    assert "neither did the fallback model" in response.json()["detail"]
+    assert client.get(f"/api/runs/{run_id}").json()["pack"]["draft"]["angle_id"] == "A1"
 
 
 # ---------------------------------------------------------------- edit, re-check and blocking (FR-20)
@@ -504,6 +539,20 @@ def test_fr33_approval_reads_the_owners_draft_and_a_new_claim_blocks_and_can_be_
     assert backend.approvals == []
 
 
+def test_fr33_a_claim_found_at_approval_stays_after_an_edit_elsewhere(client, backend, settings):
+    screen = start(client)
+    run_id = screen["pack"]["run_id"]
+    client.post(f"/api/runs/{run_id}/ask", json={"check_id": amber_id(screen["checks"]), "texts": texts()})
+    approve_all(settings)
+    client.post(f"/api/runs/{run_id}/approve", json=texts(body={9: SECOND_READ_SENTENCE}))
+
+    checks = client.post(f"/api/runs/{run_id}/check", json=texts(subject="A habit", body={9: SECOND_READ_SENTENCE}))
+
+    claim = next(check for check in checks.json()["checks"] if check["requirement"] == "FR-33")
+    assert claim["blocks"] and claim["span"] == SECOND_READ_SENTENCE and checks.json()["blocked"]
+    assert backend.saved == []
+
+
 def test_fr33_a_second_read_that_cannot_run_keeps_the_draft_blocked(client, backend, settings):
     screen = start(client)
     run_id = screen["pack"]["run_id"]
@@ -566,6 +615,7 @@ def test_fr34_the_owners_edits_and_the_approval_time_are_recorded(client, backen
     assert edits[1].before == example_draft().body[9].text
     assert [edit["part"] for edit in answer["edits"]] == ["subject", "body"]
     assert answer["minutes_to_approval"] > 0
+    assert backend.saved == []  # the record is kept by the run records, never by writing the pack back
 
 
 def test_fr34_an_unchanged_draft_records_no_edits():

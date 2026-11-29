@@ -112,6 +112,7 @@
   <section id="files-panel" hidden>
     <h2>2 · Files and their roles</h2>
     <table><thead><tr><th>File</th><th>Role</th><th>Why</th></tr></thead><tbody id="assets"></tbody></table>
+    <p id="cta-note" class="muted"></p>
     <p id="roles-note" class="muted"></p>
     <p><button type="button" class="secondary" id="rerun" hidden>Run again with these roles and this audience</button></p>
   </section>
@@ -312,6 +313,7 @@ function renderAssets(pack) {
   if (unsure.length) notes.push(`Code is not sure about ${unsure.length === 1 ? "one file" : unsure.length + " files"}: pick the role and run again. The model never guesses a role.`);
   if (!pack.audience) notes.push("The brief names no audience, so the calls were not filtered by segment. Type the audience in the form above and run again.");
   $("roles-note").textContent = notes.join(" ");
+  $("cta-note").textContent = pack.cta_url ? `The button opens ${pack.cta_url}` : "No link was given for the button.";
   $("rerun").hidden = !notes.length;
 }
 
@@ -340,7 +342,8 @@ function renderDraft(pack) {
   for (const [name, label] of PARTS) rows.push(partRow(name, null, label, draft[name]));
   draft.body.forEach((part, index) => rows.push(partRow("body", index, `Body sentence ${index + 1}`, part)));
   for (const [name, label] of END_PARTS) rows.push(partRow(name, null, label, draft[name]));
-  if (draft.cta_url) rows.push(el("p", { class: "muted" }, `The button opens ${draft.cta_url}`));
+  const link = draft.cta_url || pack.cta_url;
+  if (link) rows.push(el("p", { class: "muted" }, `The button opens ${link}`));
   $("draft").replaceChildren(...rows);
   document.querySelectorAll("#draft textarea").forEach(fit);
 }

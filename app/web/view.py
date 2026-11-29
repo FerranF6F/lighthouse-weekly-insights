@@ -90,6 +90,7 @@ def pack_view(pack: ReviewPack) -> dict[str, Any]:
         "run_id": pack.run.run_id,
         "as_of": pack.run.as_of.isoformat(),
         "audience": pack.audience,
+        "cta_url": pack.cta_url,
         "error": pack.error,
         "banners": pack.banners,
         "assets": [
