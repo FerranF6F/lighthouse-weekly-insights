@@ -169,7 +169,8 @@ def evidence_words(angle: Angle) -> str:
     by_count = sorted(named, key=lambda item: (-item[1], item[0]))
     languages = ", ".join(f"{count} in {language}" for language, count in by_count)
     calls = _count(angle.evidence_calls, "call", "calls")
-    return f"{calls} ask about this" + (f" ({languages})" if languages else "") + "."
+    verb = "asks" if angle.evidence_calls == 1 else "ask"
+    return f"{calls} {verb} about this" + (f" ({languages})" if languages else "") + "."
 
 
 def _angle(angle: Angle, pack: ReviewPack) -> dict[str, Any]:

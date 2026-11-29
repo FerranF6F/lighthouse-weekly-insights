@@ -323,6 +323,8 @@ def test_fr22_the_evidence_names_languages_and_keeps_a_code_it_does_not_know():
 
     assert words == "4 calls ask about this (2 in Dutch, 1 in German, 1 in xx)."
     assert evidence_words(angle.model_copy(update={"evidence_calls": 0})).endswith("on the blog post alone.")
+    one = angle.model_copy(update={"evidence_calls": 1, "evidence_by_language": {"en": 1}})
+    assert evidence_words(one) == "1 call asks about this (1 in English)."
 
 
 def test_fr22_every_red_and_amber_says_what_is_wrong_and_what_to_do(client):
