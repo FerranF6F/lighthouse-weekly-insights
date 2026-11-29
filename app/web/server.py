@@ -1,0 +1,250 @@
+"""Step 7 · The review screen and its API (FR-01, FR-05, FR-12, FR-20, FR-22, FR-23, FR-24, FR-33, FR-34).
+
+Thin routes over the pipeline (`app.weekly_email.pipeline`), the run records (`app.marketing_os.runs`) and the
+approval requests (`app.marketing_os.approvals`). The browser sends only the texts the owner wrote; the server
+rebuilds the draft, checks it and decides. Approval is refused here while anything blocks, whatever the page shows.
+The pipeline owns the stored pack: every route loads it again, and nothing here ever writes a pack back, because a
+copy held here can be older than the stored one (FR-34).
+
+Start it from the repository folder with `uvicorn app.web.server:create_app --factory`.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+from pathlib import Path
+from typing import Annotated, Any
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, ConfigDict
+
+from ..config import Settings
+from ..contracts import AssetRole, CheckResult, Draft, ReviewPack
+from ..llm import LLMError
+from ..llm.errors import LLMUnavailableError
+from ..marketing_os import approvals, runs
+from ..weekly_email import pipeline
+from . import folders
+from .edits import DraftTexts, StaleDraftError, owner_draft, owner_edits, sentence_of
+from .export import hubspot_export
+from .view import checks_view, pack_view
+
+APP_ID = "weekly_email"  # this app's id in the teams configuration: who asks for approval
+PAGE = Path(__file__).with_name("page.html")
+
+
+class AngleChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    angle_id: str
+
+
+class AskOwner(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    check_id: str
+    texts: DraftTexts
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """The review screen's server, on the given settings or on the environment's."""
+    settings = settings or Settings.from_env()
+    api = FastAPI(title="Weekly Insights review")
+
+    def stored_pack(run_id: str) -> ReviewPack:
+        pack = runs.load_pack(run_id, settings)
+        if pack is None:
+            raise HTTPException(404, "There is no run with this id. Start a new run.")
+        return pack
+
+    def owners_draft(pack: ReviewPack, texts: DraftTexts) -> Draft:
+        if pack.draft is None:
+            raise HTTPException(409, pack.error or "This run has no draft to check.")
+        try:
+            return owner_draft(pack.draft, texts)
+        except StaleDraftError as error:
+            raise HTTPException(409, str(error)) from error
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+
+    def refuse_if_approved(pack: ReviewPack) -> None:
+        """One approval per run: once approved, its draft and its record stay as they were (FR-23, FR-34)."""
+        approved = pack.run.approved_at
+        if approved is not None:
+            raise HTTPException(
+                409,
+                f"This run was already approved, at {approved:%H:%M} UTC on {approved:%d %B}. "
+                "Start a new run to send another version.",
+            )
+
+    def checks_for(run_id: str, result: CheckResult | None) -> dict[str, Any]:
+        requests = approvals.requests_for_run(run_id, settings)  # read once, for the checks and their requests
+        return checks_view(result or CheckResult(), requests, approvals.approved_ids(requests))
+
+    def screen(pack: ReviewPack) -> dict[str, Any]:
+        """The whole screen for a stored pack. Its draft is checked again rather than shown with the checks it was
+        generated with, so a claim a second read flagged at approval is listed too (FR-33, principle 5)."""
+        checks = pipeline.recheck(pack, pack.draft) if pack.draft else pack.checks
+        return {"pack": pack_view(pack), "checks": checks_for(pack.run.run_id, checks)}
+
+    @api.get("/", include_in_schema=False)
+    def page() -> FileResponse:
+        return FileResponse(PAGE, media_type="text/html")
+
+    @api.get("/api/setup")
+    def setup() -> dict[str, Any]:
+        """What the start form offers: the sample folders and the default link for the button."""
+        return {"samples": folders.sample_folders(settings), "cta_url": settings.cta_url}
+
+    @api.post("/api/runs")
+    def start_run(
+        files: Annotated[list[UploadFile] | None, File()] = None,
+        folder: Annotated[str, Form()] = "",
+        cta_url: Annotated[str, Form()] = "",
+        audience: Annotated[str, Form()] = "",
+        roles: Annotated[str, Form()] = "",
+    ) -> dict[str, Any]:
+        """A run on uploaded files or on a folder: a sample, or the files of an earlier run, with the roles and the
+        audience the owner gave (FR-01, FR-05, FR-22)."""
+        if files and folder:
+            raise HTTPException(400, "Upload the week's files or pick a sample folder, not both.")
+        try:
+            link, owner_roles = _link(cta_url), _roles(roles)  # checked before any file is written
+            if files:
+                folders.check_count(len(files))  # before any file is read
+                # one byte over the limit is enough to know a file is too large
+                uploaded = [(upload.filename or "", upload.file.read(folders.MAX_FILE_BYTES + 1)) for upload in files]
+                folder = folders.save_upload(uploaded, settings)
+            if not folder:
+                raise ValueError("Upload the week's files or pick a sample folder.")
+            path = folders.resolve(folder, settings)
+            pack = pipeline.run_week(
+                path, settings=settings, audience=audience.strip(), roles=owner_roles or None, cta_url=link
+            )
+        except folders.UploadTooLargeError as error:
+            raise HTTPException(413, str(error)) from error
+        except ValueError as error:  # also a role the pipeline refuses, for a file that is not in the folder
+            raise HTTPException(400, str(error)) from error
+        return {"folder": folder, **screen(pack)}
+
+    @api.get("/api/runs/{run_id}")
+    def show_run(run_id: str) -> dict[str, Any]:
+        """A stored run, for example after the page is reloaded: its draft as generated, with every claim flagged."""
+        return screen(stored_pack(run_id))
+
+    @api.post("/api/runs/{run_id}/angle")
+    def choose_angle(run_id: str, choice: AngleChoice) -> dict[str, Any]:
+        """The draft for another angle (FR-12), stored by the pipeline. The owner's edits to the current draft are
+        left behind. When the model fails, the stored draft stays as it was and the reason is shown. An approved run
+        drafts no other angle, so its record keeps describing the stored draft (FR-34)."""
+        pack = stored_pack(run_id)
+        refuse_if_approved(pack)
+        try:
+            chosen = pipeline.choose_angle(pack, choice.angle_id, settings=settings)
+        except ValueError as error:
+            message = "This run has no such angle. Reload the page and pick one of its angles."
+            raise HTTPException(400, message) from error
+        except LLMError as error:
+            message = f"The draft for this angle could not be written, so the current draft stays. {error.message}"
+            raise HTTPException(503, message) from error
+        return screen(chosen)
+
+    @api.post("/api/runs/{run_id}/check")
+    def check(run_id: str, texts: DraftTexts) -> dict[str, Any]:
+        """The checks of the owner's edited draft, by code alone (FR-20). The stored pack holds every claim the second
+        read flagged, at approval too, so a flag stays while its sentence is unchanged (FR-33)."""
+        pack = stored_pack(run_id)
+        return checks_for(run_id, pipeline.recheck(pack, owners_draft(pack, texts)))
+
+    @api.post("/api/runs/{run_id}/ask")
+    def ask_owner(run_id: str, ask: AskOwner) -> dict[str, Any]:
+        """Send an amber claim of the current draft to its owner, with the claim, the exact sentence and its sources
+        (FR-24). The claim is looked up in the server's own checks of that draft, never taken from the browser."""
+        pack = stored_pack(run_id)
+        draft = owners_draft(pack, ask.texts)
+        result = pipeline.recheck(pack, draft)
+        check = next((check for check in result.checks if check.id == ask.check_id), None)
+        if check is None:
+            raise HTTPException(409, "This claim is no longer in the draft: its sentence changed. Ask from the checks.")
+        sentence, source_ids = sentence_of(draft, check)
+        try:
+            request = approvals.request_approval(
+                run_id, check, sentence, source_ids, requested_by=APP_ID, settings=settings
+            )
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from error
+        return {"request": request.model_dump(mode="json"), "checks": checks_for(run_id, result)}
+
+    @api.post("/api/runs/{run_id}/approve")
+    def approve(run_id: str, texts: DraftTexts) -> Any:
+        """Approve the owner's draft: the code checks and, when the text changed, the second read again (FR-33).
+        Anything red, any claim its owner has not approved, or a second read that cannot run keeps approval blocked
+        (FR-20, FR-25). Otherwise the export, with tracked links, and the record of the owner's edits (FR-23, FR-34)."""
+        pack = stored_pack(run_id)
+        refuse_if_approved(pack)
+        draft = owners_draft(pack, texts)
+        try:
+            result, _flags = pipeline.read_for_approval(pack, draft, settings=settings)
+        except LLMError as error:
+            message = (
+                "Approval stays blocked: the second read of your edited draft could not run, so claims that patterns "
+                f"miss have not been looked for. {error.message}"
+            )
+            if isinstance(error, LLMUnavailableError):  # the model was busy or slow: it may answer later
+                message += " Try again in a minute."
+            checks = checks_for(run_id, pipeline.recheck(stored_pack(run_id), draft))
+            return JSONResponse({"approved": False, "message": message, "checks": checks}, status_code=503)
+        current = stored_pack(run_id)  # another tab may have drafted another angle, or approved, during the read
+        refuse_if_approved(current)
+        owners_draft(current, texts)  # the texts must still belong to the stored draft
+        checks = checks_for(run_id, result)
+        if checks["blocked"]:
+            return JSONResponse(
+                {"approved": False, "message": checks["approve_label"], "checks": checks}, status_code=409
+            )
+        record = runs.record_approval(run_id, owner_edits(pack.draft, draft), dt.datetime.now(dt.UTC), settings)
+        return {
+            "approved": True,
+            "export": hubspot_export(draft, settings).model_dump(),
+            "edits": [edit.model_dump(mode="json") for edit in record.owner_edits],
+            "minutes_to_approval": record.minutes_to_approval,
+            "checks": checks,
+        }
+
+    return api
+
+
+def _link(text: str) -> str:
+    """The button's link the owner gave, or "" for the configured one (FR-21). Raises ValueError for anything but a
+    web address, so the button can never run a script or open a file."""
+    link = text.strip()
+    try:
+        parts = urlsplit(link)
+        web = parts.scheme.lower() in {"http", "https"} and bool(parts.netloc)
+    except ValueError:  # for example "http://[", which is no address at all
+        web = False
+    if link and not web:
+        raise ValueError(
+            "The button's link must be a web address that starts with http:// or https://, "
+            "for example https://example.com/blog/this-week."
+        )
+    return link
+
+
+def _roles(text: str) -> dict[str, AssetRole]:
+    """The roles the owner picked, sent as a JSON object from file name to role. Raises ValueError otherwise."""
+    if not text.strip():
+        return {}
+    try:
+        picked = json.loads(text)
+        if not isinstance(picked, dict):
+            raise ValueError
+        roles = {str(name): AssetRole(role) for name, role in picked.items()}
+    except ValueError as error:  # json.JSONDecodeError is a ValueError
+        raise ValueError("The roles picked could not be read. Reload the page and pick them again.") from error
+    if AssetRole.UNKNOWN in roles.values():
+        raise ValueError("Pick a role for every file you change, or leave it as it is.")
+    return roles

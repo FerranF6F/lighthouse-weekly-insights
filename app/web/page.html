@@ -1,0 +1,584 @@
+<!doctype html>
+<!--
+  Step 7 · The review screen (FR-01, FR-05, FR-12, FR-20, FR-22, FR-23, FR-24, FR-33).
+  One page, plain JavaScript. It renders what the server sends and sends back only the texts the owner wrote; the
+  server checks every edit and decides whether the draft can be approved. Every text from the run is inserted as
+  text (textContent), never as HTML, because the week's files are untrusted data.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weekly Insights review</title>
+<style>
+  :root {
+    --ink: #1d2433; --muted: #5b6475; --line: #d9dee7; --paper: #ffffff; --page: #f4f6f9;
+    --red: #b42318; --red-bg: #fef3f2; --amber: #b54708; --amber-bg: #fffaeb;
+    --warning: #475467; --warning-bg: #f2f4f7; --green: #067647; --green-bg: #ecfdf3; --accent: #1f4e8c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--page); }
+  header { background: var(--ink); color: #fff; padding: 12px 20px; display: flex; gap: 16px; align-items: baseline; }
+  header h1 { font-size: 17px; margin: 0; }
+  header span { color: #c7cdd8; font-size: 13px; }
+  main { max-width: 1280px; margin: 0 auto; padding: 16px 20px 80px; }
+  section, .panel { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; }
+  h2 { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+  label { display: block; font-weight: 600; margin: 10px 0 4px; }
+  .hint { color: var(--muted); font-size: 13px; font-weight: 400; }
+  input[type=text], input[type=url], select, textarea { font: inherit; width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); }
+  textarea { resize: vertical; overflow: hidden; min-height: 38px; }
+  button { font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: #fff; color: var(--accent); }
+  button:disabled { background: #98a2b3; border-color: #98a2b3; color: #fff; cursor: not-allowed; }
+  .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: end; }
+  .row > * { flex: 1 1 240px; }
+  .choice { display: flex; gap: 8px; align-items: center; font-weight: 600; margin: 6px 0; }
+  .choice input { width: auto; }
+  .status-line { margin-top: 10px; color: var(--muted); min-height: 1.4em; }
+  .status-line.error { color: var(--red); }
+  .grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 14px; align-items: start; }
+  .side { position: sticky; top: 10px; max-height: calc(100vh - 20px); overflow: auto; }
+  @media (max-width: 900px) { .grid { grid-template-columns: minmax(0, 1fr); } .side { position: static; max-height: none; } }
+  .banner { background: var(--amber-bg); border: 1px solid #fedf89; color: #7a2e0e; border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; }
+  .banner.error { background: var(--red-bg); border-color: #fecdca; color: var(--red); }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .unsure { background: var(--amber-bg); }
+  .angle { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin-bottom: 6px; display: flex; gap: 10px; }
+  .angle.chosen { border-color: var(--accent); background: #eef4fb; }
+  .angle input { width: auto; margin-top: 4px; }
+  .part { border-left: 4px solid var(--line); padding: 4px 0 8px 10px; margin-bottom: 6px; }
+  .part.red { border-left-color: var(--red); } .part.amber { border-left-color: var(--amber); }
+  .part.warning { border-left-color: #98a2b3; } .part.green { border-left-color: var(--green); }
+  .part-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+  .part-head b { color: var(--ink); }
+  details.sources { font-size: 13px; color: var(--muted); margin-top: 3px; }
+  details.sources blockquote { margin: 4px 0 8px; padding: 4px 10px; border-left: 3px solid var(--line); white-space: pre-wrap; color: var(--ink); }
+  .check { border: 1px solid var(--line); border-left-width: 4px; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; font-size: 14px; cursor: pointer; }
+  .check.red { border-left-color: var(--red); background: var(--red-bg); }
+  .check.amber { border-left-color: var(--amber); background: var(--amber-bg); }
+  .check.warning { border-left-color: #98a2b3; background: var(--warning-bg); }
+  .check.green { border-left-color: var(--green); background: var(--green-bg); }
+  .check .what { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+  .check .span { font-style: italic; }
+  .check .next { margin-top: 4px; }
+  .check button { margin-top: 6px; padding: 4px 10px; font-size: 13px; }
+  .request { margin-top: 6px; font-size: 13px; font-weight: 600; }
+  .counts { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; margin-bottom: 8px; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; }
+  .dot.red { background: var(--red); } .dot.amber { background: var(--amber); } .dot.warning { background: #98a2b3; } .dot.green { background: var(--green); }
+  .approve-bar { position: sticky; bottom: 0; background: var(--paper); border-top: 1px solid var(--line); padding: 10px 0 2px; }
+  .approve-bar button { width: 100%; padding: 11px; }
+  ul.plain { margin: 4px 0; padding-left: 20px; }
+  .muted { color: var(--muted); }
+  .quote { font-style: italic; }
+  iframe { width: 100%; height: 360px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header><h1>Weekly Insights · review</h1><span id="header-info"></span></header>
+<main>
+  <section id="start">
+    <h2>1 · The week's files</h2>
+    <form id="start-form">
+      <div class="row">
+        <div>
+          <div class="choice"><input type="radio" name="source" value="upload" id="source-upload" checked><label for="source-upload">Upload the week's files</label></div>
+          <input type="file" id="files" multiple accept=".docx,.xlsx">
+        </div>
+        <div>
+          <div class="choice"><input type="radio" name="source" value="sample" id="source-sample"><label for="source-sample">Or use a sample folder</label></div>
+          <select id="sample"></select>
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="cta-url">Link the button opens <span class="hint">for example the blog post's address; tracking is added on export</span></label>
+          <input type="url" id="cta-url" required placeholder="https://">
+        </div>
+        <div>
+          <label for="audience">Audience <span class="hint">only needed when the brief names none</span></label>
+          <input type="text" id="audience" placeholder="the segment the email is for">
+        </div>
+      </div>
+      <p><button type="submit" id="generate">Generate the draft</button></p>
+    </form>
+    <div class="status-line" id="status"></div>
+  </section>
+
+  <section id="files-panel" hidden>
+    <h2>2 · Files and their roles</h2>
+    <table><thead><tr><th>File</th><th>Role</th><th>Why</th></tr></thead><tbody id="assets"></tbody></table>
+    <p id="cta-note" class="muted"></p>
+    <p id="roles-note" class="muted"></p>
+    <p><button type="button" class="secondary" id="rerun" hidden>Run again with these roles and this audience</button></p>
+  </section>
+
+  <div id="banners"></div>
+
+  <div id="pack" hidden>
+    <div class="grid">
+      <div>
+        <section>
+          <h2 id="draft-title">Draft</h2>
+          <div id="angles"></div>
+        </section>
+        <section id="draft-panel">
+          <h2>The draft <span class="hint">edit any part: the checks run again at once</span></h2>
+          <div id="draft"></div>
+        </section>
+        <section>
+          <h2>Why this angle</h2>
+          <div id="why"></div>
+        </section>
+        <section>
+          <h2>Ignored, and why</h2>
+          <div id="ignored"></div>
+        </section>
+        <section>
+          <h2>Still manual before sending</h2>
+          <div id="manual"></div>
+        </section>
+        <section>
+          <h2>Sources this run used</h2>
+          <div id="sources"></div>
+        </section>
+      </div>
+      <div class="side">
+        <section>
+          <h2>Checks</h2>
+          <div class="counts" id="counts"></div>
+          <div id="checks"></div>
+          <div class="approve-bar">
+            <button type="button" id="approve" disabled>Approve and export</button>
+            <div class="status-line" id="approve-status"></div>
+          </div>
+        </section>
+        <section id="export" hidden>
+          <h2>Ready for HubSpot</h2>
+          <label for="export-subject">Subject</label><input type="text" id="export-subject" readonly>
+          <label for="export-preview">Preview text</label><input type="text" id="export-preview" readonly>
+          <label for="export-html">HTML body</label><textarea id="export-html" readonly rows="8"></textarea>
+          <p class="row"><button type="button" class="secondary" id="copy-html">Copy the HTML</button><a id="download" download="weekly-insights.html">Download the HTML</a></p>
+          <iframe id="export-preview-frame" sandbox="" title="How the email body looks"></iframe>
+          <p id="export-record" class="muted"></p>
+        </section>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+"use strict";
+
+const state = { folder: "", pack: null, texts: null, checks: null, sequence: 0, timer: null, busy: false };
+const $ = (id) => document.getElementById(id);
+
+// Build an element; strings become text nodes, so nothing from the run is ever read as HTML.
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "class") node.className = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (value === true) node.setAttribute(key, "");
+    else if (value !== false && value !== null && value !== undefined) node.setAttribute(key, value);
+  }
+  for (const child of children.flat()) {
+    if (child !== null && child !== undefined && child !== false) node.append(child);
+  }
+  return node;
+}
+
+async function api(method, url, body) {
+  const options = { method };
+  if (body instanceof FormData) options.body = body;
+  else if (body !== undefined) { options.body = JSON.stringify(body); options.headers = { "Content-Type": "application/json" }; }
+  const response = await fetch(url, options);
+  let data = {};
+  try { data = await response.json(); } catch { data = {}; }
+  if (!response.ok) {
+    const message = data.message || (typeof data.detail === "string" ? data.detail : "The server could not do this. Try again.");
+    throw Object.assign(new Error(message), { status: response.status, data });
+  }
+  return data;
+}
+
+function setStatus(id, text, isError = false) {
+  $(id).textContent = text;
+  $(id).classList.toggle("error", isError);
+}
+
+function setBusy(busy) {
+  state.busy = busy;
+  for (const id of ["generate", "rerun"]) $(id).disabled = busy;
+  document.querySelectorAll("#draft textarea").forEach((input) => { input.disabled = busy; });
+  const approved = Boolean(state.pack && state.pack.approved_at);  // an approved run drafts no other angle
+  document.querySelectorAll(".angle input").forEach((input) => { input.disabled = busy || approved; });
+  if (busy) $("approve").disabled = true;
+  else if (state.checks) $("approve").disabled = state.checks.blocked || Boolean(state.pack && state.pack.approved_at);
+}
+
+// ------------------------------------------------------------------ start a run
+
+async function loadSetup() {
+  const setup = await api("GET", "/api/setup");
+  $("sample").replaceChildren(...setup.samples.map((sample) => el("option", { value: sample.ref }, sample.name)));
+  if (!setup.samples.length) { $("source-sample").disabled = true; $("sample").disabled = true; }
+  if (setup.cta_url) $("cta-url").value = setup.cta_url;
+}
+
+async function startRun(event) {
+  event.preventDefault();
+  const form = new FormData();
+  if ($("source-upload").checked) {
+    const files = $("files").files;
+    if (!files.length) { setStatus("status", "Choose the week's files, or pick a sample folder.", true); return; }
+    for (const file of files) form.append("files", file);
+  } else {
+    form.append("folder", $("sample").value);
+  }
+  await run(form);
+}
+
+async function rerun() {
+  const form = new FormData();
+  form.append("folder", state.folder);
+  const roles = {};
+  document.querySelectorAll("select[data-file]").forEach((select) => { if (select.value) roles[select.dataset.file] = select.value; });
+  form.append("roles", JSON.stringify(roles));
+  await run(form);
+}
+
+async function run(form) {
+  form.append("cta_url", $("cta-url").value.trim());
+  form.append("audience", $("audience").value.trim());
+  setBusy(true);
+  setStatus("status", "Reading the files and writing the draft. With the live model this takes up to a minute…");
+  try {
+    const data = await api("POST", "/api/runs", form);
+    state.folder = data.folder;
+    showScreen(data);
+    setStatus("status", data.pack.draft ? "The draft is ready below." : "No draft this time: see the reason below.");
+  } catch (error) {
+    setStatus("status", error.message, true);
+  } finally {
+    setBusy(false);
+  }
+}
+
+// ------------------------------------------------------------------ the pack
+
+function showScreen(data) {
+  const pack = data.pack;
+  clearTimeout(state.timer);
+  state.sequence++;  // a re-check still on its way belongs to the draft being replaced: it is not shown
+  state.pack = pack;
+  state.texts = pack.draft ? draftTexts(pack.draft) : null;
+  location.hash = `run=${encodeURIComponent(pack.run_id)}&folder=${encodeURIComponent(state.folder)}`;
+  $("header-info").textContent = `as of ${pack.as_of}` + (pack.audience ? ` · audience: ${pack.audience}` : "");
+  $("export").hidden = true;
+  setStatus("approve-status", "");
+  renderAssets(pack);
+  renderBanners(pack);
+  $("pack").hidden = false;
+  $("draft-title").textContent = `Draft · Weekly Insights${pack.audience ? " · " + pack.audience : ""} · as of ${pack.as_of}`;
+  renderAngles(pack);
+  renderDraft(pack);
+  renderWhy(pack.why_angle);
+  renderIgnored(pack.ignored);
+  renderManual(pack.manual);
+  renderSources(pack.sources);
+  renderChecks(data.checks);
+}
+
+// The texts name the draft they were written on, so the server refuses them on any other draft of the run.
+function draftTexts(draft) {
+  return {
+    angle_id: draft.angle_id, draft_key: draft.key,
+    subject: draft.subject.text, preview: draft.preview.text, greeting: draft.greeting,
+    body: draft.body.map((part) => part.text), cta: draft.cta.text, sign_off: draft.sign_off,
+  };
+}
+
+function renderAssets(pack) {
+  $("files-panel").hidden = false;
+  // A file code found no sign of an email asset in is set aside; the owner picks a role only if it is one.
+  const setAside = (asset) => !asset.confident && asset.role === "not_email_asset";
+  $("assets").replaceChildren(...pack.assets.map((asset) => {
+    let role = asset.role_label;
+    if (!asset.confident) {
+      const keep = setAside(asset) ? "Set aside: not an email asset" : `Code suggests: ${asset.role_label}. Pick the role…`;
+      role = el("select", { "data-file": asset.file_name, "aria-label": `Role of ${asset.file_name}` },
+        el("option", { value: "" }, keep),
+        pack.role_choices.map((choice) => el("option", { value: choice.value }, choice.label)));
+    }
+    return el("tr", { class: asset.confident || setAside(asset) ? "" : "unsure" }, el("td", {}, asset.file_name), el("td", {}, role), el("td", { class: "muted" }, asset.reason));
+  }));
+  const toPick = pack.assets.filter((asset) => !asset.confident && !setAside(asset)).length;
+  const asideCount = pack.assets.filter(setAside).length;
+  const files = (count) => (count === 1 ? "one file" : `${count} files`);
+  const notes = [];
+  if (toPick) notes.push(`Code is not sure about ${files(toPick)}: pick the role and run again. The model never guesses a role.`);
+  if (asideCount) notes.push(`Set aside, with no sign of an email asset: ${files(asideCount)}. Pick a role only if one of them is part of this week's email.`);
+  if (!pack.audience) notes.push("The brief names no audience, so the calls were not filtered by segment. Type the audience in the form above and run again.");
+  $("roles-note").textContent = notes.join(" ");
+  $("cta-note").textContent = pack.cta_url ? `The button opens ${pack.cta_url}` : "No link was given for the button.";
+  $("rerun").hidden = !notes.length;
+}
+
+function renderBanners(pack) {
+  const banners = pack.banners.map((text) => el("div", { class: "banner" }, text));
+  if (pack.error) banners.unshift(el("div", { class: "banner error" }, el("b", {}, "No draft. "), pack.error));
+  $("banners").replaceChildren(...banners);
+}
+
+function renderAngles(pack) {
+  if (!pack.angles.length) { $("angles").replaceChildren(el("p", { class: "muted" }, "No angle was proposed.")); return; }
+  $("angles").replaceChildren(...pack.angles.map((angle) => el("div", { class: "angle" + (angle.chosen ? " chosen" : "") },
+    el("input", { type: "radio", name: "angle", value: angle.id, checked: angle.chosen, disabled: Boolean(pack.approved_at), "aria-label": angle.title, onchange: () => chooseAngle(angle.id) }),
+    el("div", {}, el("b", {}, angle.title), el("div", {}, angle.rationale),
+      el("div", { class: "muted" }, `Blog section: ${angle.blog_section} · ${angle.evidence}`)))));
+}
+
+const PARTS = [["subject", "Subject"], ["preview", "Preview"], ["greeting", "Greeting"]];
+const END_PARTS = [["cta", "Button"], ["sign_off", "Sign-off"]];
+
+function renderDraft(pack) {
+  $("draft-panel").hidden = !pack.draft;
+  if (!pack.draft) { $("draft").replaceChildren(); return; }
+  const draft = pack.draft;
+  const rows = [];
+  for (const [name, label] of PARTS) rows.push(partRow(name, null, label, draft[name]));
+  draft.body.forEach((part, index) => rows.push(partRow("body", index, `Body sentence ${index + 1}`, part)));
+  for (const [name, label] of END_PARTS) rows.push(partRow(name, null, label, draft[name]));
+  const link = draft.cta_url || pack.cta_url;
+  if (link) rows.push(el("p", { class: "muted" }, `The button opens ${link}`));
+  $("draft").replaceChildren(...rows);
+  document.querySelectorAll("#draft textarea").forEach(fit);
+}
+
+function partKey(name, index) { return index === null || index === undefined ? name : `${name}-${index}`; }
+
+function partRow(name, index, label, part) {
+  const text = typeof part === "string" ? part : part.text;
+  const key = partKey(name, index);
+  const limit = state.pack.limits[name];
+  const counter = limit ? el("span", { id: `count-${key}` }, `${[...text].length}/${limit} characters`) : null;
+  const input = el("textarea", { id: `text-${key}`, rows: 1, "aria-label": label, oninput: (event) => edited(name, index, event.target) });
+  input.value = text;
+  const sources = typeof part === "string" ? null : sourceList(part.sources);
+  return el("div", { class: "part", id: `part-${key}` },
+    el("div", { class: "part-head" }, el("b", {}, label), el("span", { id: `marks-${key}` }), counter), input, sources);
+}
+
+function sourceList(sources) {
+  if (!sources.length) return el("div", { class: "muted", style: "font-size:13px" }, "Cites no source.");
+  return el("details", { class: "sources" }, el("summary", {}, "Sources: " + sources.map((source) => source.label).join(" · ")),
+    sources.map((source) => [el("div", {}, el("b", {}, source.label)), source.text ? el("blockquote", {}, source.text) : null]));
+}
+
+function fit(textarea) { textarea.style.height = "auto"; textarea.style.height = textarea.scrollHeight + 2 + "px"; }
+
+function edited(name, index, textarea) {
+  fit(textarea);
+  if (name === "body") state.texts.body[index] = textarea.value; else state.texts[name] = textarea.value;
+  const counter = $(`count-${partKey(name, index)}`);
+  const limit = state.pack.limits[name];
+  if (counter) counter.textContent = `${[...textarea.value].length}/${limit} characters`;
+  $("export").hidden = true;
+  clearTimeout(state.timer);
+  state.timer = setTimeout(recheck, 250);
+}
+
+async function recheck() {
+  const sequence = ++state.sequence;
+  try {
+    const checks = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/check`, state.texts);
+    if (sequence === state.sequence) renderChecks(checks);
+  } catch (error) {
+    if (sequence === state.sequence) setStatus("approve-status", error.message, true);
+  }
+}
+
+// ------------------------------------------------------------------ checks, Ask PMM and approval
+
+const STATUS_RANK = { red: 0, amber: 1, warning: 2, green: 3 };
+
+function renderChecks(checks) {
+  state.checks = checks;
+  $("counts").replaceChildren(...Object.entries(checks.counts).map(([status, count]) =>
+    el("span", {}, el("span", { class: `dot ${status}` }), `${count} ${status}`)));
+  const shown = checks.checks.filter((check) => check.status !== "green");
+  const passed = checks.checks.filter((check) => check.status === "green");
+  const items = shown.map(checkCard);
+  if (passed.length) items.push(el("details", {}, el("summary", {}, `${passed.length} checks pass`), passed.map(checkCard)));
+  if (!checks.checks.length) items.push(el("p", { class: "muted" }, "No checks yet."));
+  $("checks").replaceChildren(...items);
+  markParts(checks.checks);
+  const approved = Boolean(state.pack.approved_at);
+  $("approve").textContent = approved ? "Approved: start a new run to send another version" : checks.approve_label;
+  $("approve").disabled = approved || checks.blocked || state.busy || !state.pack.draft;
+}
+
+function checkCard(check) {
+  const card = el("div", { class: `check ${check.status}`, onclick: () => focusPart(check.part, check.index) },
+    el("div", { class: "what" }, el("b", {}, check.status_words), el("span", {}, `${check.part_label} · ${check.requirement}`)),
+    check.span ? el("div", { class: "span" }, `“${check.span}”`) : null,
+    el("div", {}, check.reason),
+    check.next_step ? el("div", { class: "next" }, el("b", {}, "What to do: "), check.next_step) : null);
+  if (check.request) card.append(el("div", { class: "request" }, check.request.words));
+  if (check.can_ask) {
+    const who = check.approver || "the brief's owner";
+    card.append(el("button", { type: "button", onclick: (event) => { event.stopPropagation(); askOwner(check.id); } }, `Ask ${who} to approve`));
+  }
+  return card;
+}
+
+function markParts(checks) {
+  const worst = {};
+  const open = {};
+  for (const check of checks) {
+    const key = partKey(check.part, check.index);
+    if (!(key in worst) || STATUS_RANK[check.status] < STATUS_RANK[worst[key]]) worst[key] = check.status;
+    if (check.status !== "green") open[key] = (open[key] || 0) + 1;
+  }
+  document.querySelectorAll("#draft .part").forEach((row) => {
+    const key = row.id.slice("part-".length);
+    row.className = "part" + (worst[key] ? ` ${worst[key]}` : "");
+    const marks = $(`marks-${key}`);
+    if (marks) marks.textContent = open[key] ? `${open[key]} to look at` : worst[key] ? "checks pass" : "";
+  });
+}
+
+function focusPart(name, index) {
+  const input = $(`text-${partKey(name, index)}`);
+  if (input) { input.scrollIntoView({ behavior: "smooth", block: "center" }); input.focus(); }
+}
+
+async function askOwner(checkId) {
+  try {
+    const data = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/ask`, { check_id: checkId, texts: state.texts });
+    renderChecks(data.checks);
+    setStatus("approve-status", `Sent to ${data.request.owner_team || "the brief's owner"} with the claim, the sentence and its sources.`);
+  } catch (error) {
+    setStatus("approve-status", error.message, true);
+  }
+}
+
+async function approve() {
+  setBusy(true);
+  setStatus("approve-status", "Checking the draft once more before export…");
+  try {
+    const data = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/approve`, state.texts);
+    state.pack.approved_at = new Date().toISOString();
+    renderAngles(state.pack);
+    renderChecks(data.checks);
+    showExport(data);
+    setStatus("approve-status", "Approved. The export is below.");
+  } catch (error) {
+    if (error.data && error.data.checks) renderChecks(error.data.checks);
+    setStatus("approve-status", error.message, true);
+  } finally {
+    setBusy(false);
+  }
+}
+
+function showExport(data) {
+  $("export").hidden = false;
+  $("export-subject").value = data.export.subject;
+  $("export-preview").value = data.export.preview;
+  $("export-html").value = data.export.html;
+  $("export-preview-frame").srcdoc = data.export.html;
+  const file = `<!doctype html>\n<meta charset="utf-8">\n${data.export.html}`;  // a file opened alone needs its encoding
+  $("download").href = URL.createObjectURL(new Blob([file], { type: "text/html;charset=utf-8" }));
+  const edits = data.edits.length === 1 ? "1 part edited" : `${data.edits.length} parts edited`;
+  const minutes = data.minutes_to_approval === null ? "" : `, ${data.minutes_to_approval.toFixed(1)} minutes from draft to approval`;
+  $("export-record").textContent = `Recorded: ${edits}${minutes}.`;
+  $("export").scrollIntoView({ behavior: "smooth" });
+}
+
+async function chooseAngle(angleId) {
+  const changed = state.pack.draft && JSON.stringify(state.texts) !== JSON.stringify(draftTexts(state.pack.draft));
+  if (changed && !confirm("Drafting another angle leaves your edits to this draft behind. Go on?")) { renderAngles(state.pack); return; }
+  setBusy(true);
+  setStatus("approve-status", "Writing the draft for this angle…");
+  try {
+    showScreen(await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/angle`, { angle_id: angleId }));
+    setStatus("approve-status", "");
+  } catch (error) {
+    renderAngles(state.pack);
+    setStatus("approve-status", error.message, true);
+  } finally {
+    setBusy(false);
+  }
+}
+
+// ------------------------------------------------------------------ the rest of the pack
+
+function renderWhy(why) {
+  if (!why) { $("why").replaceChildren(el("p", { class: "muted" }, "There is no draft, so no angle was chosen.")); return; }
+  const parts = [el("p", {}, el("b", {}, why.title), " · ", why.rationale),
+    el("p", {}, `${why.evidence} Blog section: ${why.blog_section}.` + (why.theme ? ` Customer theme: ${why.theme}.` : ""))];
+  if (why.call_ids.length) parts.push(el("p", { class: "muted" }, `Calls: ${why.call_ids.join(", ")}`));
+  if (why.quotes.length) parts.push(el("ul", { class: "plain" }, why.quotes.map((quote) =>
+    el("li", {}, el("span", { class: "quote" }, `“${quote.text}”`), quote.english ? ` (in English: “${quote.english}”)` : "", el("span", { class: "muted" }, ` · ${quote.call_id}`)))));
+  $("why").replaceChildren(...parts);
+}
+
+function renderIgnored(ignored) {
+  if (!ignored.items.length) { $("ignored").replaceChildren(el("p", { class: "muted" }, "Nothing was left out.")); return; }
+  $("ignored").replaceChildren(
+    el("ul", { class: "plain" }, ignored.summary.map((line) => el("li", {}, line))),
+    el("details", {}, el("summary", {}, `Every item (${ignored.items.length})`),
+      el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "What"), el("th", {}, "Which"), el("th", {}, "Why"))),
+        el("tbody", {}, ignored.items.map((item) => el("tr", {}, el("td", {}, item.kind), el("td", {}, item.ref),
+          el("td", {}, item.reason, item.detail ? el("div", { class: "muted" }, item.detail) : null)))))));
+}
+
+function renderManual(manual) {
+  const parts = [];
+  if (manual.checklist.length) parts.push(el("ul", { class: "plain" }, manual.checklist.map((item) => el("li", {}, el("label", { class: "choice" }, el("input", { type: "checkbox" }), item)))));
+  if (manual.required_parts.length) parts.push(el("p", {}, el("b", {}, "The rules ask for: "), manual.required_parts.join("; "), ". Check them by reading the draft."));
+  if (manual.audience_rules.length) parts.push(el("p", {}, el("b", {}, "Audience: "), manual.audience_rules.join(" ")));
+  if (!parts.length) parts.push(el("p", { class: "muted" }, "The rules list nothing to check by hand."));
+  $("manual").replaceChildren(...parts);
+}
+
+function renderSources(sources) {
+  if (!sources.length) { $("sources").replaceChildren(el("p", { class: "muted" }, "No sources were compiled.")); return; }
+  $("sources").replaceChildren(el("table", {},
+    el("thead", {}, el("tr", {}, el("th", {}, "Source"), el("th", {}, "Owner"), el("th", {}, "Version, updated"), el("th", {}, "Status"))),
+    el("tbody", {}, sources.map((source) => el("tr", {},
+      el("td", {}, source.role_label, el("div", { class: "muted" }, source.file_name)),
+      el("td", {}, source.owner),
+      el("td", {}, [source.version, source.last_updated].filter(Boolean).join(", ") || "not given"),
+      el("td", {}, source.status, source.note ? el("div", { class: "muted" }, source.note) : null))))));
+}
+
+// ------------------------------------------------------------------ start
+
+async function reopen() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const runId = params.get("run");
+  if (!runId) return;
+  state.folder = params.get("folder") || "";
+  try {
+    showScreen(await api("GET", `/api/runs/${encodeURIComponent(runId)}`));
+  } catch (error) {
+    setStatus("status", error.message, true);
+  }
+}
+
+$("start-form").addEventListener("submit", startRun);
+$("rerun").addEventListener("click", rerun);
+$("approve").addEventListener("click", approve);
+$("copy-html").addEventListener("click", () => navigator.clipboard.writeText($("export-html").value));
+$("files").addEventListener("change", () => { $("source-upload").checked = true; });
+$("sample").addEventListener("change", () => { $("source-sample").checked = true; });
+loadSetup().catch((error) => setStatus("status", error.message, true)).then(reopen);
+</script>
+</body>
+</html>

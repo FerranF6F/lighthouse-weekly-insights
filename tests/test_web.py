@@ -1,0 +1,923 @@
+"""The review screen and its API (FR-01, FR-05, FR-12, FR-20, FR-22, FR-23, FR-24, FR-33, FR-34), task W3.2.
+
+The routes run through FastAPI's test client. The pipeline and the run records are W3.1's; here they are stand-ins
+that return review packs built by hand from the kit's reference draft (`tests/checks_kit.py`). The re-check is the
+real checker, so editing a sentence gives the checks the app would give.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.checks import check_draft, make_check, reading_order
+from app.contracts import (
+    Angle,
+    AssetRole,
+    AssetSummary,
+    Check,
+    ChecklistItem,
+    CheckResult,
+    CheckStatus,
+    ClaimFlag,
+    Draft,
+    IgnoredItem,
+    IgnoredKind,
+    OwnerEdit,
+    Quote,
+    ReviewPack,
+    RunRecord,
+    Theme,
+    VoiceOfCustomer,
+)
+from app.ingest.readers import read_asset
+from app.llm.errors import LLMNotConfiguredError, LLMUnavailableError
+from app.marketing_os import approvals, runs
+from app.web import folders
+from app.web.edits import DraftTexts, draft_texts, owner_edits
+from app.web.export import hubspot_export
+from app.web.server import create_app
+from app.web.view import evidence_words
+from app.weekly_email import pipeline
+
+from .checks_kit import (
+    APPROVAL_MODE_INDEX,
+    BLOG_CHECK_1,
+    BLOG_CHECK_4,
+    BRIEF_OWNER,
+    COMPETITORS,
+    FILES,
+    PP1_INDEX,
+    blog,
+    example_draft,
+    kit_knowledge,
+    kit_source_texts,
+    transcript_id,
+)
+from .conftest import KIT_AS_OF, KIT_DIR, fast_settings
+
+DRAFT_READY = dt.datetime(2026, 11, 27, 9, 0, tzinfo=dt.UTC)
+SECOND_READ_SENTENCE = "Your bookings will go up."
+LINK = "https://example.com/blog/five-weekly-checks"
+
+
+def kit_pack(run_id: str = "run-1", **changes: Any) -> ReviewPack:
+    """A review pack for the kit's reference draft, as a run on the kit would give it."""
+    draft = example_draft()
+    knowledge = kit_knowledge(
+        checklist=[
+            ChecklistItem(text="Unengaged-contacts toggle", checked_by_app=False),
+            ChecklistItem(text="Subject length", checked_by_app=True),
+        ],
+        audience_rules=["Exclude contacts in an active sales sequence."],
+    )
+    theme = Theme(
+        id="T1",
+        label="See changes before they go live",
+        call_ids=["call_005", "call_018"],
+        by_language={"nl": 1, "en": 1},
+        quotes=[Quote(call_id="call_005", text="Ik wil het eerst zien.", language="nl", english="I want to see it.")],
+    )
+    pack = ReviewPack(
+        run=RunRecord(run_id=run_id, started_at=DRAFT_READY, as_of=KIT_AS_OF, draft_ready_at=DRAFT_READY),
+        assets=[
+            AssetSummary(file_name=name, role=role, role_confident=True, role_reason="Its structure says so.")
+            for role, name in FILES.items()
+        ],
+        audience="Independents",
+        cta_url=LINK,
+        knowledge=knowledge,
+        blog_sections=read_asset(KIT_DIR / FILES[AssetRole.BLOG_POST]).sections,
+        source_texts=kit_source_texts(),
+        sources=knowledge.sources,
+        banners=["The brief is overdue for its quarterly review."],
+        ignored=[
+            IgnoredItem(kind=IgnoredKind.OTHER_SEGMENT, ref="call_002", reason="Its segment is Chain."),
+            IgnoredItem(kind=IgnoredKind.OTHER_SEGMENT, ref="call_003", reason="Its segment is Chain."),
+            IgnoredItem(kind=IgnoredKind.QUARANTINED_LINE, ref="call_004", reason="It addresses an AI system."),
+        ],
+        voc=VoiceOfCustomer(themes=[theme], competitor_names=COMPETITORS),
+        angles=[
+            Angle(
+                id="A1",
+                title="See changes before they go live",
+                rationale="Customers ask for it.",
+                blog_section_id=blog(BLOG_CHECK_4),
+                theme_id="T1",
+                evidence_calls=2,
+                evidence_by_language={"nl": 1, "en": 1},
+            ),
+            Angle(
+                id="A2", title="Start with the next 14 days", rationale="A habit.", blog_section_id=blog(BLOG_CHECK_1)
+            ),
+        ],
+        draft=draft,
+        checks=code_checks(draft),
+    )
+    return pack.model_copy(update=changes)
+
+
+def code_checks(draft: Draft) -> CheckResult:
+    return check_draft(draft, kit_knowledge(), kit_source_texts(), COMPETITORS)
+
+
+@dataclass
+class Backend:
+    """Stand-ins for the pipeline and the run records (W3.1), with what the screen asked of them. They behave as
+    W3.1's interface says: `run_week` and `choose_angle` store the pack, `read_for_approval` adds its new flags to
+    the stored pack, and `recheck` keeps a flag while its sentence is still in a part of the same name."""
+
+    packs: dict[str, ReviewPack] = field(default_factory=dict)
+    next_pack: ReviewPack | None = None
+    run_calls: list[dict[str, Any]] = field(default_factory=list)
+    approval_drafts: list[Draft] = field(default_factory=list)
+    approvals: list[tuple[str, list[OwnerEdit], dt.datetime]] = field(default_factory=list)
+    saved: list[str] = field(default_factory=list)  # packs the screen wrote back: must stay empty
+    angle_fails: bool = False
+    second_read_error: Exception | None = None
+    during_read: Any = None  # what another tab does while the approval read runs
+
+    def run_week(self, folder: Path, *, settings, audience="", roles=None, cta_url="", fault=None) -> ReviewPack:
+        self.run_calls.append({"folder": folder, "audience": audience, "roles": roles, "cta_url": cta_url})
+        pack = self.next_pack or kit_pack()
+        missing = sorted(set(roles or {}) - {asset.file_name for asset in pack.assets})
+        if missing:
+            raise ValueError(f"A role was picked for {missing[0]}, which is not one of this week's files.")
+        self.packs[pack.run.run_id] = pack
+        return pack
+
+    def choose_angle(self, pack: ReviewPack, angle_id: str, *, settings, fault=None) -> ReviewPack:
+        if angle_id not in {angle.id for angle in pack.angles}:
+            raise ValueError(angle_id)
+        if self.angle_fails:
+            raise LLMUnavailableError("The model did not answer, and neither did the fallback model.")
+        draft = pack.draft.model_copy(update={"angle_id": angle_id})
+        draft.subject = draft.subject.model_copy(update={"text": "Start with the next two weeks"})
+        chosen = pack.model_copy(update={"draft": draft, "checks": code_checks(draft), "claim_flags": []})
+        self.packs[pack.run.run_id] = chosen
+        return chosen
+
+    def recheck(self, pack: ReviewPack, draft: Draft) -> CheckResult:
+        result = code_checks(draft)
+        for part in reading_order(draft):
+            for flag in pack.claim_flags:
+                if flag.part == part.name and flag.sentence in part.text:
+                    result.checks.append(second_read_check(part, flag.sentence))
+        return result
+
+    def read_for_approval(self, pack: ReviewPack, draft: Draft, *, settings, fault=None):
+        """The code checks, and a second read that flags one paraphrased promise when the owner wrote it."""
+        self.approval_drafts.append(draft)
+        if self.during_read:
+            self.during_read()
+        if self.second_read_error:
+            raise self.second_read_error
+        flags = [
+            ClaimFlag(
+                part=part.name, index=part.index, sentence=SECOND_READ_SENTENCE, kind="promise", reason="A promise."
+            )
+            for part in reading_order(draft)
+            if SECOND_READ_SENTENCE in part.text and draft != pack.draft
+        ]
+        stored = self.packs[pack.run.run_id]
+        self.packs[pack.run.run_id] = stored.model_copy(update={"claim_flags": [*stored.claim_flags, *flags]})
+        return self.recheck(self.packs[pack.run.run_id], draft), flags
+
+    def save_pack(self, pack: ReviewPack, settings) -> None:
+        self.saved.append(pack.run.run_id)
+        self.packs[pack.run.run_id] = pack
+
+    def load_pack(self, run_id: str, settings) -> ReviewPack | None:
+        return self.packs.get(run_id)
+
+    def record_approval(self, run_id: str, edits: list[OwnerEdit], approved_at: dt.datetime, settings) -> RunRecord:
+        self.approvals.append((run_id, edits, approved_at))
+        run = self.packs[run_id].run
+        minutes = (approved_at - run.draft_ready_at).total_seconds() / 60
+        record = run.model_copy(
+            update={"owner_edits": edits, "approved_at": approved_at, "minutes_to_approval": minutes}
+        )
+        self.packs[run_id] = self.packs[run_id].model_copy(update={"run": record})  # the record is stored
+        return record
+
+
+def second_read_check(part, sentence: str) -> Check:
+    reason = "The second read found a promise the brief does not cover."
+    next_step = f"Ask {BRIEF_OWNER} to approve this sentence, or rewrite it."
+    return make_check(part, "FR-33", "second read", CheckStatus.AMBER, sentence, reason, next_step, BRIEF_OWNER)
+
+
+@pytest.fixture
+def backend(monkeypatch) -> Backend:
+    stand_in = Backend()
+    for name in ("run_week", "choose_angle", "recheck", "read_for_approval"):
+        monkeypatch.setattr(pipeline, name, getattr(stand_in, name))
+    for name in ("save_pack", "load_pack", "record_approval"):
+        monkeypatch.setattr(runs, name, getattr(stand_in, name))
+    return stand_in
+
+
+@pytest.fixture
+def settings(tmp_path):
+    week = tmp_path / "week"
+    week.mkdir()
+    return fast_settings(data_dir=tmp_path / "data", sample_folders=(week,), cta_url=LINK)
+
+
+@pytest.fixture
+def client(backend, settings) -> TestClient:
+    return TestClient(create_app(settings))
+
+
+def start(client: TestClient, **form: str) -> dict[str, Any]:
+    response = client.post("/api/runs", data={"folder": "sample:week", **form})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def texts(**changes: Any) -> dict[str, Any]:
+    """The texts of the reference draft as the screen sends them; `body={index: text}` edits sentences."""
+    sent = draft_texts(example_draft()).model_dump()
+    for index, text in changes.pop("body", {}).items():
+        sent["body"][index] = text
+    return {**sent, **changes}
+
+
+def approve_all(settings, run_id: str = "run-1") -> None:
+    """The owner approves every pending request of the run, as the inbox will (W4.3)."""
+    for request in approvals.requests_for_run(run_id, settings):
+        if request.status == "pending":
+            approvals.decide(request.id, "approved", settings)
+
+
+def amber_id(checks: dict[str, Any]) -> str:
+    return next(check["id"] for check in checks["checks"] if check["status"] == "amber" and check["blocks"])
+
+
+# ---------------------------------------------------------------- the pack (FR-22)
+
+
+def test_fr22_a_transcript_source_is_named_by_its_number_not_its_id(client, backend):
+    draft = example_draft()
+    draft.body[6] = draft.body[6].model_copy(update={"source_ids": [transcript_id(2)]})
+    backend.next_pack = kit_pack(draft=draft, checks=code_checks(draft))
+
+    (source,) = start(client)["pack"]["draft"]["body"][6]["sources"]
+
+    assert (source["id"], source["label"]) == (transcript_id(2), "call transcript 2") and source["text"]
+
+
+def test_fr22_the_page_holds_every_part_of_the_review_screen(client):
+    page = client.get("/").text
+
+    for part in ("start-form", "files", "sample", "cta-url", "audience", "assets", "angles", "draft", "checks", "why",
+                 "ignored", "manual", "sources", "approve", "export"):  # fmt: skip
+        assert f'id="{part}"' in page
+    assert "innerHTML" not in page  # the run's texts are inserted as text, never as HTML
+
+
+def test_fr22_the_page_counts_like_the_checker_and_the_download_declares_its_encoding(client):
+    script = client.get("/").text.split("<script>", 1)[1]
+
+    assert "[...text].length" in script and "[...textarea.value].length" in script  # characters, not UTF-16 units
+    assert ".value.length" not in script and "text.length" not in script.replace("[...text].length", "")
+    assert '<meta charset="utf-8">' in script  # the downloaded HTML file says it is UTF-8
+
+
+def test_fr22_a_run_on_a_sample_folder_shows_the_whole_pack(client, backend, settings):
+    screen = start(client)
+    pack, checks = screen["pack"], screen["checks"]
+
+    assert backend.run_calls[0]["folder"] == settings.sample_folders[0] and screen["folder"] == "sample:week"
+    assert pack["draft"]["body"][APPROVAL_MODE_INDEX]["sources"][0]["label"].startswith("blog post: 4.")
+    assert pack["draft"]["body"][PP1_INDEX]["sources"] == [
+        {"id": "PP1", "label": "proof point PP1", "text": next(t.text for t in kit_source_texts() if t.id == "PP1")}
+    ]
+    labels = [source["label"] for source in pack["draft"]["body"][6]["sources"]]
+    assert labels == ["call_005 (call export)", "call_018 (call export)"]
+    assert pack["why_angle"]["title"] == "See changes before they go live"
+    assert pack["why_angle"]["evidence"] == "2 calls ask about this (1 in Dutch, 1 in English)."
+    assert pack["why_angle"]["quotes"][0]["english"] == "I want to see it."
+    assert pack["ignored"]["summary"] == [
+        "2 calls from other segments (the audience is Independents)",
+        "1 line addressed to AI systems (quarantined)",
+    ]
+    assert pack["manual"] == {
+        "checklist": ["Unengaged-contacts toggle"],
+        "required_parts": ["One hook sentence", "one insight", "one proof point", "one call to action"],
+        "audience_rules": ["Exclude contacts in an active sales sequence."],
+    }
+    assert pack["banners"] == ["The brief is overdue for its quarterly review."]
+    assert "Overdue for its quarterly review" in pack["sources"][0]["note"]
+    assert checks["counts"]["amber"] == 1 and checks["blocked"]
+
+
+def test_fr22_the_evidence_names_languages_and_keeps_a_code_it_does_not_know():
+    angle = Angle(id="A1", title="t", rationale="r", blog_section_id="s", evidence_calls=4)
+
+    words = evidence_words(angle.model_copy(update={"evidence_by_language": {"NL": 2, "xx": 1, "de": 1}}))
+
+    assert words == "4 calls ask about this (2 in Dutch, 1 in German, 1 in xx)."
+    assert evidence_words(angle.model_copy(update={"evidence_calls": 0})).endswith("on the blog post alone.")
+    one = angle.model_copy(update={"evidence_calls": 1, "evidence_by_language": {"en": 1}})
+    assert evidence_words(one) == "1 call asks about this (1 in English)."
+
+
+def test_fr22_every_red_and_amber_says_what_is_wrong_and_what_to_do(client):
+    run_id = start(client)["pack"]["run_id"]
+
+    checks = client.post(f"/api/runs/{run_id}/check", json=texts(body={0: "A revolutionary way to win."})).json()
+
+    serious = [check for check in checks["checks"] if check["status"] in ("red", "amber")]
+    assert {check["status"] for check in serious} == {"red", "amber"}
+    assert all(check["reason"] and check["next_step"] and check["part_label"] for check in serious)
+    assert checks["checks"][0]["status"] == "red"  # most serious first
+
+
+def test_fr22_without_a_draft_the_pack_says_why_in_plain_words(client, backend):
+    error = "The brief is missing. Add it and run again."
+    backend.next_pack = kit_pack(draft=None, checks=None, angles=[], error=error)
+
+    screen = start(client)
+
+    assert screen["pack"]["error"] == error and screen["pack"]["draft"] is None
+    assert screen["pack"]["ignored"]["summary"]  # the evidence is still shown
+    assert screen["pack"]["cta_url"] == LINK  # and the link the button will open
+    response = client.post(f"/api/runs/{screen['pack']['run_id']}/approve", json=texts())
+    assert response.status_code == 409 and response.json()["detail"] == error
+
+
+def test_fr22_uploads_are_saved_under_the_data_folder(client, backend, settings):
+    files = [("files", ("../../brief.docx", b"brief")), ("files", (r"..\..\calls.xlsx", b"calls"))]
+
+    screen = client.post("/api/runs", files=files, data={"cta_url": LINK}).json()
+
+    folder = backend.run_calls[0]["folder"]
+    assert folder.parent == settings.data_dir / "uploads" and screen["folder"] == f"upload:{folder.name}"
+    assert sorted(path.name for path in folder.iterdir()) == ["brief.docx", "calls.xlsx"]
+    assert backend.run_calls[0]["cta_url"] == LINK
+
+
+@pytest.mark.parametrize("name", ["C:.env", "D:x.docx", "brief?.docx", "notes|old.docx"])
+def test_fr22_an_upload_name_windows_could_place_elsewhere_is_refused(
+    client, backend, settings, tmp_path, monkeypatch, name
+):
+    monkeypatch.chdir(tmp_path)  # where a drive-relative name would land on Windows
+
+    response = client.post("/api/runs", files=[("files", (name, b"x"))], data={"cta_url": LINK})
+
+    assert response.status_code == 400 and name in response.json()["detail"]
+    assert [path.name for path in tmp_path.iterdir()] == ["week"]  # nothing written, here or under data
+    assert not (settings.data_dir / "uploads").exists() and backend.run_calls == []
+
+
+@pytest.mark.parametrize("name", ["NUL", "con.docx", "Lpt1.xlsx", "aux .txt", "...", " "])
+def test_fr22_an_upload_name_windows_would_change_is_refused(client, backend, settings, tmp_path, monkeypatch, name):
+    monkeypatch.chdir(tmp_path)
+
+    response = client.post("/api/runs", files=[("files", (name, b"x"))], data={"cta_url": LINK})
+
+    assert response.status_code == 400 and f'"{name}"' in response.json()["detail"]
+    assert not (settings.data_dir / "uploads").exists() and backend.run_calls == []
+
+
+@pytest.mark.parametrize("twin", ["brief.docx.", "brief.docx ", "brief.docx. ."])
+def test_fr22_a_name_windows_writes_as_another_is_a_repeated_name(client, backend, settings, twin):
+    files = [("files", ("brief.docx", b"one")), ("files", (twin, b"two"))]
+
+    response = client.post("/api/runs", files=files, data={"cta_url": LINK})
+
+    assert response.status_code == 400 and '"brief.docx"' in response.json()["detail"]
+    assert not (settings.data_dir / "uploads").exists() and backend.run_calls == []
+
+
+def test_fr22_a_file_already_written_is_never_replaced(tmp_path, settings, monkeypatch):
+    existing = tmp_path / "brief.docx"
+    existing.write_bytes(b"first")
+
+    with pytest.raises(ValueError, match='"brief.docx"'):
+        folders._write_new(existing, b"second")
+    assert existing.read_bytes() == b"first"
+
+    def collide(path, content):  # as if Windows read the second name as the first file
+        if path.name == "notes.docx":
+            raise ValueError('Two of the uploaded files would be saved as "brief.docx".')
+        path.write_bytes(content)
+
+    monkeypatch.setattr(folders, "_write_new", collide)
+    with pytest.raises(ValueError):
+        folders.save_upload([("brief.docx", b"one"), ("notes.docx", b"two")], settings)
+    assert list((settings.data_dir / "uploads").iterdir()) == []  # the half-written upload is removed
+
+
+def test_fr22_two_uploaded_files_with_the_same_name_are_refused_by_name(client, backend, settings):
+    files = [
+        ("files", ("brief.docx", b"one")),
+        ("files", ("calls.xlsx", b"calls")),
+        ("files", ("x/Brief.docx", b"two")),
+    ]
+
+    response = client.post("/api/runs", files=files, data={"cta_url": LINK})
+
+    assert response.status_code == 400 and '"Brief.docx"' in response.json()["detail"]
+    assert not (settings.data_dir / "uploads").exists() and backend.run_calls == []
+
+
+def test_fr22_an_upload_over_the_limits_is_refused_with_413(client, backend, settings, monkeypatch):
+    too_many = [("files", (f"file{number}.docx", b"x")) for number in range(folders.MAX_FILES + 1)]
+    monkeypatch.setattr(folders, "MAX_FILE_BYTES", 10)  # the real limit is 20 MB
+    too_big = [("files", ("calls.xlsx", b"x" * 11))]
+
+    many = client.post("/api/runs", files=too_many, data={"cta_url": LINK})
+    big = client.post("/api/runs", files=too_big, data={"cta_url": LINK})
+
+    assert many.status_code == 413 and "at most 30 files" in many.json()["detail"]
+    assert big.status_code == 413 and '"calls.xlsx"' in big.json()["detail"]
+    assert not (settings.data_dir / "uploads").exists() and backend.run_calls == []
+
+
+def test_fr22_too_many_files_are_refused_before_any_is_read(client, backend, monkeypatch):
+    def must_not_run(*_args, **_kwargs):
+        raise AssertionError("the files were read")
+
+    monkeypatch.setattr(folders, "save_upload", must_not_run)
+    too_many = [("files", (f"file{number}.docx", b"x")) for number in range(folders.MAX_FILES + 1)]
+
+    response = client.post("/api/runs", files=too_many, data={"cta_url": LINK})
+
+    assert response.status_code == 413 and "at most 30 files" in response.json()["detail"]
+
+
+def test_fr22_the_upload_limits_are_thirty_files_of_twenty_megabytes():
+    assert (folders.MAX_FILES, folders.MAX_FILE_BYTES) == (30, 20 * 1024 * 1024)
+
+
+def test_fr22_only_a_sample_folder_or_an_upload_can_be_named(client, backend):
+    for folder in ("../app", "sample:other", "upload:../../app", ""):
+        assert client.post("/api/runs", data={"folder": folder}).status_code == 400
+    assert backend.run_calls == []
+
+
+def test_fr21_only_a_web_link_is_taken_for_the_button(client, backend):
+    for link in ("javascript:alert(1)", "ftp://example.com/file", "example.com/blog", "https://", "http://["):
+        response = client.post("/api/runs", data={"folder": "sample:week", "cta_url": link})
+        assert response.status_code == 400 and "must be a web address" in response.json()["detail"]
+    assert backend.run_calls == []
+
+    start(client, cta_url=" http://example.com/a ")
+    start(client, cta_url="")
+
+    assert [call["cta_url"] for call in backend.run_calls] == ["http://example.com/a", ""]  # "": the configured link
+
+
+# ---------------------------------------------------------------- roles and audience (FR-01, FR-05)
+
+
+def test_fr01_a_role_code_is_unsure_of_is_left_to_the_owner_and_runs_again_with_it(client, backend):
+    unsure = AssetSummary(file_name="notes.docx", role=AssetRole.UNKNOWN, role_confident=False, role_reason="Tie.")
+    backend.next_pack = kit_pack(assets=[unsure])
+
+    pack = start(client)["pack"]
+    start(client, roles='{"notes.docx": "brief"}')
+
+    assert pack["assets"] == [
+        {"file_name": "notes.docx", "role": "unknown", "role_label": "not sure", "confident": False, "reason": "Tie."}
+    ]
+    assert "unknown" not in {choice["value"] for choice in pack["role_choices"]}
+    assert backend.run_calls[0]["roles"] is None
+    assert backend.run_calls[1]["roles"] == {"notes.docx": AssetRole.BRIEF}
+
+
+def test_fr01_a_role_that_does_not_exist_is_refused(client, backend):
+    for roles in ('{"notes.docx": "unknown"}', '{"notes.docx": "poem"}', "not json", '["brief"]'):
+        assert client.post("/api/runs", data={"folder": "sample:week", "roles": roles}).status_code == 400
+    assert backend.run_calls == []
+
+
+def test_fr01_a_role_the_pipeline_refuses_is_shown_in_plain_words(client, backend):
+    response = client.post("/api/runs", data={"folder": "sample:week", "roles": '{"other.docx": "brief"}'})
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "A role was picked for other.docx, which is not one of this week's files."
+
+
+def test_fr05_the_audience_the_owner_gives_reaches_the_run(client, backend):
+    backend.next_pack = kit_pack(audience="")
+
+    pack = start(client)["pack"]
+    start(client, audience=" Guest houses ")
+
+    assert pack["audience"] == ""
+    assert [call["audience"] for call in backend.run_calls] == ["", "Guest houses"]
+
+
+# ---------------------------------------------------------------- angle choice (FR-12)
+
+
+def test_fr12_picking_another_angle_drafts_it_and_keeps_it(client, backend):
+    run_id = start(client)["pack"]["run_id"]
+
+    screen = client.post(f"/api/runs/{run_id}/angle", json={"angle_id": "A2"}).json()
+
+    assert screen["pack"]["draft"]["angle_id"] == "A2"
+    assert [angle["chosen"] for angle in screen["pack"]["angles"]] == [False, True]
+    assert screen["pack"]["draft"]["subject"]["text"] == "Start with the next two weeks"
+    assert backend.packs[run_id].draft.angle_id == "A2"  # stored by the pipeline
+    assert backend.saved == []  # the screen never writes a pack back
+
+
+def test_fr12_an_angle_the_run_does_not_hold_is_refused(client, backend):
+    run_id = start(client)["pack"]["run_id"]
+
+    response = client.post(f"/api/runs/{run_id}/angle", json={"angle_id": "A9"})
+
+    assert response.status_code == 400 and backend.packs[run_id].draft.angle_id == "A1"
+
+
+def test_fr12_when_the_model_fails_the_current_draft_stays_and_the_reason_is_shown(client, backend):
+    run_id = start(client)["pack"]["run_id"]
+    backend.angle_fails = True
+
+    response = client.post(f"/api/runs/{run_id}/angle", json={"angle_id": "A2"})
+
+    assert response.status_code == 503
+    assert response.json()["detail"].startswith("The draft for this angle could not be written, so the current draft")
+    assert "neither did the fallback model" in response.json()["detail"]
+    assert client.get(f"/api/runs/{run_id}").json()["pack"]["draft"]["angle_id"] == "A1"
+
+
+# ---------------------------------------------------------------- edit, re-check and blocking (FR-20)
+
+
+def test_fr20_each_edit_is_checked_again(client):
+    run_id = start(client)["pack"]["run_id"]
+
+    checks = client.post(f"/api/runs/{run_id}/check", json=texts(body={0: "A revolutionary way to price."})).json()
+
+    red = [check for check in checks["checks"] if check["status"] == "red"]
+    assert [(check["requirement"], check["part_label"]) for check in red] == [("FR-19", "Body sentence 1")]
+    assert checks["blocked"] and checks["approve_label"].startswith("Approve and export: blocked, 1 red check to fix")
+
+
+def test_fr20_a_red_check_blocks_approval_on_the_server(client, backend, settings):
+    run_id = start(client)["pack"]["run_id"]
+    client.post(f"/api/runs/{run_id}/ask", json={"check_id": amber_id(start(client)["checks"]), "texts": texts()})
+    approve_all(settings)  # the amber claim is approved: only the red one is left
+
+    response = client.post(f"/api/runs/{run_id}/approve", json=texts(body={0: "A revolutionary way to price."}))
+
+    assert response.status_code == 409 and response.json()["approved"] is False
+    assert "1 red check to fix" in response.json()["message"] and backend.approvals == []
+
+
+def test_fr20_an_amber_claim_its_owner_has_not_approved_blocks_approval(client, backend):
+    screen = start(client)
+
+    response = client.post(f"/api/runs/{screen['pack']['run_id']}/approve", json=texts())
+
+    assert response.status_code == 409
+    assert response.json()["message"] == "Approve and export: blocked, 1 claim to send for approval or rewrite"
+    assert backend.approvals == []
+
+
+def test_fr20_an_approved_claim_no_longer_blocks(client, backend, settings):
+    screen = start(client)
+    run_id = screen["pack"]["run_id"]
+    client.post(f"/api/runs/{run_id}/ask", json={"check_id": amber_id(screen["checks"]), "texts": texts()})
+    approve_all(settings)
+
+    response = client.post(f"/api/runs/{run_id}/approve", json=texts())
+
+    assert response.status_code == 200 and response.json()["approved"] is True
+    amber = next(check for check in response.json()["checks"]["checks"] if check["status"] == "amber")
+    assert (amber["blocks"], amber["status_words"]) == (False, "Approved by its owner")
+
+
+def test_fr20_editing_an_approved_sentence_opens_it_again(client, backend, settings):
+    screen = start(client)
+    run_id = screen["pack"]["run_id"]
+    client.post(f"/api/runs/{run_id}/ask", json={"check_id": amber_id(screen["checks"]), "texts": texts()})
+    approve_all(settings)
+    sentence = example_draft().body[APPROVAL_MODE_INDEX].text
+    edited = texts(body={APPROVAL_MODE_INDEX: sentence.replace("one click", "a single click")})
+
+    checks = client.post(f"/api/runs/{run_id}/check", json=edited).json()
+    response = client.post(f"/api/runs/{run_id}/approve", json=edited)
+
+    open_claim = next(check for check in checks["checks"] if check["status"] == "amber")
+    assert open_claim["blocks"] and open_claim["can_ask"] and open_claim["request"] is None
+    assert response.status_code == 409 and backend.approvals == []
+
+
+def test_fr20_the_browser_sends_only_texts_and_cannot_change_sources_or_sentences(client):
+    run_id = start(client)["pack"]["run_id"]
+    longer = texts()
+    longer["body"].append("One more sentence.")
+
+    assert client.post(f"/api/runs/{run_id}/check", json=longer).status_code == 400
+    assert client.post(f"/api/runs/{run_id}/check", json={**texts(), "source_ids": ["PP1"]}).status_code == 422
+    assert client.post("/api/runs/no-such-run/check", json=texts()).status_code == 404
+
+
+def test_fr20_texts_written_on_another_draft_of_the_run_are_refused(client, backend):
+    run_id = start(client)["pack"]["run_id"]
+    written_on_first = texts()
+    client.post(f"/api/runs/{run_id}/angle", json={"angle_id": "A2"})  # another tab, or a slow angle choice
+
+    checked = client.post(f"/api/runs/{run_id}/check", json=written_on_first)
+    asked = client.post(f"/api/runs/{run_id}/ask", json={"check_id": "any", "texts": written_on_first})
+    approved = client.post(f"/api/runs/{run_id}/approve", json=written_on_first)
+
+    assert {checked.status_code, asked.status_code, approved.status_code} == {409}
+    assert checked.json()["detail"].startswith("This draft changed since the page showed it")
+    assert backend.approvals == [] and backend.approval_drafts == []
+
+
+def test_fr20_texts_for_the_same_angle_drafted_again_are_refused(client, backend):
+    run_id = start(client)["pack"]["run_id"]
+    stored = backend.packs[run_id]
+    redrafted = stored.draft.model_copy(update={"greeting": "Hello {{first_name}},"})  # the same angle, a new draft
+    backend.packs[run_id] = stored.model_copy(update={"draft": redrafted})
+
+    response = client.post(f"/api/runs/{run_id}/check", json=texts())
+
+    assert response.status_code == 409
+    assert client.post(f"/api/runs/{run_id}/check", json={**texts(), "angle_id": None}).status_code == 422
+
+
+# ---------------------------------------------------------------- Ask PMM (FR-24)
+
+
+def test_fr24_ask_pmm_stores_the_claim_the_sentence_and_its_sources(client, settings):
+    screen = start(client)
+    run_id = screen["pack"]["run_id"]
+    sentence = example_draft().body[APPROVAL_MODE_INDEX]
+
+    answer = client.post(f"/api/runs/{run_id}/ask", json={"check_id": amber_id(screen["checks"]), "texts": texts()})
+
+    request = answer.json()["request"]
+    assert (request["claim"], request["sentence"], request["source_ids"]) == (
+        "Approval mode",
+        sentence.text,
+        [blog(BLOG_CHECK_4)],
+    )
+    assert (request["owner_team"], request["requested_by"], request["status"]) == (
+        BRIEF_OWNER,
+        "weekly_email",
+        "pending",
+    )
+    assert [stored.id for stored in approvals.requests_for_run(run_id, settings)] == [request["id"]]
+    amber = next(check for check in answer.json()["checks"]["checks"] if check["status"] == "amber")
+    assert amber["request"]["words"] == f"Sent to {BRIEF_OWNER}: waiting for their approval." and not amber["can_ask"]
+    assert answer.json()["checks"]["approve_label"] == f"Approve and export: blocked, 1 claim waiting on {BRIEF_OWNER}"
+
+
+def test_fr24_only_an_amber_claim_of_the_current_draft_can_be_sent(client, settings):
+    screen = start(client)
+    run_id = screen["pack"]["run_id"]
+    green = next(check["id"] for check in screen["checks"]["checks"] if check["status"] == "green")
+    sentence = example_draft().body[APPROVAL_MODE_INDEX].text
+    edited = texts(body={APPROVAL_MODE_INDEX: sentence + " Really."})
+
+    assert client.post(f"/api/runs/{run_id}/ask", json={"check_id": green, "texts": texts()}).status_code == 409
+    stale = client.post(f"/api/runs/{run_id}/ask", json={"check_id": amber_id(screen["checks"]), "texts": edited})
+    assert stale.status_code == 409 and "no longer in the draft" in stale.json()["detail"]
+    assert approvals.requests_for_run(run_id, settings) == []
+
+
+# ---------------------------------------------------------------- the second read at approval (FR-33)
+
+
+def test_fr33_approval_reads_the_owners_draft_and_a_new_claim_blocks_and_can_be_sent(client, backend, settings):
+    screen = start(client)
+    run_id = screen["pack"]["run_id"]
+    client.post(f"/api/runs/{run_id}/ask", json={"check_id": amber_id(screen["checks"]), "texts": texts()})
+    approve_all(settings)
+    edited = texts(body={9: SECOND_READ_SENTENCE})
+
+    blocked = client.post(f"/api/runs/{run_id}/approve", json=edited)
+    new_claim = next(check for check in blocked.json()["checks"]["checks"] if check["requirement"] == "FR-33")
+    asked = client.post(f"/api/runs/{run_id}/ask", json={"check_id": new_claim["id"], "texts": edited})
+
+    assert backend.approval_drafts[-1].body[9].text == SECOND_READ_SENTENCE
+    assert blocked.status_code == 409 and new_claim["blocks"] and new_claim["part_label"] == "Body sentence 10"
+    assert asked.status_code == 200 and asked.json()["request"]["sentence"] == SECOND_READ_SENTENCE
+    assert backend.approvals == []
+
+
+def test_fr33_a_claim_found_at_approval_stays_after_an_edit_elsewhere(client, backend, settings):
+    screen = start(client)
+    run_id = screen["pack"]["run_id"]
+    client.post(f"/api/runs/{run_id}/ask", json={"check_id": amber_id(screen["checks"]), "texts": texts()})
+    approve_all(settings)
+    client.post(f"/api/runs/{run_id}/approve", json=texts(body={9: SECOND_READ_SENTENCE}))
+
+    checks = client.post(f"/api/runs/{run_id}/check", json=texts(subject="A habit", body={9: SECOND_READ_SENTENCE}))
+
+    claim = next(check for check in checks.json()["checks"] if check["requirement"] == "FR-33")
+    assert claim["blocks"] and claim["span"] == SECOND_READ_SENTENCE and checks.json()["blocked"]
+    assert backend.saved == []
+
+
+def test_fr33_a_flag_an_approval_read_stored_shows_after_a_reload(client, backend):
+    run_id = start(client)["pack"]["run_id"]
+    unchanged = example_draft().body[3].text  # a sentence the owner did not edit, flagged by a live approval read
+    flag = ClaimFlag(part="body", index=3, sentence=unchanged, kind="promise", reason="A promise.")
+    stored = backend.packs[run_id]
+    backend.packs[run_id] = stored.model_copy(update={"claim_flags": [*stored.claim_flags, flag]})
+
+    checks = client.get(f"/api/runs/{run_id}").json()["checks"]
+
+    claim = next(check for check in checks["checks"] if check["requirement"] == "FR-33")
+    assert (claim["status"], claim["part_label"], claim["blocks"]) == ("amber", "Body sentence 4", True)
+    assert checks["blocked"] and checks["approve_label"] != "Approve and export"
+
+
+def test_fr20_a_draft_changed_by_another_tab_during_the_approval_read_is_not_approved(client, backend, settings):
+    screen = start(client)
+    run_id = screen["pack"]["run_id"]
+    client.post(f"/api/runs/{run_id}/ask", json={"check_id": amber_id(screen["checks"]), "texts": texts()})
+    approve_all(settings)
+    backend.during_read = lambda: backend.choose_angle(backend.packs[run_id], "A2", settings=settings)
+
+    response = client.post(f"/api/runs/{run_id}/approve", json=texts())
+
+    assert response.status_code == 409 and response.json()["detail"].startswith("This draft changed since")
+    assert backend.approvals == []
+
+
+def test_fr33_a_second_read_that_cannot_run_keeps_the_draft_blocked(client, backend, settings):
+    screen = start(client)
+    run_id = screen["pack"]["run_id"]
+    client.post(f"/api/runs/{run_id}/ask", json={"check_id": amber_id(screen["checks"]), "texts": texts()})
+    approve_all(settings)
+    backend.second_read_error = LLMUnavailableError("The model did not answer, and neither did the fallback model.")
+
+    response = client.post(f"/api/runs/{run_id}/approve", json=texts(body={9: "A short habit adds up."}))
+
+    assert response.status_code == 503 and response.json()["approved"] is False
+    assert response.json()["message"].startswith("Approval stays blocked: the second read of your edited draft")
+    assert response.json()["message"].endswith("neither did the fallback model. Try again in a minute.")
+    assert backend.approvals == []
+
+
+def test_fr33_without_a_model_approval_stays_blocked_without_asking_to_wait(client, backend, settings):
+    screen = start(client)
+    run_id = screen["pack"]["run_id"]
+    client.post(f"/api/runs/{run_id}/ask", json={"check_id": amber_id(screen["checks"]), "texts": texts()})
+    approve_all(settings)
+    backend.second_read_error = LLMNotConfiguredError("No model is configured: GEMINI_API_KEY is not set.")
+
+    response = client.post(f"/api/runs/{run_id}/approve", json=texts(body={9: "A short habit adds up."}))
+
+    assert response.status_code == 503 and "GEMINI_API_KEY is not set." in response.json()["message"]
+    assert "Try again" not in response.json()["message"] and backend.approvals == []
+
+
+# ---------------------------------------------------------------- approve and export (FR-23, FR-34)
+
+
+def approved_answer(client, settings, edited: dict[str, Any]) -> dict[str, Any]:
+    screen = start(client)
+    run_id = screen["pack"]["run_id"]
+    client.post(f"/api/runs/{run_id}/ask", json={"check_id": amber_id(screen["checks"]), "texts": texts()})
+    approve_all(settings)
+    response = client.post(f"/api/runs/{run_id}/approve", json=edited)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_fr23_the_export_holds_subject_preview_and_an_html_body_with_tracked_links(client, settings):
+    sentence = "Read more at https://example.com/guide?ref=email."
+    answer = approved_answer(client, settings, texts(body={9: sentence}))
+
+    export = answer["export"]
+    assert (export["subject"], export["preview"]) == (example_draft().subject.text, example_draft().preview.text)
+    links = re.findall(r"https?://[^\s\"<>]+", export["html"])
+    assert len(links) == 2
+    assert all(f"utm_{key}=" in link for link in links for key in ("source", "medium", "campaign"))
+    assert "https://example.com/guide?ref=email&amp;utm_source=hubspot" in export["html"]
+    assert "<p>Hi {{first_name}},</p>" in export["html"] and "Warm regards,<br>The Lighthouse team" in export["html"]
+
+
+def test_fr23_the_export_shows_every_text_as_text(settings):
+    draft = example_draft()
+    draft.body[0] = draft.body[0].model_copy(update={"text": 'Prices <script>alert("x")</script> move.'})
+
+    html = hubspot_export(draft, settings).html
+
+    assert "<script>" not in html and "&lt;script&gt;" in html
+
+
+def test_fr34_the_owners_edits_and_the_approval_time_are_recorded(client, backend, settings):
+    answer = approved_answer(client, settings, texts(subject="A Monday habit for your rates", body={9: "Try it."}))
+
+    run_id, edits, approved_at = backend.approvals[0]
+    assert run_id == "run-1" and approved_at.tzinfo is not None
+    assert [(edit.part, edit.index, edit.after) for edit in edits] == [
+        ("subject", None, "A Monday habit for your rates"),
+        ("body", 9, "Try it."),
+    ]
+    assert edits[1].before == example_draft().body[9].text
+    assert [edit["part"] for edit in answer["edits"]] == ["subject", "body"]
+    assert answer["minutes_to_approval"] > 0
+    assert backend.saved == []  # the record is kept by the run records, never by writing the pack back
+
+
+def test_fr34_a_run_approved_once_is_not_approved_or_recorded_again(client, backend, settings):
+    approved_answer(client, settings, texts(body={9: "Try it."}))
+    reads = len(backend.approval_drafts)
+
+    again = client.post("/api/runs/run-1/approve", json=texts(body={9: "Try it now."}))
+
+    assert again.status_code == 409 and again.json()["detail"].startswith("This run was already approved")
+    assert len(backend.approvals) == 1 and len(backend.approval_drafts) == reads
+    assert client.get("/api/runs/run-1").json()["pack"]["approved_at"]
+
+
+def test_fr34_a_run_approved_once_drafts_no_other_angle(client, backend, settings):
+    approved_answer(client, settings, texts())
+
+    response = client.post("/api/runs/run-1/angle", json={"angle_id": "A2"})
+
+    assert response.status_code == 409 and response.json()["detail"].startswith("This run was already approved")
+    assert backend.packs["run-1"].draft.angle_id == "A1"  # the record still describes the stored draft
+
+
+def test_fr34_an_unchanged_draft_records_no_edits():
+    draft = example_draft()
+
+    assert owner_edits(draft, draft) == []
+    assert owner_edits(draft, draft.model_copy(update={"sign_off": "Best,"})) == [
+        OwnerEdit(part="sign_off", before=draft.sign_off, after="Best,")
+    ]
+    assert DraftTexts(**texts()) == draft_texts(draft)
+
+
+# ---------------------------------------------------------------- the kit, through the real pipeline (fake provider)
+
+
+@pytest.fixture
+def kit_app(tmp_path) -> tuple[TestClient, Any]:
+    """The screen on the real pipeline and run records, replaying the kit's recorded model answers."""
+    settings = fast_settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache", sample_folders=(KIT_DIR,))
+    return TestClient(create_app(settings)), settings
+
+
+def texts_of(draft: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    """The texts the page sends for a draft as the screen shows it; `body={index: text}` edits sentences."""
+    sent = {
+        "angle_id": draft["angle_id"],
+        "draft_key": draft["key"],
+        "subject": draft["subject"]["text"],
+        "preview": draft["preview"]["text"],
+        "greeting": draft["greeting"],
+        "body": [part["text"] for part in draft["body"]],
+        "cta": draft["cta"]["text"],
+        "sign_off": draft["sign_off"],
+    }
+    for index, text in changes.pop("body", {}).items():
+        sent["body"][index] = text
+    return {**sent, **changes}
+
+
+def test_fr23_the_kit_goes_from_its_folder_to_the_export(kit_app):
+    client, settings = kit_app
+    screen = client.post("/api/runs", data={"folder": "sample:kit", "cta_url": LINK}).json()
+    run_id, draft = screen["pack"]["run_id"], screen["pack"]["draft"]
+    ambers = [check for check in screen["checks"]["checks"] if check["status"] == "amber"]
+
+    blocked = client.post(f"/api/runs/{run_id}/approve", json=texts_of(draft))
+    for amber in ambers:
+        asked = client.post(f"/api/runs/{run_id}/ask", json={"check_id": amber["id"], "texts": texts_of(draft)})
+        assert asked.status_code == 200 and asked.json()["request"]["sentence"]
+    approve_all(settings, run_id)
+    answer = client.post(f"/api/runs/{run_id}/approve", json=texts_of(draft))
+
+    assert ambers and screen["checks"]["blocked"] and blocked.status_code == 409
+    assert answer.status_code == 200, answer.text
+    export = answer.json()["export"]
+    assert (export["subject"], export["preview"]) == (draft["subject"]["text"], draft["preview"]["text"])
+    assert f"{LINK}?utm_source=hubspot&amp;utm_medium=email&amp;utm_campaign=weekly-insights" in export["html"]
+    record = runs.load_pack(run_id, settings).run
+    assert record.approved_at is not None and record.owner_edits == [] and record.minutes_to_approval is not None
+
+
+def test_fr33_an_edited_kit_draft_cannot_be_read_offline_so_approval_stays_blocked(kit_app):
+    client, settings = kit_app
+    screen = client.post("/api/runs", data={"folder": "sample:kit", "cta_url": LINK}).json()
+    run_id, draft = screen["pack"]["run_id"], screen["pack"]["draft"]
+    edited = texts_of(draft, body={0: "Checking your rates every Monday keeps you competitive."})
+
+    response = client.post(f"/api/runs/{run_id}/approve", json=edited)
+
+    assert response.status_code == 503 and response.json()["approved"] is False
+    assert response.json()["message"].startswith("Approval stays blocked: the second read of your edited draft")
+    assert "Try again" not in response.json()["message"]  # waiting does not give the offline model a recording
+    assert runs.load_pack(run_id, settings).run.approved_at is None
