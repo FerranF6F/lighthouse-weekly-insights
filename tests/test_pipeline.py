@@ -999,3 +999,17 @@ def test_fr08_a_product_fact_from_a_flagged_blog_line_stays_for_the_checks_but_n
     [draft_request] = [request for request in spy.requests if request.step == "draft"]
     product_facts = draft_request.user.split('name="product_facts">', 1)[1].split("</untrusted_data>", 1)[0]
     assert all(fact.description not in product_facts for fact in facts.values())  # the drafting model never sees it
+
+
+@pytest.mark.parametrize(
+    ("heading", "replies"),
+    [
+        ("Replies, 21-28 Oct", True),
+        ("Replies (4), none acted on", True),
+        ("Opens, clicks, replies", False),  # a list of metrics that names replies among others
+    ],
+)
+def test_fr32_a_heading_is_a_list_only_when_the_reply_word_comes_after_a_comma(heading, replies):
+    email = previous_email((heading, 2, ["Please call me back."]))
+    shown = [item.detail for item in screening.unused_replies(email, VoiceOfCustomer(), [])]
+    assert shown == (["Please call me back."] if replies else [])

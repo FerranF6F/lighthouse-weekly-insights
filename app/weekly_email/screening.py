@@ -264,6 +264,8 @@ def _reply_sections(previous: Asset) -> list[Section]:
 
 def _about_replies(heading: str) -> bool:
     """Whether a heading is about the replies, not one that only lists them among other things: the reply word comes
-    before any colon, and the heading lists nothing ("What readers replied", not "Results: opens, clicks, replies")."""
-    form = comparable(heading)
-    return bool(_REPLIES.search(form.split(":", 1)[0])) and "," not in form
+    before any colon and before any comma ("What readers replied" and "Replies, 21-28 Oct" are about replies;
+    "Results: opens, clicks, replies" and "Opens, clicks, replies" list them)."""
+    head = comparable(heading).split(":", 1)[0]
+    match = _REPLIES.search(head)
+    return match is not None and "," not in head[: match.start()]
