@@ -429,7 +429,7 @@ class ClaimFlag(Contract):
 
     part: DraftPartName
     index: int | None = None
-    sentence: str  # must be in the draft verbatim
+    sentence: str  # verbatim in the draft the second read read: the generated one, or an edited one at approval
     kind: Literal["promise", "comparison", "result", "product_fact"]
     reason: str
 
@@ -553,7 +553,7 @@ class ReviewPack(Contract):
     angles: list[Angle] = []
     draft: Draft | None = None
     checks: CheckResult | None = None
-    claim_flags: list[ClaimFlag] = []
+    claim_flags: list[ClaimFlag] = []  # every flag of the run, approval reads included: match them by sentence
     signals: list[Signal] = []
     error: str = ""  # why there is no draft, in plain words
 

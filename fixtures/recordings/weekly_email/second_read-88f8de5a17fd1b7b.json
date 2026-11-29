@@ -1,0 +1,19 @@
+{
+  "flags": [
+    {
+      "sentence": "Approval mode suggests rate changes alongside clear reasons, so you review and approve each update before it goes live.",
+      "kind": "product_fact",
+      "reason": "Claims an 'Approval mode' feature and functionality not supported by any approved proof point or key message."
+    },
+    {
+      "sentence": "Setting minimum and maximum rate guardrails ensures your system never moves outside your defined limits.",
+      "kind": "product_fact",
+      "reason": "Claims a rate guardrails feature that is not mentioned in the approved claims register."
+    },
+    {
+      "sentence": "This simple approach keeps your pricing decisions entirely hands-off while giving you complete peace of mind.",
+      "kind": "product_fact",
+      "reason": "Claims that pricing decisions become entirely hands-off, which goes beyond approved messages."
+    }
+  ]
+}

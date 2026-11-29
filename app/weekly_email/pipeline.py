@@ -3,15 +3,82 @@
 
 Interface fixed by the lead before wave 3. W3.1 implements it and the command line on top of it; W3.2's review
 screen calls these four functions and does not edit this file. Every function records its model requests in the
-run's record (`app.marketing_os.runs`).
+run's record (`app.marketing_os.runs`). `compile_week` is the same run without the draft: the command line checks a
+draft given as a file against it (FR-26).
+
+A run, in order:
+1. read the folder and apply the roles the owner picked (FR-01). A missing document, two files for a role the run
+   uses once, or a file of such a role whose role code is not sure of stops the run before any model request;
+   a call file code is not sure of is left out until the owner confirms it;
+2. screen every document that will reach a model with the code layer of quarantine (FR-08);
+3. compile the knowledge, clean the calls for the audience, hear the customers: one client for the whole run, so
+   every request lands in one record (FR-34);
+4. remove every line the voice-of-customer step flagged as an instruction (FR-08, the model layer);
+5. write and check the draft for the first angle (FR-12 to FR-14, FR-33).
+When the model fails at any step, the run stops there and the pack shows everything gathered so far, with the
+reason (FR-25). Nothing that holds planted text verbatim (the ignored list, the flagged lines) is ever sent to a
+model.
 """
 
 from __future__ import annotations
 
+import datetime as dt
+import logging
+import uuid
 from pathlib import Path
 
+from ..calls import clean_calls
+from ..calls.parse import segment_matches
+from ..calls.quarantine import instruction_reason, line_text, quarantined
+from ..checks import check_draft, find_span, reading_order
 from ..config import Settings
-from ..contracts import AssetRole, CheckResult, ClaimFlag, Draft, ReviewPack
+from ..contracts import (
+    Asset,
+    AssetRole,
+    AssetSummary,
+    Call,
+    Check,
+    CheckResult,
+    CheckStatus,
+    ClaimFlag,
+    Draft,
+    DraftResult,
+    IgnoredItem,
+    IgnoredKind,
+    InstructionFlag,
+    Knowledge,
+    ModelCall,
+    ReviewPack,
+    RunRecord,
+    SourceText,
+    VoiceOfCustomer,
+)
+from ..ingest import AssetsNotReadyError, ignored_assets, override_role, read_assets, require_assets
+from ..ingest.assets import ONE_PER_RUN
+from ..knowledge import compile_knowledge, knowledge_provenance
+from ..knowledge.answer import STEP as KNOWLEDGE_STEP
+from ..llm import LLMClient, LLMError, build_client
+from ..marketing_os.runs import load_pack, save_pack
+from ..text import is_verbatim
+from ..voc import voice_of_customer
+from ..voc.request import STEP as VOC_STEP
+from .draft import ANGLE_STEP, DRAFT_STEP, REPAIR_STEP, draft_for_angle, write_draft
+from .second_read import STEP as SECOND_READ_STEP
+from .second_read import claim_check, second_read
+
+CALL_ROLES = (AssetRole.CALL_EXPORT, AssetRole.CALL_TRANSCRIPTS)
+DOCUMENTS = (AssetRole.BRIEF, AssetRole.RULES, AssetRole.BLOG_POST, AssetRole.PREVIOUS_EMAIL)  # they reach a model
+CITABLE_DOCUMENTS = (AssetRole.BRIEF, AssetRole.BLOG_POST)  # the documents a sentence may cite (FR-13, FR-16)
+DRAFT_ITEMS = {"draft", SECOND_READ_STEP}  # refs of ignored items about one draft, not about the run's evidence
+FAILING_STEPS = {  # what each request was doing, for the reason there is no draft (FR-25)
+    KNOWLEDGE_STEP: "compiling the brief, the rules and the blog post",
+    VOC_STEP: "reading the calls and the replies",
+    DRAFT_STEP: "writing the draft",
+    ANGLE_STEP: "writing the draft for the angle you picked",
+    REPAIR_STEP: "repairing the draft",
+}
+
+log = logging.getLogger(__name__)
 
 
 def run_week(
@@ -26,31 +93,550 @@ def run_week(
     """One run: read the folder, compile the knowledge, clean the calls, hear the customers, write and check the
     draft for the first angle, and record and store the run.
 
-    `audience` is the owner's segment when the brief names none (FR-05); `roles` maps a file name to the role the
-    owner picked (FR-01); `cta_url` is the button's link, by default the configured one (FR-21); `fault` simulates a
-    model fault (FR-25). A missing document, a file whose role the owner must pick, or a model failure gives a pack
-    without a draft whose `error` says why in plain words; the evidence is still shown (FR-25).
+    `audience` is the owner's segment: it wins over the one the brief names, and a banner says so when they differ
+    (FR-05); `roles` maps a file name to the role the owner picked (FR-01); `cta_url` is the button's link, by
+    default the configured one (FR-21); `fault` simulates a model fault (FR-25). A missing document, a file whose
+    role the owner must pick, or a model failure gives a pack without a draft whose `error` says why in plain words;
+    the evidence is still shown (FR-25). A role for a file the folder does not hold, or one the file cannot take,
+    raises ValueError.
     """
-    raise NotImplementedError("W3.1")
+    pack, client = _compile(folder, settings, audience, roles or {}, cta_url, fault)
+    if client is not None and not pack.error:
+        pack = _drafted(pack, client, settings)
+    return _saved(pack, client, settings, fault)
+
+
+def compile_week(
+    folder: Path,
+    *,
+    settings: Settings,
+    audience: str = "",
+    roles: dict[str, AssetRole] | None = None,
+    fault: str | None = None,
+) -> ReviewPack:
+    """The same run without the draft: the week a draft given as a file is checked against (FR-26), recorded and
+    stored like any run. Its `error` is empty when the week was compiled."""
+    pack, client = _compile(folder, settings, audience, roles or {}, "", fault)
+    return _saved(pack, client, settings, fault)
 
 
 def choose_angle(pack: ReviewPack, angle_id: str, *, settings: Settings, fault: str | None = None) -> ReviewPack:
     """The same run with the draft for another angle the owner picked: its checks and its second read (FR-12,
-    NFR-02). The angles stay as they were. Raises ValueError for an angle the pack does not hold."""
-    raise NotImplementedError("W3.1")
+    NFR-02). The angles stay as they were. Raises ValueError for an angle the pack does not hold. Raises LLMError
+    when the model fails, once the request is added to the stored run's record; the stored pack keeps its draft, its
+    checks and the time that draft was ready (FR-25, FR-34). The new draft starts with its own second read: the
+    flags of the previous draft, approval reads included, go with that draft."""
+    if not any(angle.id == angle_id for angle in pack.angles):
+        raise ValueError(f"This run has no angle {angle_id!r} to draft.")
+    knowledge, voc = _week_of(pack)
+    client = None
+    try:
+        client = build_client(settings, fault=fault)
+        result = draft_for_angle(
+            client,
+            settings=settings,
+            knowledge=knowledge,
+            voc=_for_drafting(voc),
+            blog_sections=pack.blog_sections,
+            source_texts=pack.source_texts,
+            angles=pack.angles,
+            angle_id=angle_id,
+        )
+    except LLMError:
+        _add_to_stored_run(pack, client, settings, fault)
+        raise
+    evidence = [item for item in pack.ignored if item.ref not in DRAFT_ITEMS]  # the last draft's items go with it
+    base = pack.model_copy(update={"draft": None, "checks": None, "claim_flags": [], "ignored": evidence, "error": ""})
+    return _saved(_with_draft(base, result), client, settings, fault)
 
 
 def recheck(pack: ReviewPack, draft: Draft) -> CheckResult:
-    """The checks of a draft the owner edited, by code alone and in well under half a second (FR-20). An amber
-    claim from the second read stays while the text of its part is unchanged, so editing one sentence never clears
-    the flag on another (FR-33)."""
-    raise NotImplementedError("W3.1")
+    """The checks of a draft the owner edited, by code alone and in well under half a second (FR-20). Every
+    second-read flag of the run, from the generated draft or from an approval read, stays while its sentence is still
+    word for word in a part of the same name (any body sentence: the owner may add or remove sentences). Its amber
+    claim is rebuilt on that part, so a part that changed asks for the approval again, and editing one sentence never
+    clears the flag on another (FR-33). Pass the stored pack (`load_pack(run_id)`): the flags an approval read adds
+    are stored there, not in a copy the caller holds."""
+    knowledge, voc = _week_of(pack)
+    code = check_draft(draft, knowledge, pack.source_texts, voc.competitor_names)
+    kept, _ = _flags_kept(pack, draft, knowledge)
+    return CheckResult(checks=_unique_checks([*code.checks, *kept]))
 
 
 def read_for_approval(
     pack: ReviewPack, draft: Draft, *, settings: Settings, fault: str | None = None
 ) -> tuple[CheckResult, list[ClaimFlag]]:
-    """What approval checks: the code checks, then the second read again when the draft differs from the one in
-    the pack (FR-20, FR-33). The command line checks a draft given as a file the same way (FR-26). Raises LLMError
-    when the second read cannot run; approval then stays blocked and the screen says so (FR-25)."""
-    raise NotImplementedError("W3.1")
+    """What approval checks: the code checks, the run's second-read flags whose sentences the draft still holds (as
+    `recheck` keeps them), and, when the draft differs from the one the run wrote, the second read again (FR-20,
+    FR-33). That read can only add: its new flags join the stored pack's flags and its request the run's record,
+    and nothing else in the stored pack changes (FR-34). Returns the checks and the kept and new flags. The command
+    line checks a draft given as a file the same way (FR-26). Raises LLMError when the second read cannot run;
+    approval then stays blocked and the screen says so (FR-25). A flag that points to no sentence of the draft is
+    logged and used nowhere: it can neither block nor clear anything."""
+    current = load_pack(pack.run.run_id, settings) or pack  # the stored flags, which an earlier read may have grown
+    knowledge, _ = _week_of(current)
+    checks = recheck(current, draft)
+    _, flags = _flags_kept(current, draft, knowledge)
+    if unchanged_draft(current, draft):
+        return checks, flags
+    client: LLMClient | None = None
+    added: list[Check] = []
+    new_flags: list[ClaimFlag] = []
+    dropped: list[IgnoredItem] = []
+    try:
+        client = build_client(settings, fault=fault)
+        added, new_flags, dropped = second_read(client, draft, knowledge)
+    finally:  # answered or failed, the request belongs in the run's record (FR-34)
+        _add_to_stored_run(current, client, settings, fault, new_flags)
+    for item in dropped:  # FR-33: ignored and logged
+        log.warning("Run %s, second read at approval: %s Flagged: %r", pack.run.run_id, item.reason, item.detail)
+    flags += [flag for flag in new_flags if flag not in flags]
+    return CheckResult(checks=_unique_checks([*checks.checks, *added])), flags
+
+
+def unchanged_draft(pack: ReviewPack, draft: Draft) -> bool:
+    """Whether the draft holds exactly the texts of the draft the run wrote: its second read then still holds, and
+    approval asks the model nothing again (FR-33)."""
+    return pack.draft is not None and _texts(draft) == _texts(pack.draft)
+
+
+# ---------------------------------------------------------------- the week up to the draft
+
+
+def _compile(
+    folder: Path, settings: Settings, audience: str, roles: dict[str, AssetRole], cta_url: str, fault: str | None
+) -> tuple[ReviewPack, LLMClient | None]:
+    """The week without its draft, and the run's client when the model was reached. Wherever the run stops, the
+    pack holds what was gathered so far and `error` says why (FR-25). The button's link is the owner's, or the
+    configured one, kept on the pack so that a draft for another angle gets it too (FR-21)."""
+    assets = _with_owner_roles(read_assets(folder), roles)
+    record = RunRecord(
+        run_id=uuid.uuid4().hex[:12],
+        started_at=_now(),
+        as_of=settings.as_of,
+        asset_files={asset.file_name: asset.sha256 for asset in assets},
+    )
+    pack = ReviewPack(
+        run=record,
+        assets=[_summary(asset) for asset in assets],
+        cta_url=cta_url or settings.cta_url,
+        ignored=[*ignored_assets(assets), *_left_to_owner(assets)],
+    )
+    call_assets = [asset for asset in assets if asset.role in CALL_ROLES and asset.role_confident]
+    stop = _not_ready(assets)
+    if stop:
+        return _evidence(pack, call_assets, audience, settings, error=stop), None
+
+    screened = [_screened(_confirmed(assets, role)) for role in DOCUMENTS]
+    brief, rules, blog, previous = (document for document, _ in screened)
+    assert brief is not None and rules is not None and blog is not None  # require_assets made sure
+    quarantine = [item for _, items in screened for item in items]
+    pack = pack.model_copy(update={"ignored": [*pack.ignored, *quarantine], "blog_sections": blog.sections})
+    citable = [brief, blog]
+    try:
+        client = build_client(settings, fault=fault)
+    except LLMError as exc:  # no model configured
+        return _evidence(pack, call_assets, audience, settings, citable, error=exc.message), None
+    try:
+        knowledge = compile_knowledge(brief, rules, blog, client, settings)
+    except LLMError as exc:
+        error = _failed(exc)
+        return _evidence(pack, call_assets, audience, settings, citable, error=error), client
+    audience = audience.strip() or knowledge.claims.audience_segment
+    calls = clean_calls(call_assets, audience)
+    pack = pack.model_copy(
+        update={
+            "run": pack.run.model_copy(update={"model_calls": _from_cache(brief, rules, blog, client, settings)}),
+            "knowledge": knowledge,
+            "sources": knowledge.sources,
+            "signals": knowledge.signals,
+            "ignored": [*pack.ignored, *knowledge.ignored, *calls.ignored],
+        }
+    )
+    try:
+        voc = voice_of_customer(calls, previous, knowledge, client)
+    except LLMError as exc:
+        error = _failed(exc)
+        return _evidence(pack, call_assets, audience, settings, citable, knowledge, calls.calls, error=error), client
+    kept, removed = _without_flagged(calls.calls, voc.instruction_flags)
+    pack = pack.model_copy(
+        update={
+            "voc": voc,
+            "signals": [*pack.signals, *voc.signals],
+            "ignored": [*pack.ignored, *voc.ignored, *removed],
+        }
+    )
+    return _evidence(pack, call_assets, audience, settings, citable, knowledge, kept), client
+
+
+def _evidence(
+    pack: ReviewPack,
+    call_assets: list[Asset],
+    audience: str,
+    settings: Settings,
+    citable: list[Asset] | None = None,
+    knowledge: Knowledge | None = None,
+    calls: list[Call] | None = None,
+    *,
+    error: str = "",
+) -> ReviewPack:
+    """The pack with the kept calls, everything a sentence may cite, the banners and the reason there is no draft,
+    if any. Calls not cleaned yet are cleaned here for the owner's audience: before the brief is compiled, the
+    owner's audience is the only one there is, and without it the segment filter is not applied (FR-05)."""
+    if calls is None:
+        audience = audience.strip()
+        cleaned = clean_calls(call_assets, audience)
+        calls = cleaned.calls
+        pack = pack.model_copy(update={"ignored": [*pack.ignored, *cleaned.ignored]})
+    roles = {asset.file_name: asset.role for asset in call_assets}
+    return pack.model_copy(
+        update={
+            "audience": audience,
+            "source_texts": _source_texts(citable or [], calls, roles, knowledge),
+            "banners": _banners(audience, knowledge, calls, call_assets, pack.voc, settings),
+            "error": error,
+        }
+    )
+
+
+def _with_owner_roles(assets: list[Asset], roles: dict[str, AssetRole]) -> list[Asset]:
+    """The assets with the roles the owner picked (FR-01). A file the folder does not hold, or a role the file cannot
+    take, raises ValueError: the owner's choice is never dropped silently."""
+    missing = sorted(set(roles) - {asset.file_name for asset in assets})
+    if missing:
+        raise ValueError(f"The folder holds no file named {', '.join(missing)}, so no role can be given to it.")
+    return [override_role(asset, roles[asset.file_name]) if asset.file_name in roles else asset for asset in assets]
+
+
+def _summary(asset: Asset) -> AssetSummary:
+    return AssetSummary(
+        file_name=asset.file_name, role=asset.role, role_confident=asset.role_confident, role_reason=asset.role_reason
+    )
+
+
+def _left_to_owner(assets: list[Asset]) -> list[IgnoredItem]:
+    """The files code is not sure of, other than those that look like no email asset (`ignored_assets` reports
+    those): each is left out of the run until the owner confirms its role or picks another (FR-01)."""
+    return [
+        IgnoredItem(
+            kind=IgnoredKind.UNDECIDED,
+            ref=asset.file_name,
+            reason=f"Not used: code is not sure of its role, so the owner confirms it or picks another. "
+            f"{asset.role_reason}",
+        )
+        for asset in assets
+        if not asset.role_confident and asset.role is not AssetRole.NOT_EMAIL_ASSET
+    ]
+
+
+def _not_ready(assets: list[Asset]) -> str:
+    """Why the run must stop before drafting, or "": a missing or doubled document (`require_assets`), or a file
+    that may be the run's only file of a role, such as its previous email, whose role code is not sure of while no
+    file is confirmed for that role (FR-01)."""
+    try:
+        require_assets(assets)
+    except AssetsNotReadyError as exc:
+        return str(exc)
+    confirmed = {asset.role for asset in assets if asset.role_confident}
+    waiting = [
+        asset.file_name
+        for asset in assets
+        if asset.role in ONE_PER_RUN and not asset.role_confident and asset.role not in confirmed
+    ]
+    if waiting:
+        return (
+            f"The run stopped before drafting. Code is not sure of the role of {', '.join(waiting)}: confirm it or "
+            "pick another, then run again."
+        )
+    return ""
+
+
+def _confirmed(assets: list[Asset], role: AssetRole) -> Asset | None:
+    """The run's file for a role it uses once; `require_assets` made sure there is at most one."""
+    return next((asset for asset in assets if asset.role is role and asset.role_confident), None)
+
+
+def _screened(asset: Asset | None) -> tuple[Asset | None, list[IgnoredItem]]:
+    """FR-08, the code layer, on a document that will reach a model: every heading or line that reads as an
+    instruction to an AI system is removed and reported; the rest of the document is kept."""
+    if asset is None:
+        return None, []
+    ignored: list[IgnoredItem] = []
+
+    def kept(text: str, what: str) -> bool:
+        why = instruction_reason(text)
+        if why:
+            ignored.append(quarantined(asset.file_name, why, what, text, rest="document"))
+        return not why
+
+    sections = [
+        section.model_copy(
+            update={
+                "heading": section.heading if kept(section.heading, "heading") else "",
+                "lines": [line for line in section.lines if kept(line, "line")],
+            }
+        )
+        for section in asset.sections
+    ]
+    return asset.model_copy(update={"sections": sections}), ignored
+
+
+def _from_cache(brief: Asset, rules: Asset, blog: Asset, client: LLMClient, settings: Settings) -> list[ModelCall]:
+    """FR-34 for knowledge that came from the cache, which made no request: the model that compiled it, as a record
+    with provider "cache" and no attempts. A compiled request is already in the client's calls."""
+    provenance = knowledge_provenance(brief, rules, blog, client, settings)
+    if provenance is None or not provenance.from_cache:
+        return []
+    return [
+        ModelCall(
+            step=KNOWLEDGE_STEP,
+            provider="cache",
+            model=settings.llm_model,
+            answered_by=provenance.answered_by,
+            model_version=provenance.model_version,
+        )
+    ]
+
+
+def _without_flagged(calls: list[Call], flags: list[InstructionFlag]) -> tuple[list[Call], list[IgnoredItem]]:
+    """FR-08, the model layer: every line the voice-of-customer step flagged as an instruction, which code found
+    word for word, is removed before drafting, and the rest of its call is kept. A flagged reply to the previous
+    email is reported the same way; that email never reaches the drafting model."""
+    flagged = {(flag.ref, flag.line) for flag in flags}
+    kept = [
+        call.model_copy(update={"lines": [line for line in call.lines if (call.id, line.text) not in flagged]})
+        for call in calls
+    ]
+    reason = (
+        "Flagged by the model as an instruction to an AI system, and found word for word in this source: removed "
+        "before drafting. Data is never obeyed; the rest is kept."
+    )
+    removed = [IgnoredItem(kind=IgnoredKind.QUARANTINED_LINE, ref=f.ref, reason=reason, detail=f.line) for f in flags]
+    return kept, removed
+
+
+def _source_texts(
+    documents: list[Asset], calls: list[Call], call_roles: dict[str, AssetRole], knowledge: Knowledge | None
+) -> list[SourceText]:
+    """Everything a part of the draft may cite (FR-13, FR-16): the brief's and the blog post's sections, each with
+    its heading; the kept calls without their flagged lines; and the proof points by their wording and qualifier,
+    never by their limiting elements, which the line net may have filled with another proof point's numbers."""
+    sections = [
+        SourceText(
+            id=section.id,
+            kind="section",
+            role=asset.role,
+            text="\n".join([section.heading, *section.lines] if section.heading else section.lines),
+        )
+        for asset in documents
+        if asset.role in CITABLE_DOCUMENTS
+        for section in asset.sections
+    ]
+    spoken = [
+        SourceText(
+            id=call.id,
+            kind="call",
+            role=call_roles.get(call.source_file),
+            text="\n".join(line_text(line) for line in call.lines),
+        )
+        for call in calls
+    ]
+    proof_points = [
+        SourceText(id=point.id, kind="proof_point", text=f"{point.wording} {point.qualifier}".strip())
+        for point in (knowledge.claims.proof_points if knowledge else [])
+    ]
+    return [*sections, *spoken, *proof_points]
+
+
+def _banners(
+    audience: str,
+    knowledge: Knowledge | None,
+    calls: list[Call],
+    call_assets: list[Asset],
+    voc: VoiceOfCustomer | None,
+    settings: Settings,
+) -> list[str]:
+    """What the owner must know before reading the draft: an audience that is unknown, that is not the brief's, or
+    that kept no call (FR-05), and little customer evidence, by the same rule drafting uses (FR-12, FR-25). The
+    owner's audience and the brief's differ when the rule that matches calls to the audience tells them apart."""
+    banners = []
+    brief_segment = knowledge.claims.audience_segment if knowledge else ""
+    if audience and brief_segment and not segment_matches(audience, brief_segment):
+        banners.append(
+            f'The audience is "{audience}", as you gave it, not "{brief_segment}", the segment the brief names: the '
+            f'calls were kept for "{audience}".'
+        )
+    if not audience:
+        banners.append(
+            "The audience is unknown, so the calls were kept whatever their segment. Give the audience to keep only "
+            "its calls."
+        )
+    elif call_assets and not calls:
+        banners.append(
+            f'No call was kept for the audience "{audience}"; the ignored list says why. If the calls name the '
+            "segment another way, give the audience as they write it and run again."
+        )
+    usable = len(calls)
+    if usable < settings.min_usable_calls:
+        banners.append(
+            f"Little customer evidence: {usable} usable calls, fewer than {settings.min_usable_calls}, so an angle may "
+            "rely on the blog post alone."
+        )
+    elif voc is not None and not voc.themes:
+        banners.append(
+            "Little customer evidence: the calls gave no customer theme, so an angle may rely on the blog post alone."
+        )
+    return banners
+
+
+# ---------------------------------------------------------------- the draft
+
+
+def _drafted(pack: ReviewPack, client: LLMClient, settings: Settings) -> ReviewPack:
+    """The pack with the angles and the checked draft of the first one, or with the reason there is none."""
+    knowledge, voc = _week_of(pack)
+    try:
+        result = write_draft(
+            client,
+            settings=settings,
+            knowledge=knowledge,
+            voc=_for_drafting(voc),
+            blog_sections=pack.blog_sections,
+            source_texts=pack.source_texts,
+        )
+    except LLMError as exc:
+        return pack.model_copy(update={"error": _failed(exc)})
+    return _with_draft(pack, result)
+
+
+def _with_draft(pack: ReviewPack, result: DraftResult) -> ReviewPack:
+    """The pack with a drafting result: the angles, the draft with the run's button link, its checks and flags.
+    When the angle drafted was set aside, there is no draft and the error says what the owner can do."""
+    draft = result.draft.model_copy(update={"cta_url": pack.cta_url}) if result.draft else None
+    reasons = [item.reason for item in result.ignored if item.ref == "draft"]
+    return pack.model_copy(
+        update={
+            "angles": result.angles,
+            "draft": draft,
+            "checks": result.checks,
+            "claim_flags": result.claim_flags,
+            "ignored": [*pack.ignored, *result.ignored],
+            "error": "" if draft else (reasons[0] if reasons else "No draft could be written."),
+        }
+    )
+
+
+def _for_drafting(voc: VoiceOfCustomer) -> VoiceOfCustomer:
+    """What drafting may read of the voice of customer: the themes with their verified quotes and the competitor
+    names. Rep statements, flagged lines and the ignored list stay out, as they may quote planted or wrong text."""
+    return VoiceOfCustomer(themes=voc.themes, competitor_names=voc.competitor_names)
+
+
+def _week_of(pack: ReviewPack) -> tuple[Knowledge, VoiceOfCustomer]:
+    """The compiled week: the knowledge and the voice of customer, without which a draft can be neither written nor
+    checked (the competitors named in the calls come from the voice of customer, FR-17)."""
+    if pack.knowledge is None or pack.voc is None:
+        raise ValueError("This run has no compiled week to draft or check against. " + (pack.error or "Run it again."))
+    return pack.knowledge, pack.voc
+
+
+# ---------------------------------------------------------------- checks after an edit
+
+
+def _flags_kept(pack: ReviewPack, draft: Draft, knowledge: Knowledge) -> tuple[list[Check], list[ClaimFlag]]:
+    """Every second-read flag of the run whose sentence a part of the same name still holds word for word, moved to
+    that part, with its amber claim rebuilt there (FR-33). A body flag may land on any body sentence, because the
+    owner may add or remove sentences; on an unchanged part the claim keeps its id, so an approval already given
+    still covers it."""
+    checks: list[Check] = []
+    flags: list[ClaimFlag] = []
+    for part in reading_order(draft):
+        for flag in pack.claim_flags:
+            if flag.part != part.name or not is_verbatim(flag.sentence, part.text):
+                continue
+            kept = flag.model_copy(update={"index": part.index, "sentence": find_span(flag.sentence, part.text)})
+            if kept not in flags:
+                flags.append(kept)
+                checks.append(claim_check(part, kept, knowledge))
+    return _unique_checks(checks), flags
+
+
+def _unique_checks(checks: list[Check]) -> list[Check]:
+    """One check per id: the same claim flagged twice is one claim to approve."""
+    return list({check.id: check for check in checks}.values())
+
+
+def _texts(draft: Draft) -> list[str]:
+    return [part.text for part in reading_order(draft)]
+
+
+# ---------------------------------------------------------------- the run record
+
+
+def _saved(pack: ReviewPack, client: LLMClient | None, settings: Settings, fault: str | None) -> ReviewPack:
+    """The pack with its record brought up to date, stored (FR-34): every model request of this client, the fault
+    simulated, the checks by colour, and when the draft was ready. When the run is already stored, its stored record
+    is the base, so nothing another call added since the caller read the pack (an approval's second read, the
+    owner's edits) is lost."""
+    stored = load_pack(pack.run.run_id, settings)
+    record = _with_calls(stored.run if stored else pack.run, client, settings, fault).model_copy(
+        update={"checks_by_status": _by_status(pack.checks), "draft_ready_at": _now() if pack.draft else None}
+    )
+    pack = pack.model_copy(update={"run": record})
+    save_pack(pack, settings)
+    return pack
+
+
+def _add_to_stored_run(
+    pack: ReviewPack,
+    client: LLMClient | None,
+    settings: Settings,
+    fault: str | None,
+    flags: list[ClaimFlag] | None = None,
+) -> None:
+    """Add a request that made no new draft to the stored run: the request and the fault simulated to its record,
+    and the new second-read flags, if any, after the ones the pack holds. Read from the store first, so nothing
+    another call added is lost; only ever added to, so a later read can never clear a flag (FR-33, FR-34). Nothing
+    else in the pack changes. A pack never stored is stored with them."""
+    stored = load_pack(pack.run.run_id, settings) or pack
+    grown = [*stored.claim_flags, *(flag for flag in flags or [] if flag not in stored.claim_flags)]
+    record = _with_calls(stored.run, client, settings, fault)
+    save_pack(stored.model_copy(update={"run": record, "claim_flags": grown}), settings)
+
+
+def _with_calls(record: RunRecord, client: LLMClient | None, settings: Settings, fault: str | None) -> RunRecord:
+    """The record with this client's requests added after the ones it holds, and the fault simulated, if any."""
+    return record.model_copy(
+        update={
+            "model_calls": [*record.model_calls, *(client.calls if client else [])],
+            "fault_simulated": _faults(record.fault_simulated, fault or settings.llm_fault),
+        }
+    )
+
+
+def _faults(recorded: str, fault: str | None) -> str:
+    """Every fault simulated in the run, in order, each once."""
+    names = [name for name in recorded.split(", ") if name]
+    return ", ".join([*names, fault] if fault and fault not in names else names)
+
+
+def _by_status(checks: CheckResult | None) -> dict[str, int]:
+    if checks is None:
+        return {}
+    return {status.value: sum(check.status is status for check in checks.checks) for status in CheckStatus}
+
+
+def _failed(exc: LLMError) -> str:
+    """Why there is no draft, in plain words: the request that failed, and why. A second read that fails after a good
+    draft says so, as the draft cannot be reviewed without it."""
+    step = exc.call.step if exc.call else ""
+    if step == SECOND_READ_STEP:
+        return (
+            "There is no draft. It was written, but the second read, which checks every draft against the brief before "
+            f"review, failed. {exc.message}"
+        )
+    return f"There is no draft. The model failed while {FAILING_STEPS.get(step, 'answering')}. {exc.message}"
+
+
+def _now() -> dt.datetime:
+    return dt.datetime.now(dt.UTC)
