@@ -169,6 +169,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         Anything red, any claim its owner has not approved, or a second read that cannot run keeps approval blocked
         (FR-20, FR-25). Otherwise the export, with tracked links, and the record of the owner's edits (FR-23, FR-34)."""
         pack = stored_pack(run_id)
+        if pack.run.approved_at is not None:  # one approval per run: its record is kept as it was made
+            raise HTTPException(
+                409,
+                f"This run was already approved, at {pack.run.approved_at:%H:%M} UTC on {pack.run.approved_at:%d %B}. "
+                "Start a new run to send another version.",
+            )
         draft = owners_draft(pack, texts)
         try:
             result, _flags = pipeline.read_for_approval(pack, draft, settings=settings)

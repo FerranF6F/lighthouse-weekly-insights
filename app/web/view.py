@@ -115,6 +115,7 @@ def pack_view(pack: ReviewPack) -> dict[str, Any]:
         "as_of": pack.run.as_of.isoformat(),
         "audience": pack.audience,
         "cta_url": pack.cta_url,
+        "approved_at": pack.run.approved_at.isoformat() if pack.run.approved_at else "",
         "error": pack.error,
         "banners": pack.banners,
         "assets": [

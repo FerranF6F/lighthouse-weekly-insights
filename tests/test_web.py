@@ -199,7 +199,11 @@ class Backend:
         self.approvals.append((run_id, edits, approved_at))
         run = self.packs[run_id].run
         minutes = (approved_at - run.draft_ready_at).total_seconds() / 60
-        return run.model_copy(update={"owner_edits": edits, "approved_at": approved_at, "minutes_to_approval": minutes})
+        record = run.model_copy(
+            update={"owner_edits": edits, "approved_at": approved_at, "minutes_to_approval": minutes}
+        )
+        self.packs[run_id] = self.packs[run_id].model_copy(update={"run": record})  # the record is stored
+        return record
 
 
 def second_read_check(part, sentence: str) -> Check:
@@ -734,6 +738,17 @@ def test_fr34_the_owners_edits_and_the_approval_time_are_recorded(client, backen
     assert [edit["part"] for edit in answer["edits"]] == ["subject", "body"]
     assert answer["minutes_to_approval"] > 0
     assert backend.saved == []  # the record is kept by the run records, never by writing the pack back
+
+
+def test_fr34_a_run_approved_once_is_not_approved_or_recorded_again(client, backend, settings):
+    approved_answer(client, settings, texts(body={9: "Try it."}))
+    reads = len(backend.approval_drafts)
+
+    again = client.post("/api/runs/run-1/approve", json=texts(body={9: "Try it now."}))
+
+    assert again.status_code == 409 and again.json()["detail"].startswith("This run was already approved")
+    assert len(backend.approvals) == 1 and len(backend.approval_drafts) == reads
+    assert client.get("/api/runs/run-1").json()["pack"]["approved_at"]
 
 
 def test_fr34_an_unchanged_draft_records_no_edits():
