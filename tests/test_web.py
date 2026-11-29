@@ -38,7 +38,7 @@ from app.contracts import (
     VoiceOfCustomer,
 )
 from app.ingest.readers import read_asset
-from app.llm.errors import LLMUnavailableError
+from app.llm.errors import LLMNotConfiguredError, LLMUnavailableError
 from app.marketing_os import approvals, runs
 from app.marketing_os.store import connect
 from app.web import folders
@@ -142,7 +142,7 @@ class Backend:
     approvals: list[tuple[str, list[OwnerEdit], dt.datetime]] = field(default_factory=list)
     saved: list[str] = field(default_factory=list)  # packs the screen wrote back: must stay empty
     angle_fails: bool = False
-    second_read_fails: bool = False
+    second_read_error: Exception | None = None
 
     def run_week(self, folder: Path, *, settings, audience="", roles=None, cta_url="", fault=None) -> ReviewPack:
         self.run_calls.append({"folder": folder, "audience": audience, "roles": roles, "cta_url": cta_url})
@@ -175,8 +175,8 @@ class Backend:
     def read_for_approval(self, pack: ReviewPack, draft: Draft, *, settings, fault=None):
         """The code checks, and a second read that flags one paraphrased promise when the owner wrote it."""
         self.approval_drafts.append(draft)
-        if self.second_read_fails:
-            raise LLMUnavailableError("The model did not answer, and neither did the fallback model.")
+        if self.second_read_error:
+            raise self.second_read_error
         flags = [
             ClaimFlag(
                 part=part.name, index=part.index, sentence=SECOND_READ_SENTENCE, kind="promise", reason="A promise."
@@ -663,14 +663,27 @@ def test_fr33_a_second_read_that_cannot_run_keeps_the_draft_blocked(client, back
     run_id = screen["pack"]["run_id"]
     client.post(f"/api/runs/{run_id}/ask", json={"check_id": amber_id(screen["checks"]), "texts": texts()})
     approve_all(settings)
-    backend.second_read_fails = True
+    backend.second_read_error = LLMUnavailableError("The model did not answer, and neither did the fallback model.")
 
     response = client.post(f"/api/runs/{run_id}/approve", json=texts(body={9: "A short habit adds up."}))
 
     assert response.status_code == 503 and response.json()["approved"] is False
     assert response.json()["message"].startswith("Approval stays blocked: the second read of your edited draft")
-    assert "neither did the fallback model" in response.json()["message"]
+    assert response.json()["message"].endswith("neither did the fallback model. Try again in a minute.")
     assert backend.approvals == []
+
+
+def test_fr33_without_a_model_approval_stays_blocked_without_asking_to_wait(client, backend, settings):
+    screen = start(client)
+    run_id = screen["pack"]["run_id"]
+    client.post(f"/api/runs/{run_id}/ask", json={"check_id": amber_id(screen["checks"]), "texts": texts()})
+    approve_all(settings)
+    backend.second_read_error = LLMNotConfiguredError("No model is configured: GEMINI_API_KEY is not set.")
+
+    response = client.post(f"/api/runs/{run_id}/approve", json=texts(body={9: "A short habit adds up."}))
+
+    assert response.status_code == 503 and "GEMINI_API_KEY is not set." in response.json()["message"]
+    assert "Try again" not in response.json()["message"] and backend.approvals == []
 
 
 # ---------------------------------------------------------------- approve and export (FR-23, FR-34)

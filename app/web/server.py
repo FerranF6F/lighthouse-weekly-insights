@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict
 from ..config import Settings
 from ..contracts import AssetRole, CheckResult, Draft, ReviewPack
 from ..llm import LLMError
+from ..llm.errors import LLMUnavailableError
 from ..marketing_os import approvals, runs
 from ..weekly_email import pipeline
 from . import folders
@@ -174,8 +175,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except LLMError as error:
             message = (
                 "Approval stays blocked: the second read of your edited draft could not run, so claims that patterns "
-                f"miss have not been looked for. {error.message} Try again in a minute."
+                f"miss have not been looked for. {error.message}"
             )
+            if isinstance(error, LLMUnavailableError):  # the model was busy or slow: it may answer later
+                message += " Try again in a minute."
             checks = checks_for(run_id, pipeline.recheck(stored_pack(run_id), draft))
             return JSONResponse({"approved": False, "message": message, "checks": checks}, status_code=503)
         checks = checks_for(run_id, result)
