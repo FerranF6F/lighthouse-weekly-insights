@@ -44,8 +44,8 @@ FLAGGED = (
     "in this source: removed before drafting. Data is never obeyed; the rest is kept."
 )
 UNUSED_REPLY = (
-    "A reply to the previous email, read and not used: it asks for no action and contradicts nothing in the brief. "
-    "Read it in case it needs a person."
+    "A reply to the previous email, read and not used: the model found in it no request for action, no contradiction "
+    "of the brief and no instruction. Read it in case it needs a person."
 )
 _REPLIES = re.compile(r"\b(?:repl(?:y|ies|ied)|responses?)\b")  # how English names the replies to an email
 
