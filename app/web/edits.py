@@ -1,12 +1,16 @@
 """Step 7 · The review screen: the owner's edits to the draft (FR-20, FR-23, FR-24, FR-34).
 
 The screen sends only the texts of the parts. The draft is rebuilt here from the generated one, so the sources each
-part cites, the angle and the button's link always come from the run, never from the browser. Comparing the owner's
+part cites, the angle and the button's link always come from the run, never from the browser. The texts name the
+draft they were written on (its angle and a fingerprint of its generated texts), so texts written on an earlier draft
+of the run are refused instead of being checked against sources the owner never saw. Comparing the owner's
 draft with the generated one gives the edits that approval records; the sentence a check is about, with its sources,
 is what an approval request carries.
 """
 
 from __future__ import annotations
+
+import hashlib
 
 from pydantic import BaseModel, ConfigDict
 
@@ -14,10 +18,12 @@ from ..contracts import Check, Draft, OwnerEdit
 
 
 class DraftTexts(BaseModel):
-    """The text of every part of the draft, as the owner left it on the screen."""
+    """The text of every part of the draft, as the owner left it on the screen, and the draft it was written on."""
 
     model_config = ConfigDict(extra="forbid")
 
+    angle_id: str  # the angle of the draft the screen showed
+    draft_key: str  # `draft_key` of the draft the screen showed
     subject: str
     preview: str
     greeting: str
@@ -26,9 +32,25 @@ class DraftTexts(BaseModel):
     sign_off: str
 
 
+class StaleDraftError(ValueError):
+    """Texts written on another draft of the run than the stored one."""
+
+
+def draft_key(draft: Draft) -> str:
+    """A fingerprint of a generated draft's texts: a new draft of the run, even for the same angle, has another."""
+    parts = [draft.subject.text, draft.preview.text, draft.greeting, *(s.text for s in draft.body), draft.cta.text]
+    return hashlib.sha256("\x1f".join([*parts, draft.sign_off]).encode("utf-8")).hexdigest()[:16]
+
+
 def owner_draft(generated: Draft, texts: DraftTexts) -> Draft:
-    """The generated draft with the owner's texts. The owner edits sentences; adding or removing one is not part of
-    the review, so a different number of body sentences raises ValueError."""
+    """The generated draft with the owner's texts. Raises StaleDraftError when the texts were written on another
+    draft of the run. The owner edits sentences; adding or removing one is not part of the review, so a different
+    number of body sentences raises ValueError."""
+    if texts.angle_id != generated.angle_id or texts.draft_key != draft_key(generated):
+        raise StaleDraftError(
+            "This draft changed since the page showed it, for example because another angle was drafted. "
+            "Reload the page to see the current draft; your last edits were not used."
+        )
     if len(texts.body) != len(generated.body):
         raise ValueError(
             f"The draft has {len(generated.body)} body sentences and the edit sent {len(texts.body)}. "
@@ -52,6 +74,8 @@ def owner_draft(generated: Draft, texts: DraftTexts) -> Draft:
 def draft_texts(draft: Draft) -> DraftTexts:
     """The texts of a draft, as the screen shows them."""
     return DraftTexts(
+        angle_id=draft.angle_id,
+        draft_key=draft_key(draft),
         subject=draft.subject.text,
         preview=draft.preview.text,
         greeting=draft.greeting,

@@ -26,7 +26,7 @@ from ..llm import LLMError
 from ..marketing_os import approvals, runs
 from ..weekly_email import pipeline
 from . import folders
-from .edits import DraftTexts, owner_draft, owner_edits, sentence_of
+from .edits import DraftTexts, StaleDraftError, owner_draft, owner_edits, sentence_of
 from .export import hubspot_export
 from .view import checks_view, pack_view
 
@@ -63,6 +63,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(409, pack.error or "This run has no draft to check.")
         try:
             return owner_draft(pack.draft, texts)
+        except StaleDraftError as error:
+            raise HTTPException(409, str(error)) from error
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
 

@@ -536,6 +536,32 @@ def test_fr20_the_browser_sends_only_texts_and_cannot_change_sources_or_sentence
     assert client.post("/api/runs/no-such-run/check", json=texts()).status_code == 404
 
 
+def test_fr20_texts_written_on_another_draft_of_the_run_are_refused(client, backend):
+    run_id = start(client)["pack"]["run_id"]
+    written_on_first = texts()
+    client.post(f"/api/runs/{run_id}/angle", json={"angle_id": "A2"})  # another tab, or a slow angle choice
+
+    checked = client.post(f"/api/runs/{run_id}/check", json=written_on_first)
+    asked = client.post(f"/api/runs/{run_id}/ask", json={"check_id": "any", "texts": written_on_first})
+    approved = client.post(f"/api/runs/{run_id}/approve", json=written_on_first)
+
+    assert {checked.status_code, asked.status_code, approved.status_code} == {409}
+    assert checked.json()["detail"].startswith("This draft changed since the page showed it")
+    assert backend.approvals == [] and backend.approval_drafts == []
+
+
+def test_fr20_texts_for_the_same_angle_drafted_again_are_refused(client, backend):
+    run_id = start(client)["pack"]["run_id"]
+    stored = backend.packs[run_id]
+    redrafted = stored.draft.model_copy(update={"greeting": "Hello {{first_name}},"})  # the same angle, a new draft
+    backend.packs[run_id] = stored.model_copy(update={"draft": redrafted})
+
+    response = client.post(f"/api/runs/{run_id}/check", json=texts())
+
+    assert response.status_code == 409
+    assert client.post(f"/api/runs/{run_id}/check", json={**texts(), "angle_id": None}).status_code == 422
+
+
 # ---------------------------------------------------------------- Ask PMM (FR-24)
 
 

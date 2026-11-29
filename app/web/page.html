@@ -214,7 +214,7 @@ function setStatus(id, text, isError = false) {
 function setBusy(busy) {
   state.busy = busy;
   for (const id of ["generate", "rerun"]) $(id).disabled = busy;
-  document.querySelectorAll(".angle input").forEach((input) => { input.disabled = busy; });
+  document.querySelectorAll(".angle input, #draft textarea").forEach((input) => { input.disabled = busy; });
   if (busy) $("approve").disabled = true;
   else if (state.checks) $("approve").disabled = state.checks.blocked;
 }
@@ -271,6 +271,8 @@ async function run(form) {
 
 function showScreen(data) {
   const pack = data.pack;
+  clearTimeout(state.timer);
+  state.sequence++;  // a re-check still on its way belongs to the draft being replaced: it is not shown
   state.pack = pack;
   state.texts = pack.draft ? draftTexts(pack.draft) : null;
   location.hash = `run=${encodeURIComponent(pack.run_id)}&folder=${encodeURIComponent(state.folder)}`;
@@ -290,8 +292,10 @@ function showScreen(data) {
   renderChecks(data.checks);
 }
 
+// The texts name the draft they were written on, so the server refuses them on any other draft of the run.
 function draftTexts(draft) {
   return {
+    angle_id: draft.angle_id, draft_key: draft.key,
     subject: draft.subject.text, preview: draft.preview.text, greeting: draft.greeting,
     body: draft.body.map((part) => part.text), cta: draft.cta.text, sign_off: draft.sign_off,
   };

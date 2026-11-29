@@ -26,6 +26,7 @@ from ..contracts import (
     ReviewPack,
     SourceText,
 )
+from .edits import draft_key
 
 STATUS_ORDER = {CheckStatus.RED: 0, CheckStatus.AMBER: 1, CheckStatus.WARNING: 2, CheckStatus.GREEN: 3}
 STATUS_WORDS = {
@@ -189,6 +190,7 @@ def _draft(draft: Draft, source_texts: list[SourceText]) -> dict[str, Any]:
 
     return {
         "angle_id": draft.angle_id,
+        "key": draft_key(draft),
         "subject": part(draft.subject),
         "preview": part(draft.preview),
         "greeting": draft.greeting,
