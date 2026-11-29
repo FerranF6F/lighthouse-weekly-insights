@@ -14,7 +14,18 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from fastapi.testclient import TestClient
 
-from app.contracts import ApprovalRequest, Check, CheckStatus, Draft, DraftPart, ReviewPack, RunRecord
+from app.contracts import (
+    ApprovalRequest,
+    AssetRole,
+    Check,
+    CheckResult,
+    CheckStatus,
+    Draft,
+    DraftPart,
+    ReviewPack,
+    RunRecord,
+    SourceInfo,
+)
 from app.marketing_os import approvals, runs
 from app.web.edits import draft_texts
 from app.web.server import create_app
@@ -24,6 +35,14 @@ from .checks_kit import BRIEF_OWNER
 from .conftest import KIT_AS_OF, KIT_DIR, fast_settings
 
 STARTED = dt.datetime(2026, 11, 27, 9, 0, tzinfo=dt.UTC)
+KIT_OWNERS = {  # the owner of each source of the kit, as its brief and config/sources.toml name them
+    AssetRole.BRIEF: BRIEF_OWNER,
+    AssetRole.RULES: "",
+    AssetRole.BLOG_POST: "Content",
+    AssetRole.CALL_TRANSCRIPTS: "Sales enablement",
+    AssetRole.CALL_EXPORT: "Sales enablement",
+    AssetRole.PREVIOUS_EMAIL: "Demand Generation",
+}
 
 
 @pytest.fixture
@@ -49,14 +68,31 @@ def a_draft() -> Draft:
 
 
 def store_run(
-    settings, run_id: str = "run-1", *, minutes: int = 0, audience: str = "Independents", error: str = ""
+    settings,
+    run_id: str = "run-1",
+    *,
+    minutes: int = 0,
+    audience: str = "Independents",
+    error: str = "",
+    sources: dict[AssetRole, str] | None = None,
+    approvers: tuple[str, ...] = (),
 ) -> ReviewPack:
-    """A stored run, as the pipeline leaves it: with a draft, or without one and the reason."""
+    """A stored run, as the pipeline leaves it: with a draft, or without one and the reason. `sources` gives the owner
+    of each source the run read, `approvers` the approver of each amber claim of its draft."""
     started = STARTED + dt.timedelta(minutes=minutes)
+    ambers = [
+        Check(id=f"amber-{n}", requirement="FR-18", status=CheckStatus.AMBER, part="body", reason="New.", approver=name)
+        for n, name in enumerate(approvers)
+    ]
     pack = ReviewPack(
         run=RunRecord(run_id=run_id, started_at=started, as_of=KIT_AS_OF, draft_ready_at=None if error else started),
         audience=audience,
+        sources=[
+            SourceInfo(role=role, file_name=f"{role}.docx", owner=owner, used_by=["weekly_email"])
+            for role, owner in (sources or {}).items()
+        ],
         draft=None if error else a_draft(),
+        checks=None if error else CheckResult(checks=ambers),
         error=error,
     )
     runs.save_pack(pack, settings)
@@ -154,6 +190,8 @@ def test_fr27_after_an_ask_pmm_demand_generation_sees_the_draft_waiting_on_pmm(c
         ],
         "updated_at": item["updated_at"],
         "link": "/#run=run-1",
+        "role": "owner",  # the team works on the app
+        "role_words": "",
     }
 
 
@@ -226,16 +264,93 @@ def test_fr27_a_run_id_is_quoted_in_its_link(client, settings):
     assert item["link"] == "/#run=run%201%26x"
 
 
-def test_fr27_a_team_that_does_not_see_the_email_app_gets_no_email_items(client, settings):
-    store_run(settings)
+def test_fr27_a_team_with_no_part_in_a_run_does_not_see_it(client, settings):
+    store_run(settings, sources=KIT_OWNERS, approvers=(BRIEF_OWNER,))
     ask(settings, BRIEF_OWNER)
 
-    assert my_work(client, "product_marketing")["items"] == []
     assert my_work(client, "field_marketing") == {
         "team": {"id": "field_marketing", "name": "Field Marketing"},
         "items": [],
         "for_you": [],
     }
+
+
+# ---------------------------------------------------------------- My work: read-only, for approvers and source owners
+
+
+def test_fr27_pmm_sees_the_run_read_only_as_an_approver_after_an_ask(client, settings):
+    store_run(settings)
+    ask(settings, BRIEF_OWNER)
+
+    (owners,) = my_work(client, "demand_generation")["items"]
+    (item,) = my_work(client, "product_marketing")["items"]
+
+    assert (item["role"], item["role_words"]) == ("approver", "You approve its claims")
+    assert {**item, "role": "owner", "role_words": ""} == owners  # the same run and link: only the role differs
+
+
+def test_fr27_an_amber_claim_shows_the_run_to_its_approver_before_anyone_asks(client, settings):
+    store_run(settings, approvers=("Product Marketing (Guesthouses)",))
+
+    (item,) = my_work(client, "product_marketing")["items"]
+
+    assert (item["status"], item["role"], item["role_words"]) == ("draft_ready", "approver", "You approve its claims")
+
+
+def test_fr27_an_approver_still_sees_the_run_after_deciding_and_after_approval(client, settings):
+    store_run(settings)
+    approvals.decide(ask(settings, BRIEF_OWNER).id, "approved", settings)
+    runs.record_approval("run-1", [], dt.datetime.now(dt.UTC), settings)
+
+    (item,) = my_work(client, "product_marketing")["items"]
+
+    assert (item["status"], item["role"]) == ("approved", "approver")
+
+
+def test_fr27_the_owner_of_a_source_the_run_reads_sees_it_read_only(client, settings):
+    store_run(settings, sources=KIT_OWNERS)
+
+    (sales,) = my_work(client, "sales_enablement")["items"]
+    (content,) = my_work(client, "brand_content")["items"]
+    (pmm,) = my_work(client, "product_marketing")["items"]
+
+    assert (sales["role"], sales["role_words"]) == ("source_owner", "It reads your call transcripts and call export")
+    assert (content["role"], content["role_words"]) == ("source_owner", "It reads your blog post")
+    assert (pmm["role"], pmm["role_words"]) == ("source_owner", "It reads your brief")
+    assert my_work(client, "hospitality_research")["items"] == []
+
+
+def test_fr27_a_team_that_approves_and_owns_a_source_is_an_approver_and_says_both(client, settings):
+    store_run(settings, sources=KIT_OWNERS, approvers=(BRIEF_OWNER,))
+
+    (item,) = my_work(client, "product_marketing")["items"]
+
+    assert (item["role"], item["role_words"]) == ("approver", "You approve its claims; it reads your brief")
+
+
+def test_fr27_the_team_that_works_on_the_app_sees_it_as_owner_whatever_else_it_owns(client, settings):
+    store_run(settings, sources=KIT_OWNERS, approvers=("Demand Generation",))
+
+    (item,) = my_work(client, "demand_generation")["items"]
+
+    assert (item["role"], item["role_words"]) == ("owner", "")
+
+
+def test_fr27_a_source_with_no_owner_or_an_unknown_one_shows_the_run_to_nobody(client, settings):
+    store_run(settings, sources={AssetRole.RULES: "", AssetRole.BLOG_POST: "Lifecycle Marketing"})
+
+    for team in ("product_marketing", "sales_enablement", "brand_content", "hospitality_research", "field_marketing"):
+        assert my_work(client, team)["items"] == []
+
+
+def test_fr27_read_only_items_follow_the_runs_newest_first(client, settings):
+    store_run(settings, "run-old", minutes=0, sources={AssetRole.CALL_EXPORT: "Sales enablement"})
+    store_run(settings, "run-none", minutes=10)
+    store_run(settings, "run-new", minutes=30, sources={AssetRole.CALL_EXPORT: "Sales enablement"})
+
+    items = my_work(client, "sales_enablement")["items"]
+
+    assert [item["run_id"] for item in items] == ["run-new", "run-old"]
 
 
 # ---------------------------------------------------------------- My work: what waits on the team itself
@@ -396,8 +511,23 @@ def test_fr27_on_the_kit_an_ask_pmm_reaches_both_teams_my_work(client, settings)
     assert asked.status_code == 200, asked.text
 
     (item,) = my_work(client, "demand_generation")["items"]
-    (entry,) = my_work(client, "product_marketing")["for_you"]
+    pmm = my_work(client, "product_marketing")
+    (entry,) = pmm["for_you"]
+    (approver,) = pmm["items"]
+    (source_owner,) = my_work(client, "sales_enablement")["items"]
 
-    assert (item["title"], item["status"]) == (f"Weekly Insights · {pack.audience}", "waiting_on_others")
+    assert (item["title"], item["status"], item["role"]) == (
+        f"Weekly Insights · {pack.audience}",
+        "waiting_on_others",
+        "owner",
+    )
     assert item["status_words"] == "Draft ready · 1 approval waiting on Product Marketing"
     assert (entry["count"], entry["link"]) == (1, f"/inbox#owner={BRIEF_OWNER.replace(' ', '%20')}")
+    assert (approver["run_id"], approver["role"], approver["role_words"]) == (
+        run_id,
+        "approver",
+        "You approve its claims; it reads your brief",
+    )
+    assert (source_owner["run_id"], source_owner["role"]) == (run_id, "source_owner")
+    assert source_owner["role_words"].startswith("It reads your call")
+    assert my_work(client, "field_marketing")["items"] == []
