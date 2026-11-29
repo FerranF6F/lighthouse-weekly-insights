@@ -564,7 +564,7 @@ def test_fr20_each_edit_is_checked_again(client):
     checks = client.post(f"/api/runs/{run_id}/check", json=texts(body={0: "A revolutionary way to price."})).json()
 
     red = [check for check in checks["checks"] if check["status"] == "red"]
-    assert [(check["requirement"], check["part_label"]) for check in red] == [("FR-19", "Body sentence 1")]
+    assert [(check["requirement"], check["part_label"]) for check in red] == [("FR-19", "Sentence 1")]
     assert checks["blocked"] and checks["approve_label"].startswith("Approve and export: blocked, 1 red check to fix")
 
 
@@ -1034,7 +1034,7 @@ def test_fr33_approval_reads_the_owners_draft_and_a_new_claim_blocks_and_can_be_
     asked = client.post(f"/api/runs/{run_id}/ask", json={"check_id": new_claim["id"], "texts": edited})
 
     assert backend.approval_drafts[-1].body[9].text == SECOND_READ_SENTENCE
-    assert blocked.status_code == 409 and new_claim["blocks"] and new_claim["part_label"] == "Body sentence 10"
+    assert blocked.status_code == 409 and new_claim["blocks"] and new_claim["part_label"] == "Sentence 10"
     assert asked.status_code == 200 and asked.json()["request"]["sentence"] == SECOND_READ_SENTENCE
     assert backend.approvals == []
 
@@ -1063,7 +1063,7 @@ def test_fr33_a_flag_an_approval_read_stored_shows_after_a_reload(client, backen
     checks = client.get(f"/api/runs/{run_id}").json()["checks"]
 
     claim = next(check for check in checks["checks"] if check["requirement"] == "FR-33")
-    assert (claim["status"], claim["part_label"], claim["blocks"]) == ("amber", "Body sentence 4", True)
+    assert (claim["status"], claim["part_label"], claim["blocks"]) == ("amber", "Sentence 4", True)
     assert checks["blocked"] and checks["approve_label"] != "Approve and export"
 
 

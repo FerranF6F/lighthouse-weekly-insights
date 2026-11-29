@@ -79,8 +79,8 @@ def _capitals(subject: Part, allowed: bool) -> list[Check]:
             "word in capitals",
             WARNING,
             traced(subject.text, kept, m.start(), m.end())[0],
-            f'"{m.group(0)}" is written in capitals, and the rules do not allow all caps: code cannot tell an acronym '
-            "from shouting.",
+            f'"{m.group(0)}" is written in capitals, and the rules do not allow all caps: the app cannot tell an '
+            "acronym from shouting.",
             f'Check the capitals: write "{m.group(0)}" in normal case, unless it is an acronym.',
         )
         for m in shouting
@@ -166,6 +166,6 @@ def _button(button: Part, starts_with_verb: bool) -> list[Check]:
     first = traced(button.text, kept, word.start(), word.end())[0]
     if word.group(0).casefold() in BUTTON_VERBS:
         return [make_check(button, "FR-15", "button", GREEN, first, f'The button starts with the verb "{first}".')]
-    reason = f'The rules ask for a button that starts with a verb, and code does not know "{first}" as one.'
+    reason = f'The rules ask for a button that starts with a verb, and the app does not know "{first}" as one.'
     next_step = "Please check that the button starts with a verb."
     return [make_check(button, "FR-15", "button", WARNING, first, reason, next_step)]

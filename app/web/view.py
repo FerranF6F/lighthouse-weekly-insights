@@ -1,11 +1,14 @@
 """Step 7 · The review screen: what the screen shows, in plain words (FR-01, FR-05, FR-12, FR-20, FR-22, FR-24,
-FR-30).
+FR-30, NFR-07).
 
 The page is a thin renderer: everything it shows is put together here from the review pack, the checks of the
 owner's current draft and the approval requests, so what the owner sees can be tested without a browser. The words
 come from the pack (every check carries its reason and next step); this module only labels, groups and counts. The
 one exception is an amber claim its owner decided on in the approvals inbox: approved, it is shown green; rejected,
 it says so and asks for a rewrite (FR-30).
+
+No requirement id reaches the screen (NFR-07): each check is shown under a plain title for its kind ("Numbers and
+proof points"), the groups that block approval first. The ids stay in the JSON, for the command line and the tests.
 """
 
 from __future__ import annotations
@@ -35,9 +38,27 @@ from .edits import draft_key, sentence_of
 STATUS_ORDER = {CheckStatus.RED: 0, CheckStatus.AMBER: 1, CheckStatus.WARNING: 2, CheckStatus.GREEN: 3}
 STATUS_WORDS = {
     CheckStatus.RED: "Must change",
-    CheckStatus.AMBER: "Needs its owner's approval",
-    CheckStatus.WARNING: "Check it (does not block)",
-    CheckStatus.GREEN: "OK",
+    CheckStatus.AMBER: "Needs approval",
+    CheckStatus.WARNING: "Check it",
+    CheckStatus.GREEN: "Passes",
+}
+CHECK_TITLES = {  # the plain title each kind of check is shown under, in the order the screen lists them
+    "FR-17": "Promises, roadmap and competitors",
+    "FR-16": "Numbers and proof points",
+    "FR-18": "Product facts",
+    "FR-33": "Claims to confirm",
+    "FR-19": "Words to avoid",
+    "FR-15": "Format",
+    "FR-13": "Sources",
+    "FR-04": "Sources",
+}
+OTHER_CHECKS = "Other checks"
+TITLE_ORDER = [*dict.fromkeys(CHECK_TITLES.values()), OTHER_CHECKS]
+FRESHNESS_WORDS = {  # how a source's freshness is shown: a word and a tone, never the tone alone
+    Freshness.CURRENT: ("Current", "green"),
+    Freshness.DUE: ("Due for review", "warning"),
+    Freshness.OVERDUE: ("Overdue", "amber"),
+    Freshness.UNKNOWN: ("Review date unknown", "neutral"),
 }
 PART_ORDER = ["subject", "preview", "greeting", "body", "cta", "sign_off", "draft"]
 PART_LABELS = {
@@ -156,6 +177,8 @@ def pack_view(pack: ReviewPack) -> dict[str, Any]:
                 "last_updated": source.last_updated.isoformat() if source.last_updated else "",
                 "owner": source.owner or "no owner",
                 "status": source.status.value,
+                "status_words": FRESHNESS_WORDS[source.status][0],
+                "tone": FRESHNESS_WORDS[source.status][1],
                 "note": _freshness_note(source.status, source.review_rhythm, source.owner),
             }
             for source in pack.sources
@@ -195,13 +218,20 @@ def _why_angle(pack: ReviewPack) -> dict[str, Any] | None:
     if angle is None:
         return None
     theme = next((theme for theme in (pack.voc.themes if pack.voc else []) if theme.id == angle.theme_id), None)
+    texts = {text.id: text for text in pack.source_texts}
+
+    def call(call_id: str) -> str:  # "call transcript 2" rather than the transcript's internal id
+        return source_view(call_id, texts.get(call_id))["label"] if call_id in texts else call_id
+
     return {
         **_angle(angle, pack),
         "theme": theme.label if theme else "",
         "call_ids": list(theme.call_ids) if theme else [],
+        "calls": [call(call_id) for call_id in theme.call_ids] if theme else [],
         "quotes": [
             {
                 "call_id": quote.call_id,
+                "call": call(quote.call_id),
                 "text": quote.text,
                 "english": quote.english if quote.english != quote.text else "",
             }
@@ -262,26 +292,27 @@ def _ignored(pack: ReviewPack) -> dict[str, Any]:
         *(pack.voc.ignored if pack.voc else []),
     ]:
         items.setdefault((item.kind, item.ref, item.reason, item.detail), item)
-    counts = Counter(item.kind for item in items.values())
-    summary = []
-    for kind in IgnoredKind:
-        if counts[kind]:
-            line = _count(counts[kind], *IGNORED_WORDS[kind])
-            if kind is IgnoredKind.OTHER_SEGMENT and pack.audience:
-                line += f" (the audience is {pack.audience})"
-            summary.append(line)
-    return {
-        "summary": summary,
-        "items": [
+    views = [
+        (
+            item.kind,
             {
                 "kind": IGNORED_WORDS[item.kind][0],
                 "ref": item.ref,
                 "reason": item.reason,
                 "detail": _cut(item.detail, DETAIL),
-            }
-            for item in items.values()
-        ],
-    }
+            },
+        )
+        for item in items.values()
+    ]
+    groups = []
+    for kind in IgnoredKind:  # one group per kind, in a fixed order, each titled with its count
+        of_kind = [view for item_kind, view in views if item_kind is kind]
+        if of_kind:
+            line = _count(len(of_kind), *IGNORED_WORDS[kind])
+            if kind is IgnoredKind.OTHER_SEGMENT and pack.audience:
+                line += f" (the audience is {pack.audience})"
+            groups.append({"title": line, "items": of_kind})
+    return {"summary": [group["title"] for group in groups], "groups": groups, "items": [view for _, view in views]}
 
 
 def _freshness_note(status: Freshness, rhythm: str, owner: str) -> str:
@@ -315,10 +346,39 @@ def checks_view(
     counts = Counter(view["status"] for view in shown)
     return {
         "checks": shown,
+        "groups": _groups(shown),
         "counts": {status.value: counts[status.value] for status in CheckStatus},
         "blocked": bool(blocking),
         "approve_label": approve_label(blocking, by_check),
+        "blocking_reasons": blocking_reasons(blocking, by_check),
     }
+
+
+def check_title(requirement: str) -> str:
+    """The plain title a check is shown under: "Numbers and proof points" for FR-16, never the id itself."""
+    return CHECK_TITLES.get(requirement, OTHER_CHECKS)
+
+
+def _groups(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The checks by title. A group that holds a more serious check comes first, so whatever blocks approval is on
+    top; groups as serious as each other keep the screen's fixed order. Each group keeps its checks' order."""
+    by_title: dict[str, list[dict[str, Any]]] = {}
+    for view in views:
+        by_title.setdefault(view["title"], []).append(view)
+    groups = []
+    for title, checks in by_title.items():
+        worst = min((CheckStatus(view["status"]) for view in checks), key=STATUS_ORDER.__getitem__)
+        groups.append(
+            {
+                "title": title,
+                "status": worst.value,
+                "open": sum(view["status"] != CheckStatus.GREEN.value for view in checks),
+                "checks": checks,
+            }
+        )
+    return sorted(
+        groups, key=lambda group: (STATUS_ORDER[CheckStatus(group["status"])], TITLE_ORDER.index(group["title"]))
+    )
 
 
 def _requests_of(
@@ -341,17 +401,22 @@ def _requests_of(
 
 
 def part_label(part: str, index: int | None) -> str:
-    """How the screen names a part: "Subject", "Body sentence 3", "Button"."""
+    """How the screen names a part: "Subject", "Sentence 3", "Button"."""
     if part == "body" and index is not None:
-        return f"Body sentence {index + 1}"
+        return f"Sentence {index + 1}"
     return PART_LABELS.get(part, part)
 
 
 def approve_label(blocking: list[Check], requests: dict[str, ApprovalRequest]) -> str:
     """What the approve button says: why it is blocked, or that the draft can be approved."""
-    if not blocking:
-        return "Approve and export"
-    reasons = []
+    reasons = blocking_reasons(blocking, requests)
+    return "Approve and export: blocked, " + ", ".join(reasons) if reasons else "Approve and export"
+
+
+def blocking_reasons(blocking: list[Check], requests: dict[str, ApprovalRequest]) -> list[str]:
+    """Why approval is blocked, one plain reason per kind of blocker ("1 red check to fix", "1 claim waiting on
+    PMM"); empty when nothing blocks."""
+    reasons: list[str] = []
     reds = sum(check.status is CheckStatus.RED for check in blocking)
     if reds:
         reasons.append(f"{_count(reds, 'red check', 'red checks')} to fix")
@@ -368,7 +433,7 @@ def approve_label(blocking: list[Check], requests: dict[str, ApprovalRequest]) -
         owners = sorted({requests[check.id].owner_team or "the brief's owner" for check in rejected})
         them = "it" if len(rejected) == 1 else "them"
         reasons.append(f"{_count(len(rejected), 'claim', 'claims')} rejected by {', '.join(owners)}: rewrite {them}")
-    return "Approve and export: blocked, " + ", ".join(reasons)
+    return reasons
 
 
 def _check(check: Check, request: ApprovalRequest | None, blocks: bool) -> dict[str, Any]:
@@ -388,6 +453,7 @@ def _check(check: Check, request: ApprovalRequest | None, blocks: bool) -> dict[
         "status": status.value,
         "status_words": status_words,
         "requirement": check.requirement,
+        "title": check_title(check.requirement),
         "part": check.part,
         "index": check.index,
         "part_label": part_label(check.part, check.index),
