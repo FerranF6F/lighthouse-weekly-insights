@@ -3,9 +3,9 @@
   The Marketing OS · the approvals inbox (FR-24, FR-30, NFR-07).
   One page, plain JavaScript, inside the shell every page shares (common.js, common.css and the brand's /brand.css).
   It lists what an app asked a claim's owner to approve and sends back only the owner's decision; the server records
-  it once. The requests of one run about one exact sentence (a product fact and a claim the model flagged, for
-  example) are one card, with each claim and its reason, so the owner decides the sentence once; the decision is
-  sent for each of its requests. A decision is confirmed on the card before it is sent, since it cannot be undone.
+  it once. The requests of one run about one exact sentence, for one owner (a product fact and a claim the model
+  flagged, for example), are one card, with each claim and its reason, so the owner decides the sentence once; the
+  decision is sent for each of its requests. A card links to its run, named by its app and week. A decision is confirmed on the card before it is sent, since it cannot be undone.
   Every text of a request is inserted as text (textContent), never as HTML, because a claim, its sentence and its
   sources come from the week's files.
 -->
@@ -132,6 +132,11 @@ function renderRequests(requests) {
   fill($("requests"), ...sentences(requests).map(sentenceCard));
 }
 
+// A run is named by its app and its week, as My work names it ("Weekly Insights · 27 Nov 2026"), never by its id.
+function runName(request) {
+  return request.run.as_of ? `${request.asked_by} · ${formatDate(request.run.as_of, true)}` : `The ${request.asked_by} run`;
+}
+
 function sentenceCard(group) {
   const first = group[0];
   const run = first.run;
@@ -143,7 +148,7 @@ function sentenceCard(group) {
     el("h2", { class: "sentence" }, first.sentence),
     el("ul", { class: "claims", "aria-label": counted(group.length, "claim", "claims") }, group.map((request) => claimItem(request, group.length > 1 && status !== request.status))),
     run.found ? sourceList(sources) : el("p", { class: "muted small" }, run.note),
-    el("p", { class: "meta" }, el("span", {}, "Run ", el("a", { href: run.link, target: "_blank", rel: "noopener" }, run.id), run.as_of ? `, as of ${formatDate(run.as_of)}` : ""),
+    el("p", { class: "meta" }, el("span", {}, el("a", { href: run.link, target: "_blank", rel: "noopener" }, runName(first))),
       run.subject ? el("span", {}, `Subject “${run.subject}”`) : null));
   if (pending.length) card.append(actions(pending));
   else card.append(el("p", { class: "decision small" }, [...new Set(group.map((request) => request.decided))].join(" ")));

@@ -611,6 +611,14 @@ def test_fr28_the_sources_page_is_a_table_whose_rows_open_on_the_notes(client):
     assert 'chip("freshness", source.status)' in script and '"No owner"' in script
 
 
+def test_nfr07_the_inbox_names_a_run_by_its_app_and_week_and_keeps_its_link(client):
+    script = page_script(client.get("/inbox").text)
+
+    assert "`${request.asked_by} · ${formatDate(request.run.as_of, true)}`" in script
+    assert 'el("a", { href: run.link, target: "_blank", rel: "noopener" }, runName(first))' in script
+    assert "run.id)" not in script  # the id stays in the link, never in its text
+
+
 def test_fr29_the_signals_page_lists_the_team_s_own_then_the_rest_for_information(client):
     script = page_script(client.get("/signals").text)
 
