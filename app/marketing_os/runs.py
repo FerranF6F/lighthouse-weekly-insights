@@ -52,10 +52,10 @@ def record_approval(run_id: str, edits: list[OwnerEdit], approved_at: dt.datetim
     pack = load_pack(run_id, settings)
     if pack is None:
         raise KeyError(f"There is no run {run_id!r} to approve.")
-    ready = pack.run.draft_ready_at
-    minutes = None if ready is None else round((_utc(approved_at) - _utc(ready)).total_seconds() / 60, 2)
+    ready, approved = pack.run.draft_ready_at, _utc(approved_at)
+    minutes = None if ready is None else round((approved - _utc(ready)).total_seconds() / 60, 2)
     record = pack.run.model_copy(
-        update={"owner_edits": list(edits), "approved_at": approved_at, "minutes_to_approval": minutes}
+        update={"owner_edits": list(edits), "approved_at": approved, "minutes_to_approval": minutes}
     )
     save_pack(pack.model_copy(update={"run": record}), settings)
     return record

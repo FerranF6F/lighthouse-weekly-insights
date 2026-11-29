@@ -58,7 +58,11 @@ def test_fr34_a_local_approval_time_is_compared_with_a_utc_draft_time_correctly(
     save_pack(pack(draft_ready_at=READY), settings)
     local = (READY + dt.timedelta(minutes=3)).astimezone().replace(tzinfo=None)  # what datetime.now() gives
 
-    assert record_approval("run1", [], local, settings).minutes_to_approval == 3.0
+    record = record_approval("run1", [], local, settings)
+
+    assert record.minutes_to_approval == 3.0
+    assert record.approved_at == READY + dt.timedelta(minutes=3) and record.approved_at.utcoffset() == dt.timedelta(0)
+    assert load_pack("run1", settings).run.approved_at.utcoffset() == dt.timedelta(0)  # stored in UTC too
 
 
 def test_fr34_approving_a_run_without_a_draft_records_no_minutes(tmp_path):
