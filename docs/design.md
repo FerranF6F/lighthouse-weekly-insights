@@ -280,9 +280,11 @@ ISO 8601. Every list is ordered as the page shows it.
 - `GET /api/teams` (W4.1): `{"teams": [{"id", "name", "apps": [app ids]}], "apps": [{"id", "name", "owner"}],
   "default_team": "<team id>"}`.
 - `GET /api/my-work?team=` (W4.1): `{"team": {"id", "name"}, "items": [{"app", "title", "run_id", "status",
-  "status_words", "waiting_on": [{"team", "team_name", "what", "count"}], "updated_at", "as_of", "link"}], "for_you":
+  "status_words", "waiting_on": [{"team", "team_name", "what", "count"}], "updated_at", "as_of", "link", "role", "role_words"}], "for_you":
   [{"kind": "approval", "count", "words", "link"}]}`; the page adds the team's signal count from `/api/signals`. `status` is one of `no_draft`,
-  `draft_ready`, `waiting_on_others`, `approved`. Approvals waiting on a team are counted with
+  `draft_ready`, `waiting_on_others`, `approved`. `role` is `owner` (the team owns the app), `approver` (it approves the run's claims) or
+  `source_owner` (it owns a source the run reads); `role_words` says why in plain words, for example "You approve
+  its claims" or "It reads your call export", and is "" for `owner` (D-41). Approvals waiting on a team are counted with
   `approvals.waiting()`.
 - `GET /api/sources?team=` (W4.2): `{"as_of", "sources": [{"role", "file_name", "title", "version",
   "last_updated", "owner", "owner_team", "owner_team_name", "owner_from", "review_rhythm", "status",
