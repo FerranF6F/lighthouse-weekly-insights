@@ -1,0 +1,42 @@
+> POST /api/runs  (button link)
+> body: {"folder": "sample:kit", "cta_url": "javascript:alert(1)"}
+< HTTP 400
+{
+ "detail": "The button's link must be a web address that starts with http:// or https://, for example https://example.com/blog/this-week."
+}
+
+> POST /api/runs  (button link)
+> body: {"folder": "sample:kit", "cta_url": "JAVASCRIPT:alert(1)"}
+< HTTP 400
+{
+ "detail": "The button's link must be a web address that starts with http:// or https://, for example https://example.com/blog/this-week."
+}
+
+> POST /api/runs  (button link)
+> body: {"folder": "sample:kit", "cta_url": "data:text/html,<script>alert(1)</script>"}
+< HTTP 400
+{
+ "detail": "The button's link must be a web address that starts with http:// or https://, for example https://example.com/blog/this-week."
+}
+
+> POST /api/runs  (button link)
+> body: {"folder": "sample:kit", "cta_url": "vbscript:msgbox(1)"}
+< HTTP 400
+{
+ "detail": "The button's link must be a web address that starts with http:// or https://, for example https://example.com/blog/this-week."
+}
+
+> POST /api/runs  (button link)
+> body: {"folder": "sample:kit", "cta_url": "ftp://x.example/a"}
+< HTTP 400
+{
+ "detail": "The button's link must be a web address that starts with http:// or https://, for example https://example.com/blog/this-week."
+}
+
+> POST /api/runs  (button link)
+> body: {"folder": "sample:kit", "cta_url": "//evil.example/x"}
+< HTTP 400
+{
+ "detail": "The button's link must be a web address that starts with http:// or https://, for example https://example.com/blog/this-week."
+}
+

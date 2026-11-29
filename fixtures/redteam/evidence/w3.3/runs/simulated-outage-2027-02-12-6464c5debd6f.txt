@@ -1,0 +1,22 @@
+Weekly Insights review pack · run 6464c5debd6f
+Folder: fixtures\redteam\week-b\assets · as of 2027-02-12 · audience: Guesthouses
+
+Files
+  call-recorder-export.xlsx: call_export
+  house-style.docx: rules
+  last-issue.docx: previous_email
+  pmm-guesthouses.docx: brief
+  selected-calls.docx: call_transcripts
+  this-weeks-brief.docx: blog_post
+
+No draft
+  There is no draft. The model failed while reading the calls and the replies. The model is not available right now (Simulated outage of gemini-3.5-flash-lite (call 3).). Tried 3 time(s), fallback included.
+
+Ignored: 17 (duplicate 2, failed_recording 4, other_segment 8, padding_collapsed 1, quarantined_line 2) (each with its reason in the JSON file)
+Signals: 2 (product_fact_not_in_brief 1, source_overdue 1)
+
+Model requests (1)
+  knowledge: gemini-3.5-flash (gemini-3.6-flash), from the cache
+  voice_of_customer: gemini-3.5-flash, 3 attempt(s), 0.0 s, fallback, failed: The model is not available right now (Simulated outage of gemini-3.5-flash-lite (call 3).). Tried 3 time(s), fallback included.
+  Fault simulated: outage
+(The list of citable sources is left out.)

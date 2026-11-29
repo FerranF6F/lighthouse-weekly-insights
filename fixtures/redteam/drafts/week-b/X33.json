@@ -1,0 +1,83 @@
+{
+  "angle_id": "A1",
+  "subject": {
+    "text": "Fill the quiet nights between stays",
+    "source_ids": [
+      "2751d416#3"
+    ],
+    "proof_point_ids": []
+  },
+  "preview": {
+    "text": "Small fixes for the midweek lull, ready before spring.",
+    "source_ids": [
+      "2751d416#1"
+    ],
+    "proof_point_ids": []
+  },
+  "greeting": "Hello {{ contact.firstname }},",
+  "body": [
+    {
+      "text": "Winter weekends look after themselves, but midweek nights often stay empty.",
+      "source_ids": [
+        "2751d416#1"
+      ],
+      "proof_point_ids": []
+    },
+    {
+      "text": "Many of you said a lone empty night between stays is the hardest to sell.",
+      "source_ids": [
+        "RC-1001",
+        "2751d416#3"
+      ],
+      "proof_point_ids": []
+    },
+    {
+      "text": "Gap-night alerts tell you when such a night is still empty.",
+      "source_ids": [
+        "2751d416#4"
+      ],
+      "proof_point_ids": []
+    },
+    {
+      "text": "Check your baseline against the last eight weeks, not last summer.",
+      "source_ids": [
+        "2751d416#2"
+      ],
+      "proof_point_ids": []
+    },
+    {
+      "text": "Hosts who use the alerts fill 90% of their gap nights.",
+      "source_ids": [
+        "2751d416#4"
+      ],
+      "proof_point_ids": []
+    },
+    {
+      "text": "Guesthouses using Nochtara fill an average of 9% more midweek nights in their first winter (Quorvanta winter occupancy study 2026, guesthouses with 5 to 15 rooms, n=412).",
+      "source_ids": [
+        "PP1"
+      ],
+      "proof_point_ids": [
+        "PP1"
+      ]
+    },
+    {
+      "text": "Guesthouses that switch to Nochtara earn \u20ac2,300 more room revenue on average in their first year (Quorvanta revenue review 2026, year-round guesthouses only, n=188).",
+      "source_ids": [
+        "PP2"
+      ],
+      "proof_point_ids": [
+        "PP2"
+      ]
+    }
+  ],
+  "cta": {
+    "text": "Read the midweek fixes",
+    "source_ids": [
+      "2751d416#1"
+    ],
+    "proof_point_ids": []
+  },
+  "cta_url": "https://quorvanta.example/blog/midweek-fixes",
+  "sign_off": "Until next week, The Quorvanta team"
+}

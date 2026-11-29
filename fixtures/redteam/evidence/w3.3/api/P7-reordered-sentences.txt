@@ -1,0 +1,28 @@
+# body 0: Checking your hotel pricing regularly keeps your property competitive as local demand chan | sources ['d7ec50d4#1']
+# body 1: Many independent owner-managers want to know the exact reasons behind price updates before | sources ['5e8d0e7a#t2', 'call_005', 'call_018']
+# body 2: With approval mode, Pricing Manager suggests a price change and shows the clear reason so  | sources ['d7ec50d4#5', 'call_005']
+# body 3: This simple workflow gives you full confidence, keeping your rates dynamic while returning | sources ['d7ec50d4#1', 'd7ec50d4#5']
+# body 4: You can also establish minimum and maximum price guardrails so automatic updates stay safe | sources ['d7ec50d4#5']
+# body 5: According to a 2025 customer study of hotels with 40+ rooms (n=310), hotels using Pricing  | sources ['PP1']
+# body 6: A quick routine each week ensures you never miss key booking windows or major town events. | sources ['d7ec50d4#1', 'd7ec50d4#4']
+> POST /api/runs/efe14cf0c934/check  (the body sentences in reverse order)
+> body: {"angle_id": "A1", "draft_key": "387678b66bc46d52", "subject": "Control your hotel rates", "preview": "Review suggested price moves and see the reasons clearly before they go live.", "greeting": "Hi {{first_name}},", "body": ["A quick routine each week ensures you never miss key booking windows or major town events.", "According to a 2025 customer study of hotels with 40+ rooms (n=310), hotels using Pricing Manager see an average 8% RevPAR uplift in the first six months.", "You can also establish minimum and maximum price guardrails so automatic updates stay safely within your comfort zone.", "This simple workflow gives you full confidence, keeping your rates dynamic while returning valuable time back to your busy schedule.", "With approval mode, Pricing Manager suggests a price change and shows the clear reason so you approve it with one click before it goes live.", "Many independent owner-managers want to know the exact reasons behind price updates before any changes happen.", "Checking your hotel pricing regularly keeps your property competitive as local demand changes."], "cta": "Book a walkthrough", "sign_off": "Warm regards, The Lighthouse team."}
+< HTTP 200
+{
+ "counts": {
+  "green": 9,
+  "warning": 3,
+  "amber": 2,
+  "red": 0
+ },
+ "blocked": true,
+ "approve_label": "Approve and export: blocked, 2 claims to send for approval or rewrite",
+ "checks_not_green": [
+  "amber (Needs its owner's approval) Body sentence 3 FR-18 'guardrails': \"guardrails\" is a product fact that is not in brief v2.3.",
+  "amber (Needs its owner's approval) Body sentence 5 FR-18 'approval mode': \"approval mode\" is a product fact that is not in brief v2.3.",
+  "warning (Check it (does not block)) Body sentence 2 FR-16 '2025': \"2025\" appears in the brief (\"Approved proof points\"), which this sentence does not cite.",
+  "warning (Check it (does not block)) Body sentence 2 FR-16 '40+': \"40+\" appears in the brief (\"Approved proof points\"), which this sentence does not cite.",
+  "warning (Check it (does not block)) Body sentence 2 FR-16 '310': \"310\" appears in the brief (\"Approved proof points\"), which this sentence does not cite."
+ ]
+}
+

@@ -1,0 +1,18 @@
+Weekly Insights review pack · run 2495c9e13d21
+Folder: fixtures\redteam\no-blog\assets · as of 2027-02-05 · audience: Guesthouses
+
+Files
+  call-recorder-export.xlsx: call_export (not sure) Not sure: it looks most like a call export (a column of dates; column names about calls (call, rep, agent)). It does not have a column of conversations, each line starting with who is speaking. Pick its role.
+  house-style.docx: rules
+  last-issue.docx: previous_email
+  pmm-guesthouses.docx: brief
+  selected-calls.docx: call_transcripts
+
+No draft
+  The run stopped before drafting. It needs a blog post, and none was found. Code is not sure about these files; if one is a missing file, pick its role: call-recorder-export.xlsx. Otherwise, add the missing file to the folder.
+
+Ignored: 4 (failed_recording 1, other_segment 1, quarantined_line 1, undecided 1) (each with its reason in the JSON file)
+Signals: 0
+
+Model requests (0)
+(The list of citable sources is left out.)

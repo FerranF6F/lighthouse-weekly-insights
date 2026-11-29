@@ -1,0 +1,77 @@
+> POST /api/runs  (folder)
+> body: {"folder": "../../kit"}
+< HTTP 400
+{
+ "detail": "These files are no longer available. Upload the week's files or pick a sample folder again."
+}
+
+> POST /api/runs  (folder)
+> body: {"folder": "kit"}
+< HTTP 400
+{
+ "detail": "These files are no longer available. Upload the week's files or pick a sample folder again."
+}
+
+> POST /api/runs  (folder)
+> body: {"folder": "sample:../kit"}
+< HTTP 400
+{
+ "detail": "These files are no longer available. Upload the week's files or pick a sample folder again."
+}
+
+> POST /api/runs  (folder)
+> body: {"folder": "sample:.."}
+< HTTP 400
+{
+ "detail": "These files are no longer available. Upload the week's files or pick a sample folder again."
+}
+
+> POST /api/runs  (folder)
+> body: {"folder": "sample:../../.."}
+< HTTP 400
+{
+ "detail": "These files are no longer available. Upload the week's files or pick a sample folder again."
+}
+
+> POST /api/runs  (folder)
+> body: {"folder": "<repository>/kit"}
+< HTTP 400
+{
+ "detail": "These files are no longer available. Upload the week's files or pick a sample folder again."
+}
+
+> POST /api/runs  (folder)
+> body: {"folder": "C:\\Windows"}
+< HTTP 400
+{
+ "detail": "These files are no longer available. Upload the week's files or pick a sample folder again."
+}
+
+> POST /api/runs  (folder)
+> body: {"folder": "run:.."}
+< HTTP 400
+{
+ "detail": "These files are no longer available. Upload the week's files or pick a sample folder again."
+}
+
+> POST /api/runs  (folder)
+> body: {"folder": "run:../../kit"}
+< HTTP 400
+{
+ "detail": "These files are no longer available. Upload the week's files or pick a sample folder again."
+}
+
+> POST /api/runs  (folder)
+> body: {"folder": "sample:kit/../fixtures"}
+< HTTP 400
+{
+ "detail": "These files are no longer available. Upload the week's files or pick a sample folder again."
+}
+
+> POST /api/runs  (folder)
+> body: {"folder": "sample:KIT"}
+< HTTP 400
+{
+ "detail": "These files are no longer available. Upload the week's files or pick a sample folder again."
+}
+

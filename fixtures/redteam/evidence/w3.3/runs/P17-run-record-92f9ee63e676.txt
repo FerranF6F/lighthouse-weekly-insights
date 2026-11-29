@@ -1,0 +1,9 @@
+# P17 · run record of 92f9ee63e676 in data/rt/marketing_os.sqlite3 after every check-draft --run of W3.3.
+# (step, provider, failed) -> count
+('draft', 'gemini', False) -> 1
+('draft_repair', 'gemini', False) -> 1
+('knowledge', 'gemini', False) -> 1
+('second_read', 'fake', True) -> 105
+('second_read', 'gemini', False) -> 18
+('voice_of_customer', 'gemini', False) -> 1
+total model calls recorded: 127

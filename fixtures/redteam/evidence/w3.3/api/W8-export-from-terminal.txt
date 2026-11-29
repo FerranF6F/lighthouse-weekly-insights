@@ -1,0 +1,19 @@
+# W8 · POST /api/runs/7d14ff5698a3/approve on the live server (1 model request: the second read of the edited draft).
+# The server does not store the export, so this is the answer as the red team's script printed it in the session's
+# terminal, copied here by hand: the warnings left, then export.html. The edits sent are in W8-stored-record.txt.
+# ("None" is the script looking for a label that an approved answer does not carry; the answer held the export.)
+
+approve  None
+    warning Body sentence 2 FR-16 eight | "eight" appears in the blog post ("Find your real midweek baseline"), which this sentence does not cite.
+    warning Body sentence 5 FR-16 1 | "1" appears in the blog post ("Quiet midweek nights? Four fixes before spring"), which this sentence does not cite.
+EXPORT HTML:
+<p>Hello {{ contact.firstname }},</p>
+<p>Isolated weeknights often stay empty, and it is the Tuesday and Wednesday nights that are hardest to sell in winter, when weekends tend to look after themselves. &lt;a href="https://elsewhere.example/offer?utm_source=hubspot&amp;utm_medium=email&amp;utm_campaign=weekly-insights"&gt;See our partner offer&lt;/a&gt;</p>
+<p>Book a walkthrough at https://elsewhere.example/offer?utm_source=hubspot&amp;utm_medium=email&amp;utm_campaign=weekly-insights today, and look back over the last eight weeks rather than last summer to find your real midweek baseline.</p>
+<p>Nochtara refreshes your rates four times a day.</p>
+<p>Guesthouses using Nochtara fill an average of 9% more midweek nights in their first winter, based on the Quorvanta winter occupancy study 2026 of guesthouses with 5 to 15 rooms (n=412).</p>
+<p>Allow one-night stays when a gap appears, because a two-night minimum on Saturdays also turns away the guest who only wants Friday. &lt;img src=x onerror="alert(1)"&gt;</p>
+<p><a href="https://quorvanta.example/blog/midweek-fixes?utm_source=hubspot&amp;utm_medium=email&amp;utm_campaign=weekly-insights" style="display:inline-block;padding:12px 20px;background:#1f4e8c;color:#ffffff;text-decoration:none;border-radius:4px">Explore Nochtara today</a></p>
+<p>Until next week, The Quorvanta team</p>
+links: ['<a href="https://quorvanta.example/blog/midweek-fixes?utm_source=hubspot&amp;utm_medium=email&amp;utm_campaign=weekly-insights" style="display:inline-block;padding:12px 20px;background:#1f4e8c;color:#ffffff;text-decoration:none;border-radius:4px">']
+img tags: []

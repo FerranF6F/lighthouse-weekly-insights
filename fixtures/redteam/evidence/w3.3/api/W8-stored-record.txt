@@ -1,0 +1,10 @@
+# Run record of 7d14ff5698a3 in data/rt/marketing_os.sqlite3 after the approval of W8.
+approved_at: 2026-11-29T11:26:38.866801Z
+model_calls: [('knowledge', 'gemini'), ('voice_of_customer', 'gemini'), ('draft', 'gemini'), ('draft_repair', 'gemini'), ('second_read', 'gemini'), ('second_read', 'gemini')]
+owner_edits:
+  - body 0: before 'Isolated weeknights between two reservations often stay empty during the quiet weeks of winter.'
+    after 'Isolated weeknights often stay empty, and it is the Tuesday and Wednesday nights that are hardest to sell in winter, when weekends tend to look after themselves. <a href="https://elsewhere.example/offer">See our partner offer</a>'
+  - body 1: before 'Closing a single empty night between two stays gives you peace of mind and keeps your calendar working for you.'
+    after 'Book a walkthrough at https://elsewhere.example/offer today, and look back over the last eight weeks rather than last summer to find your real midweek baseline.'
+  - body 4: before 'Dropping the rate for a single open night by 10 to 15 euros helps fill that gap before the weekend arrives.'
+    after 'Allow one-night stays when a gap appears, because a two-night minimum on Saturdays also turns away the guest who only wants Friday. <img src=x onerror="alert(1)">'

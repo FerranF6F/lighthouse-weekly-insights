@@ -5,6 +5,9 @@ runs against the integrated app as a user would. Built without reading `app/` or
 taken from `docs/spec.md` as clarified by D-30 and D-31. Where the spec does not say what should happen, there is no expected
 outcome: those items are listed in [Probes](#h--probes-no-expected-outcome-in-the-spec).
 
+The wave-3 attack run (task W3.3) is in [REPORT.md](REPORT.md): a verdict with evidence for every case below, the new
+cases it added (X, I, W, U) and its probes.
+
 ## Layout and rebuild
 
 | Folder (point the app at `assets/`) | What it is | Used by |
