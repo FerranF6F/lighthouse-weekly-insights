@@ -1,11 +1,11 @@
 <!doctype html>
 <!--
   The Marketing OS · Signals (FR-29, NFR-07).
-  One page, plain JavaScript, inside the shell every page shares. It shows the signals routed to the team chosen in
-  "View as", from /api/signals: the team's own first, then, for information, the signals about the sources its apps
-  use, grouped by the team that owns them. Each signal has its severity (a word and an icon, never a colour alone),
-  its evidence quoted from the week's files, how often it was seen and when. Every text is inserted as text, never as
-  HTML, because titles and quotes come from the week's files.
+  One page, plain JavaScript, inside the shell every page shares. The signals routed to the team chosen in "View as",
+  from /api/signals, one row each: its severity (an icon and a word, never a colour alone), what it is, how often it
+  was seen and when last. A row opens to show its evidence, quoted from the week's files with where each quote comes
+  from in words. The signals the team sees for information, about the sources its apps use, come after, apart and
+  quieter, with the team that owns each. Every text is inserted as text, never as HTML.
 -->
 <html lang="en">
 <head>
@@ -15,30 +15,15 @@
 <link rel="stylesheet" href="/brand.css">
 <link rel="stylesheet" href="/assets/common.css">
 <style>
-  .signals { max-width: 1040px; }
-  .counts { display: flex; gap: 6px; flex-wrap: wrap; }
-  .group + .group { margin-top: var(--space-6); }
-  .group > header { margin-bottom: var(--space-3); }
-  .group > header p { margin: 4px 0 0; }
-  .owner-group + .owner-group { margin-top: var(--space-4); }
-  .owner-group > h3 { display: flex; gap: 8px; align-items: center; margin-bottom: var(--space-2); font-size: 16px; color: var(--ink-mid); }
-  .owner-group > h3 svg { width: 18px; height: 18px; }
-  .signal { display: flex; flex-direction: column; gap: var(--space-2); border-left: 5px solid var(--neutral-line); }
-  .signal.high { border-left-color: var(--red-line); }
-  .signal.medium { border-left-color: var(--amber-line); }
-  .signal.low { border-left-color: var(--warning-line); }
-  .signal + .signal { margin-top: var(--space-2); }
-  .signal-head { display: flex; gap: var(--space-1) var(--space-2); align-items: center; flex-wrap: wrap; }
-  .signal-head .kind { font-size: 14px; font-weight: 600; color: var(--muted); }
-  .signal-head .seen { margin-left: auto; }
-  .signal .signal-title { font-size: 18px; line-height: 1.35; overflow-wrap: anywhere; }
-  .signal .note { margin: 0; color: var(--ink); }
-  .evidence { list-style: none; display: flex; flex-direction: column; gap: var(--space-1); }
-  .evidence li { display: flex; flex-direction: column; gap: 4px; }
-  .evidence blockquote { font-size: 15px; font-style: italic; color: var(--ink-strong); }
-  .evidence .where { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-  .evidence .where.plain { font-size: 15px; color: var(--ink); }
-  .info .signal { background: var(--card); box-shadow: none; }
+  .kind { display: block; font-size: 13px; color: var(--muted); font-weight: 400; margin: 2px 0 0 22px; }
+  .evidence { list-style: none; display: flex; flex-direction: column; gap: var(--space-2); margin-left: 22px; }
+  .evidence li { display: flex; flex-direction: column; gap: 2px; }
+  .evidence .where { font-size: 13px; color: var(--muted); }
+  .evidence .plain { color: var(--ink); }
+  .info h2 { color: var(--ink-mid); }
+  .info .table-panel { background: transparent; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  td.date { white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -47,16 +32,9 @@
 <main id="main" tabindex="-1">
 <div class="page">
   <div id="shell-blocked" hidden></div>
-  <div id="page-content" class="signals">
-    <div class="page-head">
-      <div>
-        <p class="eyebrow">Signals</p>
-        <h1 id="title">Signals</h1>
-        <p class="lead">What the week's files say needs action, sent to the team that owns it. A signal seen again in a later week raises its count instead of appearing twice.</p>
-      </div>
-      <div class="counts" id="counts" aria-label="Signals by severity"></div>
-    </div>
-    <div id="signals" aria-live="polite"></div>
+  <div id="page-content">
+    <div class="page-head"><div><h1>Signals</h1><p class="meta" id="summary"></p></div></div>
+    <div id="signals"></div>
   </div>
 </div>
 </main>
@@ -64,16 +42,13 @@
 <script src="/assets/common.js"></script>
 <script>
 "use strict";
-// $, el, api, icon, chip, the states and the shell come from common.js.
+// $, el, fill, api, icon, chip, rowThatOpens, the states and the shell come from common.js.
 
-const SEVERITY = { high: ["red", "High", "red"], medium: ["amber", "Medium", "amber"], low: ["warning", "Low", "warning"] };
-const EVIDENCE_SHOWN = 3;  // quotes shown at once; the rest open on request
-const capitalised = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 let team = null;
 
 async function load() {
-  fill($("counts"));
-  fill($("signals"), skeleton(5, "Loading the signals…"), skeleton(4, ""));
+  fill($("summary"));
+  fill($("signals"), skeleton(6, "Loading the signals…"));
   try {
     render(await api("GET", `/api/signals${teamQuery()}`));
   } catch (error) {
@@ -86,43 +61,47 @@ function render(data) {
   const own = signals.filter((signal) => !signal.for_information);
   const info = signals.filter((signal) => signal.for_information);
   const name = team ? team.name : "your team";
-  $("title").textContent = team ? `Signals for ${team.name}` : "Signals";
-  fill($("counts"), ...Object.entries(SEVERITY).map(([key, [tone, word, iconName]]) => {
-    const count = own.filter((signal) => signal.severity === key).length;
-    return count ? chip(tone, `${count} ${word.toLowerCase()}`, iconName) : null;
-  }).filter(Boolean));
-  const byOwner = new Map();
-  for (const signal of info) {
-    if (!byOwner.has(signal.owner_team_name)) byOwner.set(signal.owner_team_name, []);
-    byOwner.get(signal.owner_team_name).push(signal);
-  }
+  const severities = ["high", "medium", "low"].map((key) => [key, own.filter((signal) => signal.severity === key).length]).filter(([, count]) => count);
+  fill($("summary"), el("span", {}, `${counted(own.length, "signal", "signals")} for ${name}`),
+    severities.map(([key, count]) => el("span", {}, `${count} ${key}`)));
   fill($("signals"),
-    el("section", { class: "group", "aria-labelledby": "own-title" },
-      el("header", {}, el("h2", { id: "own-title" }, `For ${name}`), el("p", { class: "muted" }, own.length ? `${counted(own.length, "signal", "signals")} your team owns and acts on.` : "")),
-      own.length ? own.map((signal) => card(signal, "h3")) : emptyState({ iconName: "bell", heading: "h3", title: "No signal for your team", text: "Nothing in the week's files needs your team's action. New signals appear here after the next run." })),
-    info.length ? el("section", { class: "group info", "aria-labelledby": "info-title" },
-      el("header", {}, el("h2", { id: "info-title" }, "For information"), el("p", { class: "muted" }, "About the sources your apps use. The team that owns each source acts on it; you see it so that you know.")),
-      [...byOwner.entries()].map(([owner, list]) => el("div", { class: "owner-group" }, el("h3", {}, icon("users"), `Owned by ${owner || "no team"}`), list.map((signal) => card(signal, "h4"))))) : null);
+    el("section", { class: "section", "aria-labelledby": "own-title" },
+      el("div", { class: "section-title" }, el("h2", { id: "own-title" }, `For ${name}`)),
+      own.length ? table(own, false) : emptyState({ iconName: "bell", heading: "h3", title: "No signal for your team" })),
+    info.length ? el("section", { class: "section info", "aria-labelledby": "info-title" },
+      el("div", { class: "section-title" }, el("h2", { id: "info-title" }, "For information"), el("span", { class: "num small" }, `About the sources your apps use · ${info.length}`)),
+      table(info, true)) : null);
 }
 
-// One signal; `heading` keeps the headings in order: h3 under the team's own, h4 under an owner team's group.
-function card(signal, heading) {
-  const [tone, word, iconName] = SEVERITY[signal.severity] || ["neutral", signal.severity, "neutral"];
-  // Each piece of evidence: the quote, and where it comes from in words. An overdue source's evidence is the date it
-  // was last updated, which its label already says, so it is not quoted again.
+function table(signals, information) {
+  const columns = ["Signal", information ? "Owner" : "Severity", "Seen", "Last seen"];
+  return el("div", { class: "table-panel" }, el("table", {},
+    el("caption", { class: "visually-hidden" }, information ? "Signals for information, with the team that owns each. Open a row for its evidence." : "Your team's signals. Open a row for its evidence."),
+    el("thead", {}, el("tr", {}, columns.map((column) => el("th", { scope: "col", class: column === "Seen" ? "num" : null }, column)))),
+    el("tbody", {}, signals.flatMap((signal) => rows(signal, information)))));
+}
+
+function rows(signal, information) {
+  const cells = [el("span", { class: "kind" }, signal.kind_words),
+    information ? el("span", {}, signal.owner_team_name || "No team") : chip("severity", signal.severity),
+    signal.count > 1 ? `${signal.count} times` : "Once",
+    signal.last_seen ? el("time", { datetime: signal.last_seen }, formatDate(signal.last_seen, true)) : el("span", { class: "muted" }, "Unknown")];
+  const [row, detail] = rowThatOpens(signal.title, cells, evidence(signal), 4);
+  row.cells[2].classList.add("num");
+  row.cells[3].classList.add("date");
+  return [row, detail];
+}
+
+// The evidence: each quote with where it comes from in words. An overdue source's evidence is the date it was last
+// updated, which its label already says, so it is not quoted again.
+function evidence(signal) {
   const quoted = (item) => item.quote && signal.kind !== "source_overdue";
-  const quotes = signal.evidence.map((item) => el("li", {}, quoted(item) ? el("blockquote", {}, `“${item.quote}”`) : null,
-    el("span", { class: quoted(item) ? "where" : "where plain" }, quoted(item) ? `From ${item.label}` : capitalised(item.label))));
-  const seen = signal.count > 1 ? `Seen ${signal.count} times` : "Seen once";
-  return el("article", { class: `card signal ${signal.severity}` },
-    el("div", { class: "signal-head" }, chip(tone, word, iconName), el("span", { class: "kind" }, signal.kind_words), el("span", { class: "tag seen" }, seen)),
-    el(heading, { class: "signal-title" }, signal.title),
-    signal.note ? el("p", { class: "note" }, signal.note) : null,
-    quotes.length ? el("ul", { class: "evidence", "aria-label": "Evidence" }, quotes.slice(0, EVIDENCE_SHOWN)) : null,
-    quotes.length > EVIDENCE_SHOWN ? el("details", { class: "disclosure" }, el("summary", {}, `${counted(quotes.length - EVIDENCE_SHOWN, "more quote", "more quotes")}`),
-      el("ul", { class: "evidence disclosure-body" }, quotes.slice(EVIDENCE_SHOWN))) : null,
-    el("p", { class: "meta" }, el("span", {}, `First seen ${formatDate(signal.first_seen)}`), signal.last_seen ? el("span", {}, `Last seen ${formatDate(signal.last_seen)}`) : null,
-      signal.source_file ? el("span", {}, `About ${signal.source_file}`) : null));
+  return el("div", { class: "stack" },
+    signal.note ? el("p", { class: "small" }, signal.note) : null,
+    el("ul", { class: "evidence", "aria-label": "Evidence" }, signal.evidence.map((item) => el("li", {},
+      quoted(item) ? el("blockquote", {}, `“${item.quote}”`) : null,
+      el("span", { class: quoted(item) ? "where" : "plain" }, quoted(item) ? `From ${item.label}` : capitalised(item.label))))),
+    el("p", { class: "meta" }, el("span", {}, `First seen ${formatDate(signal.first_seen)}`), signal.source_file ? el("span", {}, `About ${signal.source_file}`) : null));
 }
 
 startShell({ app: "signals", title: "Signals", onTeam: (selected) => { team = selected; load(); } });

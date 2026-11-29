@@ -54,12 +54,6 @@ CHECK_TITLES = {  # the plain title each kind of check is shown under, in the or
 }
 OTHER_CHECKS = "Other checks"
 TITLE_ORDER = [*dict.fromkeys(CHECK_TITLES.values()), OTHER_CHECKS]
-FRESHNESS_WORDS = {  # how a source's freshness is shown: a word and a tone, never the tone alone
-    Freshness.CURRENT: ("Current", "green"),
-    Freshness.DUE: ("Due for review", "warning"),
-    Freshness.OVERDUE: ("Overdue", "amber"),
-    Freshness.UNKNOWN: ("Review date unknown", "neutral"),
-}
 PART_ORDER = ["subject", "preview", "greeting", "body", "cta", "sign_off", "draft"]
 PART_LABELS = {
     "subject": "Subject",
@@ -177,8 +171,6 @@ def pack_view(pack: ReviewPack) -> dict[str, Any]:
                 "last_updated": source.last_updated.isoformat() if source.last_updated else "",
                 "owner": source.owner or "no owner",
                 "status": source.status.value,
-                "status_words": FRESHNESS_WORDS[source.status][0],
-                "tone": FRESHNESS_WORDS[source.status][1],
                 "note": _freshness_note(source.status, source.review_rhythm, source.owner),
             }
             for source in pack.sources
@@ -218,20 +210,13 @@ def _why_angle(pack: ReviewPack) -> dict[str, Any] | None:
     if angle is None:
         return None
     theme = next((theme for theme in (pack.voc.themes if pack.voc else []) if theme.id == angle.theme_id), None)
-    texts = {text.id: text for text in pack.source_texts}
-
-    def call(call_id: str) -> str:  # "call transcript 2" rather than the transcript's internal id
-        return source_view(call_id, texts.get(call_id))["label"] if call_id in texts else call_id
-
     return {
         **_angle(angle, pack),
         "theme": theme.label if theme else "",
-        "call_ids": list(theme.call_ids) if theme else [],
-        "calls": [call(call_id) for call_id in theme.call_ids] if theme else [],
+        "calls": [evidence_label(call_id, pack) for call_id in theme.call_ids] if theme else [],
         "quotes": [
             {
-                "call_id": quote.call_id,
-                "call": call(quote.call_id),
+                "call": evidence_label(quote.call_id, pack),  # "call transcript 2", never its id
                 "text": quote.text,
                 "english": quote.english if quote.english != quote.text else "",
             }
@@ -287,7 +272,7 @@ def evidence_label(ref: str, pack: ReviewPack | None, file_name: str = "") -> st
     point or a key message by its place in the brief ("positioning brief: proof point 1"); a section or a call a
     sentence can cite as the review screen names it ("blog post: 4. Use…", "call transcript 3"); a role by its name;
     a section of another document by its file and its number; anything else by its file. `file_name` is the file the
-    signal store found for the ref, "" when it found none."""
+    signal store found for the ref, "" when it found none. The review screen names what a run left out the same way."""
     claims = pack.knowledge.claims if pack and pack.knowledge else None
     for kind, items in (
         ("proof point", claims.proof_points if claims else []),
@@ -301,7 +286,13 @@ def evidence_label(ref: str, pack: ReviewPack | None, file_name: str = "") -> st
         return source_view(ref, texts[ref])["label"]
     if ref in {role.value for role in AssetRole}:
         return ROLE_NAMES[AssetRole(ref)]
-    _key, hashed, number = ref.partition("#")
+    key, hashed, number = ref.partition("#")
+    if hashed and pack and not file_name:  # "<asset key>#<n>": the key names the file, whatever its role
+        file_name = {digest[:8]: name for name, digest in pack.run.asset_files.items()}.get(key, "")
+    roles = {asset.file_name: asset.role for asset in pack.assets} if pack else {}
+    transcript = TRANSCRIPT.search(ref)
+    if transcript and roles.get(file_name) is AssetRole.CALL_TRANSCRIPTS:  # a call left out is not a source text
+        return f"call transcript {transcript.group(1)}"
     if hashed and file_name and number.isdigit():
         return f"{file_name}: section {number}"
     return f"{file_name}: {ref}" if file_name and ref != file_name else file_name or ref  # an export's own call id
@@ -322,7 +313,7 @@ def _ignored(pack: ReviewPack) -> dict[str, Any]:
             item.kind,
             {
                 "kind": IGNORED_WORDS[item.kind][0],
-                "ref": item.ref,
+                "label": evidence_label(item.ref, pack),
                 "reason": item.reason,
                 "detail": _cut(item.detail, DETAIL),
             },
@@ -337,7 +328,7 @@ def _ignored(pack: ReviewPack) -> dict[str, Any]:
             if kind is IgnoredKind.OTHER_SEGMENT and pack.audience:
                 line += f" (the audience is {pack.audience})"
             groups.append({"title": line, "items": of_kind})
-    return {"summary": [group["title"] for group in groups], "groups": groups, "items": [view for _, view in views]}
+    return {"count": len(views), "groups": groups}
 
 
 def _freshness_note(status: Freshness, rhythm: str, owner: str) -> str:

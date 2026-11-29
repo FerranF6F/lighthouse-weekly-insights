@@ -1,8 +1,8 @@
 // What every page of the Marketing OS shares (NFR-07, FR-27): finding and building elements, calling the API, the
-// icons and status chips, the loading, empty and error states, and the shell: the brand's logo, the product's name,
-// the apps the selected team sees and the "View as" selector.
+// icons, the status of every kind of thing a page shows, the loading, empty and error states, rows that open, and
+// the shell: the brand's logo, the product's name, the apps the selected team sees and the "View as" selector.
 // Every text from a run, a request, a source or a signal is inserted as text, never as HTML, because it comes from
-// the week's files, which are untrusted data. Icons are built element by element, for the same reason.
+// the week's files, which are untrusted data. Icons are built shape by shape, for the same reason.
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -61,31 +61,27 @@ function setStatus(id, text, kind = false) {
 
 // ------------------------------------------------------------------ icons and status
 
-// Each icon is a list of SVG shapes on a 24-pixel grid, drawn with a 2-pixel stroke. A status is never shown by its
-// colour alone: it always has its icon (an octagon, a triangle, an "i" or a tick) and its word.
+// The icons are Lucide's (lucide.dev, release 1.84.0, ISC licence), copied unchanged into app/web/icons/ with
+// their licence: only the ones the pages use. Each is written here as its list of SVG shapes, so an icon is built
+// shape by shape, with no request and no HTML read; a test checks this table against the files. A status is never
+// shown by its colour alone: it always has its icon (an octagon, a triangle, an "i", a tick) and its word.
 const ICONS = {
-  red: [["path", { d: "M8.6 2.8h6.8l4.8 4.8v6.8l-4.8 4.8H8.6l-4.8-4.8V7.6z" }], ["path", { d: "M12 7.6v5.2" }], ["path", { d: "M12 16.4h.01" }]],
-  amber: [["path", { d: "M10.3 4.3 2.7 17.5a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0z" }], ["path", { d: "M12 9.5v4" }], ["path", { d: "M12 17.1h.01" }]],
-  warning: [["circle", { cx: 12, cy: 12, r: 9 }], ["path", { d: "M12 11v5.4" }], ["path", { d: "M12 7.6h.01" }]],
-  green: [["circle", { cx: 12, cy: 12, r: 9 }], ["path", { d: "m8 12.4 2.8 2.8 5.3-5.6" }]],
-  neutral: [["circle", { cx: 12, cy: 12, r: 9 }], ["path", { d: "M8 12h8" }]],
-  arrow: [["path", { d: "M5 12h14" }], ["path", { d: "m13 6 6 6-6 6" }]],
-  back: [["path", { d: "M19 12H5" }], ["path", { d: "m11 6-6 6 6 6" }]],
-  copy: [["rect", { x: 8, y: 8, width: 12, height: 12, rx: 2 }], ["path", { d: "M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" }]],
-  download: [["path", { d: "M12 4v11" }], ["path", { d: "m7 10 5 5 5-5" }], ["path", { d: "M5 20h14" }]],
-  upload: [["path", { d: "M12 16V4" }], ["path", { d: "m7 9 5-5 5 5" }], ["path", { d: "M5 20h14" }]],
-  refresh: [["path", { d: "M20 12a8 8 0 1 1-2.4-5.7" }], ["path", { d: "M20 4v5h-5" }]],
-  file: [["path", { d: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" }], ["path", { d: "M14 3v5h5" }]],
-  bell: [["path", { d: "M6 16v-5a6 6 0 1 1 12 0v5l1.5 2h-15z" }], ["path", { d: "M10 21a2.2 2.2 0 0 0 4 0" }]],
-  inbox: [["path", { d: "M3 13h5l2 3h4l2-3h5" }], ["path", { d: "M5.5 5h13l2.5 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6z" }]],
-  clock: [["circle", { cx: 12, cy: 12, r: 9 }], ["path", { d: "M12 7.5V12l3 2" }]],
-  mail: [["rect", { x: 3, y: 5, width: 18, height: 14, rx: 2 }], ["path", { d: "m3.5 7 8.5 6 8.5-6" }]],
-  lock: [["rect", { x: 5, y: 11, width: 14, height: 10, rx: 2 }], ["path", { d: "M8 11V8a4 4 0 0 1 8 0v3" }]],
-  external: [["path", { d: "M14 4h6v6" }], ["path", { d: "M20 4 11 13" }], ["path", { d: "M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" }]],
-  check: [["path", { d: "m5 12.5 4.5 4.5L19 7.5" }]],
-  users: [["circle", { cx: 9, cy: 8, r: 3.5 }], ["path", { d: "M3 20a6 6 0 0 1 12 0" }], ["path", { d: "M16 4.6a3.5 3.5 0 0 1 0 6.8" }], ["path", { d: "M21 20a6 6 0 0 0-3.5-5.4" }]],
-  filter: [["path", { d: "M4 5h16l-6.2 7.5V19l-3.6 1.5v-8z" }]],
-  sparkle: [["path", { d: "M12 3.5 13.9 10l6.6 2-6.6 2L12 20.5 10.1 14 3.5 12l6.6-2z" }]],
+  "red": [["path", {"d": "M12 16h.01"}], ["path", {"d": "M12 8v4"}], ["path", {"d": "M15.312 2a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586l-4.688-4.688A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2z"}]],  // octagon-exclamation-point
+  "amber": [["path", {"d": "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"}], ["path", {"d": "M12 9v4"}], ["path", {"d": "M12 17h.01"}]],  // triangle-exclamation-point
+  "warning": [["circle", {"cx": "12", "cy": "12", "r": "10"}], ["path", {"d": "M12 16v-4"}], ["path", {"d": "M12 8h.01"}]],  // info
+  "green": [["circle", {"cx": "12", "cy": "12", "r": "10"}], ["path", {"d": "m16 9-5.5 5.5L8 12"}]],  // circle-check
+  "neutral": [["circle", {"cx": "12", "cy": "12", "r": "10"}], ["path", {"d": "M8 12h8"}]],  // circle-minus
+  "arrow": [["path", {"d": "M5 12h14"}], ["path", {"d": "m12 5 7 7-7 7"}]],  // arrow-right
+  "refresh": [["path", {"d": "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"}], ["path", {"d": "M21 3v5h-5"}], ["path", {"d": "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"}], ["path", {"d": "M8 16H3v5"}]],  // refresh-cw
+  "file": [["path", {"d": "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"}], ["path", {"d": "M14 2v5a1 1 0 0 0 1 1h5"}], ["path", {"d": "M10 9H8"}], ["path", {"d": "M16 13H8"}], ["path", {"d": "M16 17H8"}]],  // file-text
+  "bell": [["path", {"d": "M10.268 21a2 2 0 0 0 3.464 0"}], ["path", {"d": "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"}]],  // bell
+  "inbox": [["polyline", {"points": "22 12 16 12 14 15 10 15 8 12 2 12"}], ["path", {"d": "M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"}]],  // inbox
+  "clock": [["circle", {"cx": "12", "cy": "12", "r": "10"}], ["path", {"d": "M12 6v6l4 2"}]],  // clock
+  "mail": [["path", {"d": "m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"}], ["rect", {"x": "2", "y": "4", "width": "20", "height": "16", "rx": "2"}]],  // mail
+  "lock": [["rect", {"width": "18", "height": "11", "x": "3", "y": "11", "rx": "2", "ry": "2"}], ["path", {"d": "M7 11V7a5 5 0 0 1 10 0v4"}]],  // lock
+  "external": [["path", {"d": "M15 3h6v6"}], ["path", {"d": "M10 14 21 3"}], ["path", {"d": "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"}]],  // external-link
+  "check": [["path", {"d": "M20 6 9 17l-5-5"}]],  // check
+  "chevron": [["path", {"d": "m9 18 6-6-6-6"}]],  // chevron-right
 };
 
 function icon(name, label = "") {
@@ -100,37 +96,71 @@ function icon(name, label = "") {
   return svg;
 }
 
-// A status chip: colour, icon and word together. `tone` is red, amber, warning, green or neutral.
-function chip(tone, words, iconName = tone) {
-  return el("span", { class: `chip tone-${tone}` }, icon(iconName), el("span", {}, words));
+// How every status a page shows looks: its tone, its word and its icon. Written as data (a test reads it), so each
+// status the server can send has all three. An overdue source is a warning: it never blocks anything.
+const STATES = {
+  "check": {"red": ["red", "Must change", "red"], "amber": ["amber", "Needs approval", "amber"], "warning": ["warning", "Check it", "warning"], "green": ["green", "Passes", "green"]},
+  "work": {"no_draft": ["red", "No draft", "red"], "draft_ready": ["warning", "Ready for review", "mail"], "waiting_on_others": ["amber", "Waiting on others", "clock"], "approved": ["green", "Approved", "green"]},
+  "request": {"pending": ["amber", "Waiting", "clock"], "approved": ["green", "Approved", "green"], "rejected": ["red", "Rejected", "red"], "closed": ["neutral", "Closed", "neutral"]},
+  "freshness": {"current": ["green", "Current", "green"], "due": ["neutral", "Due soon", "clock"], "overdue": ["warning", "Overdue", "warning"], "unknown": ["neutral", "Unknown", "neutral"]},
+  "severity": {"high": ["red", "High", "red"], "medium": ["amber", "Medium", "amber"], "low": ["warning", "Low", "warning"]}
+};
+// How a number of checks of one status reads: [one, more than one]
+const COUNT_WORDS = { red: ["must change", "must change"], amber: ["needs approval", "need approval"], warning: ["to check", "to check"], green: ["passes", "pass"] };
+
+function stateOf(kind, key) { return (STATES[kind] || {})[key] || ["neutral", String(key), "neutral"]; }
+
+// A status: its icon and its word, in its tone's colour. `kind` is a key of STATES; `words` replaces the word.
+function chip(kind, key, words = "") {
+  const [tone, word, iconName] = stateOf(kind, key);
+  return el("span", { class: `status tone-${tone}` }, icon(iconName), el("span", {}, words || word));
 }
 
-// A message for the whole screen: a model failure, little evidence, a note.
+// A message for the whole screen: a model failure, little evidence, a note. Its title is bold words, not a heading,
+// so the page's headings stay in order.
 function callout(tone, title, text, ...more) {
   return el("div", { class: `callout tone-${tone}`, role: tone === "red" ? "alert" : null }, icon(tone),
-    el("div", { class: "callout-body" }, title ? el("h3", {}, title) : null, text ? el("p", {}, text) : null, more));
+    el("div", { class: "callout-body" }, el("p", {}, title ? el("b", {}, `${title} `) : null, text || null), more));
+}
+
+// The sources a sentence cites, folded: their labels, and their text when opened.
+function sourceList(sources, open = false) {
+  if (!sources.length) return el("p", { class: "muted small" }, "Cites no source.");
+  return el("details", { class: "disclosure sources", open }, el("summary", {}, `Sources: ${sources.map((source) => source.label).join(" · ")}`),
+    el("div", { class: "disclosure-body stack" }, sources.map((source) => el("div", {}, el("div", { class: "small muted" }, source.label), source.text ? el("blockquote", {}, source.text) : null))));
+}
+
+// A table row that opens a second row under it, for what a person reads only when they ask: a source's notes, a
+// signal's evidence. The opener is a button in the first cell, so it works by keyboard.
+let openers = 0;
+function rowThatOpens(label, cells, details, columns) {
+  const id = `opened-${++openers}`;
+  const detailRow = el("tr", { class: "details", id, hidden: true }, el("td", { colspan: columns }, details));
+  const button = el("button", { type: "button", class: "opener", "aria-expanded": "false", "aria-controls": id, onclick: () => {
+    const open = button.getAttribute("aria-expanded") !== "true";
+    button.setAttribute("aria-expanded", String(open));
+    detailRow.hidden = !open;
+    row.classList.toggle("opened", open);
+  } }, icon("chevron"), el("span", {}, label));
+  const row = el("tr", {}, el("td", {}, button, cells[0]), cells.slice(1).map((cell) => el("td", {}, cell)));
+  return [row, detailRow];
 }
 
 // ------------------------------------------------------------------ loading, empty and error states
 
-function loadingState(words) {
-  return el("div", { class: "state", role: "status" }, el("div", { class: "spinner", "aria-hidden": "true" }), el("p", {}, words));
-}
-
 function skeleton(lines = 6, words = "Loading…") {
-  return el("div", { class: "card", role: "status" }, el("span", { class: "visually-hidden" }, words),
+  return el("div", { class: "panel", role: "status" }, el("span", { class: "visually-hidden" }, words),
     el("div", { class: "skeleton", "aria-hidden": "true" }, Array.from({ length: lines }, () => el("span"))));
 }
 
 function emptyState({ iconName = "check", title, text, actions = [], heading = "h2" }) {
-  return el("div", { class: "state" }, el("div", { class: "state-icon" }, icon(iconName)), el(heading, {}, title),
+  return el("div", { class: "state panel" }, icon(iconName), el(heading, {}, title),
     text ? el("p", {}, text) : null, actions.length ? el("div", { class: "row" }, actions) : null);
 }
 
 function errorState({ title, text, retry, heading = "h2" }) {
-  return el("div", { class: "state state-error", role: "alert" }, el("div", { class: "state-icon" }, icon("red")),
-    el(heading, {}, title), el("p", {}, text),
-    retry ? el("div", { class: "row" }, el("button", { type: "button", class: "button button-ghost", onclick: retry }, icon("refresh"), "Try again")) : null);
+  return el("div", { class: "state state-error panel", role: "alert" }, icon("red"), el(heading, {}, title), el("p", {}, text),
+    retry ? el("div", { class: "row" }, el("button", { type: "button", class: "button button-ghost button-small", onclick: retry }, icon("refresh"), "Try again")) : null);
 }
 
 // ------------------------------------------------------------------ dates and counts
@@ -155,18 +185,21 @@ function formatTime(iso) {
 
 function counted(number, one, more) { return `${number} ${number === 1 ? one : more}`; }
 
+const capitalised = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
 // ------------------------------------------------------------------ the shell
 
-// The apps of the Marketing OS, in the order the navigation shows them. Which ones a team sees comes from the teams
-// configuration, through /api/teams; an app's name there wins over the label here.
+// The apps of the Marketing OS, in the order the navigation shows them, written as data (a test reads it). Which
+// ones a team sees comes from the teams configuration, through /api/teams; an app's name there wins over the label.
 const APPS = [
-  { id: "my_work", label: "My work", href: "/my-work" },
-  { id: "weekly_email", label: "Weekly Insights", href: "/" },
-  { id: "approvals", label: "Approvals", href: "/inbox" },
-  { id: "sources", label: "Sources", href: "/sources" },
-  { id: "signals", label: "Signals", href: "/signals" },
+  {"id": "my_work", "label": "My work", "href": "/my-work"},
+  {"id": "weekly_email", "label": "Weekly Insights", "href": "/"},
+  {"id": "approvals", "label": "Approvals", "href": "/inbox"},
+  {"id": "sources", "label": "Sources", "href": "/sources"},
+  {"id": "signals", "label": "Signals", "href": "/signals"}
 ];
 const TEAM_KEY = "marketing-os-team";  // the team this browser last viewed as
+const RUN_KEY = "marketing-os-run";  // the run this tab last opened in Weekly Insights
 const shell = { team: null, teams: [], names: {}, product: "Marketing OS", app: "", onTeam: null };
 
 // The address keeps the selected team (#team=…) beside what a page keeps there itself (#run=…), so each change
@@ -182,9 +215,11 @@ function writeHash(changes) {
   history.replaceState(null, "", location.pathname + location.search + (hash ? `#${hash}` : ""));
 }
 
-// A link inside the Marketing OS that keeps the selected team.
+// A link inside the Marketing OS that keeps the selected team. Anything that is not a path of this site ("//…",
+// "https:…", "javascript:…") is refused: it becomes a link to nowhere.
 function withTeam(href) {
-  if (!shell.team || !href.startsWith("/")) return href;
+  if (typeof href !== "string" || !href.startsWith("/") || href.startsWith("//")) return "#";
+  if (!shell.team) return href;
   const [path, hash = ""] = href.split("#");
   const params = new URLSearchParams(hash);
   if (!params.has("team")) params.set("team", shell.team.id);
@@ -197,54 +232,64 @@ function teamQuery() { return shell.team ? `?team=${encodeURIComponent(shell.tea
 function rememberTeam(id) { try { localStorage.setItem(TEAM_KEY, id); } catch { /* no storage: the address keeps it */ } }
 function rememberedTeam() { try { return localStorage.getItem(TEAM_KEY) || ""; } catch { return ""; } }
 
+// The run this tab has open, so that "Weekly Insights" in the navigation brings the owner back to it.
+function rememberRun(runId, folder) {
+  try { sessionStorage.setItem(RUN_KEY, new URLSearchParams({ run: runId, folder }).toString()); } catch { /* the link opens the start */ }
+}
+function rememberedRun() { try { return sessionStorage.getItem(RUN_KEY) || ""; } catch { return ""; } }
+
 // Draw the shell, then read the brand and the teams. `app` is the page's app id, `title` its name, and `onTeam` is
 // called with the selected team, or null when the teams could not be read, each time it is chosen.
 function startShell({ app, title, onTeam }) {
   Object.assign(shell, { app, onTeam });
   document.title = `${title} · ${shell.product}`;
-  const logo = el("img", { src: "/brand/logo/light_background", alt: "", width: 120, height: 24 });
-  logo.addEventListener("error", () => logo.replaceWith(el("span", { class: "shell-name", id: "shell-name" })));
   const select = el("select", { id: "view-as", disabled: true, onchange: (event) => chooseTeam(event.target.value) }, el("option", {}, "Loading teams…"));
   fill($("shell"),
     el("div", { class: "shell-bar" },
-      el("a", { class: "shell-brand", href: "/my-work", id: "shell-home" }, logo, el("span", { class: "shell-product", id: "shell-product" }, shell.product)),
+      el("a", { class: "shell-brand", href: "/my-work", id: "shell-home" }, el("span", { id: "shell-logo" }), el("span", { class: "shell-product", id: "shell-product" }, shell.product)),
       el("nav", { class: "shell-nav", "aria-label": "Apps" }, el("ul", { id: "shell-apps" })),
-      el("div", { class: "shell-team" }, el("label", { for: "view-as" }, "View as"), select)),
+      el("div", { class: "shell-team" }, el("label", { for: "view-as" }, "View as"), el("span", { class: "select" }, select))),
     el("p", { class: "shell-note", id: "shell-note", role: "status", hidden: true }));
   window.addEventListener("hashchange", () => {
     const wanted = hashParams().get("team");
     if (wanted && shell.team && wanted !== shell.team.id && shell.teams.some((team) => team.id === wanted)) chooseTeam(wanted);
   });
-  api("GET", "/api/brand").then(showBrand).catch(() => { /* the logo and the product's name stay as they are */ });
-  api("GET", "/api/teams").then(showTeams).catch((error) => {
-    note(`${error.message} Every app is shown meanwhile.`);
-    fill($("view-as"), el("option", {}, "Every team"));
-    drawApps(null);
-    if (shell.onTeam) shell.onTeam(null);
-  });
+  api("GET", "/api/brand").then(showBrand).catch(() => { /* the product's name stays, without a logo */ });
+  api("GET", "/api/teams").then(showTeams).catch(teamsFailed);
 }
 
+// The logo the brand file names for a light background, or the company's name when it names none or it fails.
 function showBrand(brand) {
   if (brand.product) shell.product = brand.product;
   $("shell-product").textContent = shell.product;
   document.title = `${document.title.split(" · ")[0]} · ${shell.product}`;
-  const logo = document.querySelector(".shell-brand img");
-  if (logo) logo.alt = brand.name ? `${brand.name}, ${shell.product} home` : `${shell.product} home`;
-  const name = $("shell-name");
-  if (name) name.textContent = brand.name;
+  const name = brand.name ? `${brand.name}, ${shell.product} home` : `${shell.product} home`;
+  const source = (brand.logos || {}).light_background || Object.values(brand.logos || {})[0];
+  const text = el("span", { class: "shell-name" }, brand.name);
+  if (!source) { if (brand.name) fill($("shell-logo"), text); return; }
+  const logo = el("img", { src: source, alt: name, height: 22 });
+  logo.addEventListener("error", () => fill($("shell-logo"), text));
+  fill($("shell-logo"), logo);
+}
+
+function teamsFailed(error) {
+  note(`${error.message} Every app is shown meanwhile.`);
+  fill($("view-as"), el("option", {}, "Every team"));
+  drawApps(null);
+  if (shell.onTeam) shell.onTeam(null);
 }
 
 function showTeams(data) {
   shell.teams = data.teams || [];
+  if (!shell.teams.length) { teamsFailed(new Error("The teams configuration names no team.")); return; }
   shell.names = Object.fromEntries((data.apps || []).map((app) => [app.id, app.name]));
   const known = (id) => shell.teams.some((team) => team.id === id);
   const asked = hashParams().get("team") || "";
-  const remembered = rememberedTeam();
-  const id = [asked, remembered, data.default_team].find((candidate) => candidate && known(candidate)) || (shell.teams[0] || {}).id;
+  const id = [asked, rememberedTeam(), data.default_team].find((candidate) => candidate && known(candidate)) || shell.teams[0].id;
   if (asked && !known(asked)) note(`There is no team “${asked}”, so the page shows ${shell.teams.find((team) => team.id === id).name}.`);
   fill($("view-as"), ...shell.teams.map((team) => el("option", { value: team.id }, team.name)));
-  $("view-as").disabled = !shell.teams.length;
-  if (id) chooseTeam(id);
+  $("view-as").disabled = false;
+  chooseTeam(id);
 }
 
 function chooseTeam(id) {
@@ -260,11 +305,17 @@ function chooseTeam(id) {
 
 function appName(id) { return shell.names[id] || (APPS.find((app) => app.id === id) || {}).label || id; }
 
-// The navigation: the apps the team sees, or every app when the teams could not be read.
+// The navigation: the apps the team sees, or every app when the teams could not be read. Weekly Insights opens the
+// run this tab last had open.
 function drawApps(team) {
   const shown = APPS.filter((app) => !team || team.apps.includes(app.id));
+  const href = (app) => {
+    const run = app.id === "weekly_email" && shell.app !== "weekly_email" ? rememberedRun() : "";
+    const path = run ? `/#${run}` : app.href;
+    return team ? withTeam(path) : path;
+  };
   fill($("shell-apps"), ...shown.map((app) => el("li", {},
-    el("a", { href: team ? withTeam(app.href) : app.href, "aria-current": app.id === shell.app ? "page" : null, id: `nav-${app.id}` }, appName(app.id)))));
+    el("a", { href: href(app), "aria-current": app.id === shell.app ? "page" : null, id: `nav-${app.id}` }, appName(app.id)))));
   $("shell-home").href = team ? withTeam("/my-work") : "/my-work";
   if (team && team.apps.includes("signals")) countSignals(team);
 }
@@ -275,7 +326,7 @@ function countSignals(team) {
     const count = (data.counts || {})[team.id];
     const link = $("nav-signals");
     if (!link || !count || shell.team !== team) return;
-    link.append(el("span", { class: "shell-count", "aria-label": counted(count, "signal", "signals") + " for your team" }, String(count)));
+    link.append(el("span", { class: "shell-count" }, el("span", { class: "visually-hidden" }, ", "), String(count)));
   }).catch(() => { /* no count shown */ });
 }
 
@@ -289,16 +340,15 @@ function guard() {
   blocked.hidden = allowed;
   if (allowed) { fill(blocked); return; }
   const users = shell.teams.filter((team) => team.apps.includes(shell.app));
-  fill(blocked, el("div", { class: "state state-blocked" }, el("div", { class: "state-icon" }, icon("lock")),
+  fill(blocked, el("div", { class: "state panel" }, icon("lock"),
     el("h1", {}, `${shell.team.name} does not use ${appName(shell.app)}`),
-    el("p", {}, users.length ? `${appName(shell.app)} is used by ${users.map((team) => team.name).join(", ")}. View it as that team, or go back to your work.` : "No team uses this app yet."),
+    el("p", {}, users.length ? `It is used by ${users.map((team) => team.name).join(", ")}.` : "No team uses it yet."),
     el("div", { class: "row" },
-      users.map((team) => el("button", { type: "button", class: "button button-secondary", onclick: () => chooseTeam(team.id) }, `View as ${team.name}`)),
-      el("a", { class: "button button-ghost", href: withTeam("/my-work") }, "Go to My work"))));
+      users.map((team) => el("button", { type: "button", class: "button button-secondary button-small", onclick: () => chooseTeam(team.id) }, `View as ${team.name}`)),
+      el("a", { class: "button button-ghost button-small", href: withTeam("/my-work") }, "Go to My work"))));
 }
 
 function note(text) {
-  const line = $("shell-note");
-  fill(line, icon("warning"), el("span", {}, text));
-  line.hidden = false;
+  fill($("shell-note"), icon("warning"), el("span", {}, text));
+  $("shell-note").hidden = false;
 }

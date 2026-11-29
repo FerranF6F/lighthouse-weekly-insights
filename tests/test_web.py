@@ -307,7 +307,7 @@ def test_fr22_a_run_on_a_sample_folder_shows_the_whole_pack(client, backend, set
     assert pack["why_angle"]["title"] == "See changes before they go live"
     assert pack["why_angle"]["evidence"] == "2 calls ask about this (1 in Dutch, 1 in English)."
     assert pack["why_angle"]["quotes"][0]["english"] == "I want to see it."
-    assert pack["ignored"]["summary"] == [
+    assert [group["title"] for group in pack["ignored"]["groups"]] == [
         "2 calls from other segments (the audience is Independents)",
         "1 line addressed to AI systems (quarantined)",
     ]
@@ -350,7 +350,7 @@ def test_fr22_without_a_draft_the_pack_says_why_in_plain_words(client, backend):
     screen = start(client)
 
     assert screen["pack"]["error"] == error and screen["pack"]["draft"] is None
-    assert screen["pack"]["ignored"]["summary"]  # the evidence is still shown
+    assert screen["pack"]["ignored"]["groups"]  # the evidence is still shown
     assert screen["pack"]["cta_url"] == LINK  # and the link the button will open
     response = client.post(f"/api/runs/{screen['pack']['run_id']}/approve", json=texts())
     assert response.status_code == 409 and response.json()["detail"] == error

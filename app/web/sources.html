@@ -1,10 +1,10 @@
 <!doctype html>
 <!--
   The Marketing OS · Sources (FR-04, FR-28, NFR-07).
-  One page, plain JavaScript, inside the shell every page shares. It shows every source the apps read, from
-  /api/sources: its owner, whether it is due for review (a word and an icon, never a colour alone), its next review,
-  the apps that use it and the notes the document makes about itself. Every text is inserted as text, never as HTML,
-  because titles and notes come from the week's files.
+  One page, plain JavaScript, inside the shell every page shares. One row per source the apps read, from
+  /api/sources: its owner, its review status (an icon and a word, never a colour alone), its next review and the apps
+  that use it. A row opens to show the status in full, where its owner comes from and the notes the document makes
+  about itself. Every text is inserted as text, never as HTML, because titles and notes come from the week's files.
 -->
 <html lang="en">
 <head>
@@ -14,36 +14,13 @@
 <link rel="stylesheet" href="/brand.css">
 <link rel="stylesheet" href="/assets/common.css">
 <style>
-  .toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-3); }
-  .segmented { display: inline-flex; padding: 4px; border-radius: var(--radius-pill); background: var(--card-strong); gap: 4px; }
-  .segmented input { position: absolute; opacity: 0; pointer-events: none; }
-  .segmented label { margin: 0; padding: 8px 16px; border-radius: var(--radius-pill); font-weight: 500; font-size: 15px; cursor: pointer; color: var(--ink); }
-  .segmented input:checked + label { background: var(--surface); color: var(--ink-strong); font-weight: 600; box-shadow: var(--shadow); }
-  .segmented input:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
-  .counts { display: flex; gap: 6px; flex-wrap: wrap; }
-  .source-name { font-weight: 600; color: var(--ink-strong); }
-  .source-file { font-size: 14px; color: var(--muted); display: flex; gap: 6px; align-items: center; margin-top: 2px; overflow-wrap: anywhere; }
-  .source-file svg { width: 14px; height: 14px; flex: none; }
-  .notes { margin-top: var(--space-1); font-size: 14px; }
-  .notes p { margin: 0 0 4px; color: var(--muted); font-weight: 600; font-size: 13px; }
-  .owner-team { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
-  .from { font-size: 13px; color: var(--muted); margin-top: 4px; }
-  .used-by { display: flex; gap: 6px; flex-wrap: wrap; }
-  tr.mine td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
-  .rhythm { font-size: 13px; color: var(--muted); margin-top: 4px; }
-  .date { white-space: nowrap; }
-  th:first-child { width: 30%; }
-  /* below 1024 px each source is a card of labelled rows, so nothing scrolls sideways */
-  @media (max-width: 1023px) {
-    .stacked thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-    .stacked, .stacked tbody, .stacked tr, .stacked td { display: block; width: 100%; }
-    .stacked tr { padding: var(--space-2) 0; border-bottom: 1px solid var(--stroke); }
-    .stacked tr:last-child { border-bottom: 0; }
-    .stacked td { border: 0; padding: 6px var(--space-3); display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: var(--space-2); }
-    .stacked td::before { content: attr(data-label); font: 600 12px/1.6 var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-    tr.mine td:first-child { box-shadow: none; }
-    tr.mine { box-shadow: inset 4px 0 0 var(--accent); }
-  }
+  .toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-2); }
+  .file { display: block; font-size: 13px; color: var(--muted); font-weight: 400; margin: 2px 0 0 22px; overflow-wrap: anywhere; }
+  .mine-mark { font-size: 13px; color: var(--muted); }
+  .details-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px var(--space-3); margin: 0 0 0 22px; font-size: 14px; }
+  .details-grid dt { color: var(--muted); }
+  .details-grid dd { margin: 0; overflow-wrap: anywhere; }
+  td.date { white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -53,22 +30,11 @@
 <div class="page">
   <div id="shell-blocked" hidden></div>
   <div id="page-content">
-    <div class="page-head">
-      <div>
-        <p class="eyebrow">Sources</p>
-        <h1>The sources every app reads</h1>
-        <p class="lead">Each source has one owner, who keeps it current. Apps read its latest version instead of keeping copies, so a change reaches every app at once.</p>
-      </div>
-      <div class="page-head-actions" id="as-of"></div>
-    </div>
+    <div class="page-head"><div><h1>Sources</h1><p class="meta" id="summary"></p></div></div>
     <div class="toolbar" id="toolbar" hidden>
-      <div class="counts" id="counts" aria-label="Sources by review status"></div>
-      <fieldset class="segmented"><legend class="visually-hidden">Which sources to show</legend>
-        <input type="radio" name="show" id="show-all" value="all" checked><label for="show-all">All sources</label>
-        <input type="radio" name="show" id="show-mine" value="mine"><label for="show-mine" id="show-mine-label">Owned by my team</label>
-      </fieldset>
+      <label class="check-row" for="mine"><input type="checkbox" id="mine"><span id="mine-label">Only my team's</span></label>
     </div>
-    <div id="sources" aria-live="polite"></div>
+    <div id="sources"></div>
   </div>
 </div>
 </main>
@@ -76,16 +42,12 @@
 <script src="/assets/common.js"></script>
 <script>
 "use strict";
-// $, el, api, icon, chip, the states and the shell come from common.js.
+// $, el, fill, api, icon, chip, rowThatOpens, the states and the shell come from common.js.
 
-const TONES = { current: ["green", "green"], due: ["warning", "clock"], overdue: ["amber", "amber"], unknown: ["neutral", "neutral"] };
-const OWNER_FROM = { asset: "Named in the document", config: "Set in the sources configuration", none: "" };
-const ORDER = ["overdue", "due", "unknown", "current"];
-const WORDS = { current: "Current", due: "Due for review", overdue: "Overdue", unknown: "Review date unknown" };  // the chip's word; the sentence is the API's
-const COUNT_WORDS = { overdue: "overdue", due: "due for review", unknown: "with no review date", current: "current" };
-const capitalised = (text) => text.charAt(0).toUpperCase() + text.slice(1);  // a source with no title: its role
+const OWNER_FROM = { asset: "Named in the document", config: "Set in the sources configuration", none: "Named nowhere" };
 let team = null;
 let sources = [];
+let asOf = "";
 
 async function load() {
   $("toolbar").hidden = true;
@@ -93,60 +55,62 @@ async function load() {
   try {
     const data = await api("GET", `/api/sources${teamQuery()}`);
     sources = data.sources || [];
-    fill($("as-of"), data.as_of ? el("span", { class: "tag" }, icon("clock"), `As of ${formatDate(data.as_of)}`) : "");
+    asOf = data.as_of || "";
     render();
   } catch (error) {
+    fill($("summary"));
     fill($("sources"), errorState({ title: "The sources could not be loaded", text: error.message, retry: load }));
   }
 }
 
 function render() {
-  if (!sources.length) {
-    fill($("sources"), emptyState({ iconName: "file", title: "No sources yet", text: "Sources appear here after an app's first run reads them. Run Weekly Insights once on the week's files.",
-      actions: [el("a", { class: "button button-secondary", href: withTeam("/") }, "Go to Weekly Insights")] }));
-    return;
-  }
-  const mine = $("show-mine").checked && team;
-  const shown = mine ? sources.filter((source) => source.owner_team === team.id) : sources;
   const count = (status) => sources.filter((source) => source.status === status).length;
   const ownerless = sources.filter((source) => !source.owner).length;
-  fill($("counts"),
-    ...ORDER.filter(count).map((status) => chip(TONES[status][0], `${count(status)} ${COUNT_WORDS[status]}`, TONES[status][1])),
-    ownerless ? chip("neutral", `${ownerless} without an owner`, "users") : null);
-  $("toolbar").hidden = false;
-  $("show-mine-label").textContent = team ? `Owned by ${team.name}` : "Owned by my team";
-  $("show-mine").disabled = !team;
-  if (!shown.length) {
-    fill($("sources"), emptyState({ iconName: "file", title: `${team.name} owns none of these sources`, text: "Every source is shown under “All sources”, with its owner." }));
+  fill($("summary"), el("span", {}, counted(sources.length, "source", "sources")),
+    count("overdue") ? el("span", {}, `${count("overdue")} overdue`) : null,
+    ownerless ? el("span", {}, `${ownerless} without an owner`) : null,
+    asOf ? el("span", {}, `As of ${formatDate(asOf)}`) : null);
+  if (!sources.length) {
+    fill($("sources"), emptyState({ iconName: "file", title: "No sources yet", text: "They appear after an app's first run.",
+      actions: [el("a", { class: "action", href: withTeam("/") }, "Go to Weekly Insights", icon("arrow"))] }));
     return;
   }
-  fill($("sources"), el("div", { class: "table-wrap" }, el("table", { class: "stacked" },
-    el("caption", { class: "visually-hidden" }, "Sources, with owner, review status, dates and the apps that use them"),
-    el("thead", {}, el("tr", {}, ["Source", "Owner", "Review", "Last update", "Next review", "Used by"].map((name) => el("th", { scope: "col" }, name)))),
-    el("tbody", {}, shown.map(row)))));
+  $("toolbar").hidden = !team;
+  if (team) $("mine-label").textContent = `Only ${team.name}'s`;
+  const shown = $("mine").checked && team ? sources.filter((source) => source.owner_team === team.id) : sources;
+  if (!shown.length) {
+    fill($("sources"), emptyState({ iconName: "file", title: `${team.name} owns none of these sources` }));
+    return;
+  }
+  fill($("sources"), el("div", { class: "table-panel" }, el("table", {},
+    el("caption", { class: "visually-hidden" }, "Sources: owner, review, next review and the apps that use them. Open a row for its notes."),
+    el("thead", {}, el("tr", {}, ["Source", "Owner", "Review", "Next review", "Used by"].map((name) => el("th", { scope: "col" }, name)))),
+    el("tbody", {}, shown.flatMap(rows)))));
 }
 
-function row(source) {
-  const [tone, iconName] = TONES[source.status] || TONES.unknown;
+function rows(source) {
+  const name = source.title || capitalised(source.role.replaceAll("_", " "));
   const yours = team && source.owner_team === team.id;
-  return el("tr", { class: yours ? "mine" : "" },
-    el("td", { "data-label": "Source" }, el("div", {},
-      el("div", { class: "source-name" }, source.title || capitalised(source.role.replaceAll("_", " "))),
-      el("div", { class: "source-file" }, icon("file"), el("span", {}, source.file_name)),
-      source.version ? el("div", { class: "owner-team" }, el("span", { class: "tag" }, `Version ${source.version}`)) : null,
-      source.notes.length ? el("div", { class: "notes" }, el("p", {}, "The document says"), source.notes.map((text) => el("blockquote", {}, text))) : null)),
-    el("td", { "data-label": "Owner" }, el("div", {},
-      source.owner ? el("div", { class: "source-name" }, source.owner) : chip("neutral", "No owner", "users"),
-      source.owner_team_name || yours ? el("div", { class: "owner-team" }, source.owner_team_name ? el("span", { class: "tag" }, source.owner_team_name) : null, yours ? el("span", { class: "tag tag-strong" }, "Your team") : null) : null,
-      el("div", { class: "from" }, source.owner ? OWNER_FROM[source.owner_from] || "" : "Neither the document nor the configuration names one."))),
-    el("td", { "data-label": "Review" }, el("div", {}, chip(tone, WORDS[source.status] || source.status, iconName), el("div", { class: "rhythm" }, source.status_words))),
-    el("td", { "data-label": "Last update", class: "date" }, source.last_updated ? formatDate(source.last_updated, true) : el("span", { class: "muted" }, "Not given")),
-    el("td", { "data-label": "Next review", class: "date" }, source.next_review ? formatDate(source.next_review, true) : el("span", { class: "muted" }, "Unknown")),
-    el("td", { "data-label": "Used by" }, source.used_by.length ? el("div", { class: "used-by" }, source.used_by.map((name) => el("span", { class: "tag" }, name))) : el("span", { class: "muted" }, "No app")));
+  const owner = source.owner
+    ? el("div", {}, el("div", {}, source.owner), source.owner_team_name && source.owner_team_name !== source.owner ? el("div", { class: "small muted" }, source.owner_team_name) : null,
+        yours ? el("div", { class: "mine-mark" }, "Your team") : null)
+    : chip("freshness", "unknown", "No owner");
+  const cells = [el("span", { class: "file" }, source.file_name), owner, chip("freshness", source.status),
+    source.next_review ? el("time", { datetime: source.next_review }, formatDate(source.next_review, true)) : el("span", { class: "muted" }, "Unknown"),
+    source.used_by.join(", ") || el("span", { class: "muted" }, "No app")];
+  const details = el("dl", { class: "details-grid" },
+    el("dt", {}, "Review"), el("dd", {}, source.status_words),
+    el("dt", {}, "Last update"), el("dd", {}, source.last_updated ? formatDate(source.last_updated) : "Not given"),
+    source.version ? [el("dt", {}, "Version"), el("dd", {}, source.version)] : null,
+    el("dt", {}, "Owner"), el("dd", {}, source.owner ? OWNER_FROM[source.owner_from] || "" : "Neither the document nor the configuration names one."),
+    source.notes.length ? [el("dt", {}, "The document says"), el("dd", {}, source.notes.map((text) => el("blockquote", {}, text)))] : null);
+  const [row, detail] = rowThatOpens(name, cells, details, 5);
+  row.cells[3].classList.add("date");
+  return [row, detail];
 }
 
 startShell({ app: "sources", title: "Sources", onTeam: (selected) => { team = selected; load(); } });
-document.querySelectorAll("input[name=show]").forEach((input) => input.addEventListener("change", render));
+$("mine").addEventListener("change", render);
 </script>
 </body>
 </html>
