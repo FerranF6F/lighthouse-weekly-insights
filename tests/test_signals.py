@@ -21,6 +21,7 @@ from app.marketing_os.runs import load_pack, save_pack
 from app.marketing_os.signals import Remembered, remember_signals, remembered, routed
 from app.marketing_os.teams import load_teams
 from app.web.server import create_app
+from app.web.sources import KIND_WORDS
 from app.weekly_email import pipeline
 from app.weekly_email.pipeline import choose_angle, run_week
 
@@ -109,6 +110,14 @@ def test_fr29_demand_generation_gets_the_unprocessed_removal_request(kit):
     assert request["evidence"][0]["source_file"] == FILES[AssetRole.PREVIOUS_EMAIL]
 
 
+def test_fr29_demand_generation_gets_the_rules_that_name_no_owner(kit):  # D-41
+    [unowned] = own(kit, DEMAND, "source_without_owner")
+
+    assert (unowned["source_file"], unowned["note"]) == (FILES[AssetRole.RULES], "")
+    assert [evidence["source_file"] for evidence in unowned["evidence"]] == [FILES[AssetRole.RULES]]
+    assert unowned["title"].endswith("names no owner: nobody is asked to keep it current.")
+
+
 def test_fr29_the_kit_overdue_call_files_and_previous_email_go_to_their_configured_owners(kit):
     overdue = {
         team: sorted(item["source_file"] for item in own(kit, team, "source_overdue")) for team in (PMM, SALES, DEMAND)
@@ -125,10 +134,10 @@ def test_fr29_counts_give_every_team_the_number_of_signals_it_owns(kit):
     counts = signals_of(kit, DEMAND)["counts"]
 
     assert counts == {
-        DEMAND: 2,  # the removal request and the overdue previous email
+        DEMAND: 3,  # the removal request, the overdue previous email and the rules that name no owner (D-41)
         PMM: 7,  # four contradicted claims, two product facts not in the brief, the overdue brief
         SALES: 8,  # three guarantees, the roadmap, the mix-up, the outdated answers, two overdue call files
-        "brand_content": 0,
+        "brand_content": 0,  # it owns the blog post, which has no review rhythm (D-41)
         "hospitality_research": 0,
         "field_marketing": 0,
     }
@@ -138,7 +147,7 @@ def test_fr29_a_second_run_on_the_same_assets_raises_counts_not_new_signals(kit)
     first = {item.signal.key: item for item in kit["after_first"]}
     second = {item.signal.key: item for item in kit["after_second"]}
 
-    assert set(second) == set(first) and len(first) == len(kit["first"].signals) == 17
+    assert set(second) == set(first) and len(first) == len(kit["first"].signals) == 18  # D-41: the rules
     assert {item.signal.count for item in first.values()} == {1}
     assert {item.signal.count for item in second.values()} == {2}
     assert {item.run_id for item in second.values()} == {kit["second"].run.run_id}
@@ -154,7 +163,7 @@ def test_fr29_a_team_sees_its_own_signals_first_then_for_information_those_about
     demand = signals_of(kit, DEMAND)["signals"]
     flags = [item["for_information"] for item in demand]
 
-    assert flags == sorted(flags) and flags.count(False) == 2  # its own two, then the rest of the email's sources
+    assert flags == sorted(flags) and flags.count(False) == 3  # its own three, then the rest of the email's sources
     shown = next(item for item in demand if item["kind"] == "source_overdue" and item["owner_team"] == PMM)
     assert shown["for_information"] and shown["source_file"] == FILES[AssetRole.BRIEF]
     assert not any(item["for_information"] for item in signals_of(kit, PMM)["signals"])  # PMM sees no app that reads
@@ -223,6 +232,13 @@ def signal(kind: SignalKind, owner: str = "", n: int = 1, source_file: str = "so
     )
 
 
+def test_fr29_every_signal_kind_has_plain_words_and_a_routing_row():
+    config = load_teams(fast_settings())
+
+    assert set(KIND_WORDS) == set(SignalKind) and all(KIND_WORDS.values())  # the page shows every kind in words
+    assert {kind.value for kind in SignalKind} <= set(config.routing)  # config/teams.toml routes every kind
+
+
 def routed_one(item: Signal) -> Remembered:
     [one] = routed([Remembered(item, "weekly_email", "run", KIT_AS_OF)], load_teams(fast_settings()))
     return one
@@ -240,6 +256,7 @@ def routed_one(item: Signal) -> Remembered:
         (SignalKind.OUTDATED_ANSWERS, "", SALES),
         (SignalKind.ACTION_REQUEST, "Demand Generation", DEMAND),  # the email's owner
         (SignalKind.ACTION_REQUEST, "PMM Independents", DEMAND),  # whoever owns the email file, the app's owner
+        (SignalKind.SOURCE_WITHOUT_OWNER, "", DEMAND),  # the email's owner (D-41)
     ],
 )
 def test_fr29_routing_follows_the_routing_table_of_the_teams_configuration(kind, owner, team):
