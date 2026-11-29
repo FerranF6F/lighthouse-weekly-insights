@@ -71,9 +71,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(400, str(error)) from error
 
     def checks_for(run_id: str, result: CheckResult | None) -> dict[str, Any]:
-        requests = approvals.requests_for_run(run_id, settings)
-        approved = approvals.approved_check_ids(run_id, settings)
-        return checks_view(result or CheckResult(), requests, approved)
+        requests = approvals.requests_for_run(run_id, settings)  # read once, for the checks and their requests
+        return checks_view(result or CheckResult(), requests, approvals.approved_ids(requests))
 
     def screen(pack: ReviewPack) -> dict[str, Any]:
         return {"pack": pack_view(pack), "checks": checks_for(pack.run.run_id, pack.checks)}

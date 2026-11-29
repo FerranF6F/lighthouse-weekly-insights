@@ -78,7 +78,12 @@ def requests_for_run(run_id: str, settings: Settings) -> list[ApprovalRequest]:
 def approved_check_ids(run_id: str, settings: Settings) -> frozenset[str]:
     """The check ids of this run whose claim its owner approved: what `CheckResult.blocking` lets through. Nothing
     is approved until the owner decides in the inbox (W4.3, FR-30)."""
-    return frozenset(request.check_id for request in requests_for_run(run_id, settings) if request.status == "approved")
+    return approved_ids(requests_for_run(run_id, settings))
+
+
+def approved_ids(requests: list[ApprovalRequest]) -> frozenset[str]:
+    """The check ids among these requests whose claim its owner approved, for a caller that already holds them."""
+    return frozenset(request.check_id for request in requests if request.status == "approved")
 
 
 def _create_table(connection: sqlite3.Connection) -> None:

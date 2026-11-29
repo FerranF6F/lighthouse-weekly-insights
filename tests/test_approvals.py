@@ -99,6 +99,16 @@ def test_fr20_only_a_request_its_owner_approved_stops_blocking(settings):
     assert approvals.approved_check_ids("run-2", settings) == frozenset()  # an approval belongs to its run
 
 
+def test_fr20_the_approved_ids_of_requests_already_read_follow_the_same_rule(settings):
+    check = amber_claim()
+    approvals.request_approval("run-1", check, "The sentence.", [], requested_by="weekly_email", settings=settings)
+    approve_all(settings)
+    requests = approvals.requests_for_run("run-1", settings)
+
+    assert approvals.approved_ids(requests) == approvals.approved_check_ids("run-1", settings) == {check.id}
+    assert approvals.approved_ids([request.model_copy(update={"status": "rejected"}) for request in requests]) == set()
+
+
 def test_fr20_an_approval_stops_covering_its_sentence_once_it_is_edited(settings):
     draft = example_draft()
     approvals.request_approval("run-1", amber_claim(draft), "x", [], requested_by="weekly_email", settings=settings)
