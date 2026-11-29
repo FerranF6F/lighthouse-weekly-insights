@@ -26,7 +26,7 @@ from app.checks.parts import whole_draft
 from app.contracts import CheckResult, CheckStatus
 from app.web import pages
 from app.web.server import create_app
-from app.web.view import CHECK_TITLES, OTHER_CHECKS, check_title, checks_view
+from app.web.view import CHECK_TITLES, OTHER_CHECKS, check_title, checks_view, evidence_label
 
 from .checks_kit import example_draft
 from .conftest import KIT_DIR, REPO_ROOT, fast_settings
@@ -440,6 +440,30 @@ def test_fr29_the_signals_page_puts_the_team_s_own_first_and_the_rest_for_inform
     assert "signal.evidence" in script and "signal.count" in script and "signal.last_seen" in script
     for severity in ("high", "medium", "low"):
         assert f"{severity}: [" in script
+
+
+def test_fr29_signal_evidence_is_named_in_words_never_by_an_id(tmp_path):
+    settings = fast_settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache", sample_folders=(KIT_DIR,))
+    client = TestClient(create_app(settings))
+    client.post("/api/runs", data={"folder": "sample:kit", "cta_url": LINK})
+
+    signals = client.get("/api/signals?team=product_marketing").json()["signals"]
+
+    labels = [evidence["label"] for signal in signals for evidence in signal["evidence"]]
+    assert labels and not [label for label in labels if re.search(r"#t?\d|^(?:PP|KM)\d", label)]
+    assert {"positioning brief: proof point 1", "positioning brief: key message 2", "call transcript 3"} <= set(labels)
+    assert any(label.startswith("blog post: ") for label in labels)
+    (overdue,) = [signal for signal in signals if signal["kind"] == "source_overdue"]
+    assert overdue["evidence"][0]["label"] == "positioning brief: last updated 14 August 2026"
+    script = page_script(client.get("/signals").text)
+    assert "item.label" in script and 'signal.kind !== "source_overdue"' in script  # the date is not quoted again
+
+
+def test_fr29_evidence_code_cannot_place_is_named_by_its_file():
+    assert evidence_label("a1b2c3d4#7", None, "04 Last email.docx") == "04 Last email.docx: section 7"
+    assert evidence_label("row-12", None, "calls.xlsx") == "calls.xlsx: row-12"  # an export's own call id
+    assert evidence_label("brief", None) == "positioning brief"
+    assert evidence_label("calls.xlsx", None, "calls.xlsx") == "calls.xlsx"
 
 
 def test_fr27_the_pages_keep_today_s_links_working(client):

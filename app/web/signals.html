@@ -37,6 +37,7 @@
   .evidence li { display: flex; flex-direction: column; gap: 4px; }
   .evidence blockquote { font-size: 15px; font-style: italic; color: var(--ink-strong); }
   .evidence .where { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  .evidence .where.plain { font-size: 15px; color: var(--ink); }
   .info .signal { background: var(--card); box-shadow: none; }
 </style>
 </head>
@@ -67,6 +68,7 @@
 
 const SEVERITY = { high: ["red", "High", "red"], medium: ["amber", "Medium", "amber"], low: ["warning", "Low", "warning"] };
 const EVIDENCE_SHOWN = 3;  // quotes shown at once; the rest open on request
+const capitalised = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 let team = null;
 
 async function load() {
@@ -106,8 +108,11 @@ function render(data) {
 // One signal; `heading` keeps the headings in order: h3 under the team's own, h4 under an owner team's group.
 function card(signal, heading) {
   const [tone, word, iconName] = SEVERITY[signal.severity] || ["neutral", signal.severity, "neutral"];
-  const quotes = signal.evidence.map((item) => el("li", {}, item.quote ? el("blockquote", {}, `“${item.quote}”`) : null,
-    el("span", { class: "where" }, [item.ref, item.source_file].filter(Boolean).join(" · "))));
+  // Each piece of evidence: the quote, and where it comes from in words. An overdue source's evidence is the date it
+  // was last updated, which its label already says, so it is not quoted again.
+  const quoted = (item) => item.quote && signal.kind !== "source_overdue";
+  const quotes = signal.evidence.map((item) => el("li", {}, quoted(item) ? el("blockquote", {}, `“${item.quote}”`) : null,
+    el("span", { class: quoted(item) ? "where" : "where plain" }, quoted(item) ? `From ${item.label}` : capitalised(item.label))));
   const seen = signal.count > 1 ? `Seen ${signal.count} times` : "Seen once";
   return el("article", { class: `card signal ${signal.severity}` },
     el("div", { class: "signal-head" }, chip(tone, word, iconName), el("span", { class: "kind" }, signal.kind_words), el("span", { class: "tag seen" }, seen)),
@@ -116,7 +121,7 @@ function card(signal, heading) {
     quotes.length ? el("ul", { class: "evidence", "aria-label": "Evidence" }, quotes.slice(0, EVIDENCE_SHOWN)) : null,
     quotes.length > EVIDENCE_SHOWN ? el("details", { class: "disclosure" }, el("summary", {}, `${counted(quotes.length - EVIDENCE_SHOWN, "more quote", "more quotes")}`),
       el("ul", { class: "evidence disclosure-body" }, quotes.slice(EVIDENCE_SHOWN))) : null,
-    el("p", { class: "meta" }, el("span", {}, `First seen ${formatDate(signal.first_seen)}`), el("span", {}, `Last seen ${formatDate(signal.last_seen)}`),
+    el("p", { class: "meta" }, el("span", {}, `First seen ${formatDate(signal.first_seen)}`), signal.last_seen ? el("span", {}, `Last seen ${formatDate(signal.last_seen)}`) : null,
       signal.source_file ? el("span", {}, `About ${signal.source_file}`) : null));
 }
 

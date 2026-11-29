@@ -282,6 +282,31 @@ def source_view(source_id: str, text: SourceText | None) -> dict[str, str]:
     return {"id": source_id, "label": label, "text": _cut(text.text, EXCERPT)}
 
 
+def evidence_label(ref: str, pack: ReviewPack | None, file_name: str = "") -> str:
+    """Where a piece of a signal's evidence comes from, in words, never by the id code gave it (NFR-07): a proof
+    point or a key message by its place in the brief ("positioning brief: proof point 1"); a section or a call a
+    sentence can cite as the review screen names it ("blog post: 4. Use…", "call transcript 3"); a role by its name;
+    a section of another document by its file and its number; anything else by its file. `file_name` is the file the
+    signal store found for the ref, "" when it found none."""
+    claims = pack.knowledge.claims if pack and pack.knowledge else None
+    for kind, items in (
+        ("proof point", claims.proof_points if claims else []),
+        ("key message", claims.key_messages if claims else []),
+    ):
+        place = next((number for number, item in enumerate(items, 1) if item.id == ref), None)
+        if place is not None:
+            return f"{ROLE_NAMES[AssetRole.BRIEF]}: {kind} {place}"
+    texts = {text.id: text for text in pack.source_texts} if pack else {}
+    if ref in texts:
+        return source_view(ref, texts[ref])["label"]
+    if ref in {role.value for role in AssetRole}:
+        return ROLE_NAMES[AssetRole(ref)]
+    _key, hashed, number = ref.partition("#")
+    if hashed and file_name and number.isdigit():
+        return f"{file_name}: section {number}"
+    return f"{file_name}: {ref}" if file_name and ref != file_name else file_name or ref  # an export's own call id
+
+
 def _ignored(pack: ReviewPack) -> dict[str, Any]:
     """What the run left out or changed, counted by kind, and every item with its reason (constitution, principle 4).
     Items kept by the knowledge and the voice-of-customer steps are shown too, once each."""

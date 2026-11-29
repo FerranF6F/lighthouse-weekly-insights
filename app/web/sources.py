@@ -5,6 +5,9 @@ screens and API".
 (D-05), with its status in plain words; `/api/signals` gives the remembered signals (`app.marketing_os.signals`),
 routed with the teams configuration read on every request: the selected team's own first, then those it sees for
 information, and how many each team owns. The teams configuration and the selected team come from `view_as.py`.
+Each piece of evidence carries a label that says where it comes from in words, as the review screen names a source
+(`view.evidence_label`), so no id reaches the page; an overdue source's evidence, its last update, reads as a date
+(NFR-07).
 """
 
 from __future__ import annotations
@@ -15,11 +18,12 @@ from typing import Any
 from fastapi import APIRouter
 
 from ..config import Settings
-from ..contracts import Freshness, SignalKind, SourceInfo, TeamsConfig
+from ..contracts import Evidence, Freshness, ReviewPack, SignalKind, SourceInfo, TeamsConfig
 from ..knowledge.dates import next_review, spoken
-from ..marketing_os import teams
+from ..marketing_os import runs, teams
 from ..marketing_os.signals import Remembered, counts, remembered, routed, seen_by
 from ..marketing_os.sources import LatestSource, latest_sources
+from .view import evidence_label
 from .view_as import selected_team, teams_config
 
 KIND_WORDS = {
@@ -53,7 +57,9 @@ def routes(settings: Settings) -> APIRouter:
         chosen = selected_team(team, config)
         items = routed(remembered(settings), config)
         read = [entry.source for entry in latest_sources(settings)]  # which apps read each source, for information
-        views = [signal_view(item, information, config) for item, information in seen_by(chosen, items, read)]
+        shown = seen_by(chosen, items, read)
+        packs = {item.run_id: runs.load_pack(item.run_id, settings) for item, _ in shown}  # to name the evidence
+        views = [signal_view(item, information, config, packs[item.run_id]) for item, information in shown]
         return {"signals": views, "counts": counts(items, config)}
 
     return router
@@ -115,8 +121,11 @@ def status_words(source: SourceInfo, review: dt.date | None) -> str:
 # ---------------------------------------------------------------- signals
 
 
-def signal_view(item: Remembered, for_information: bool, config: TeamsConfig) -> dict[str, Any]:
-    """One routed signal as the signals page shows it, with the file each piece of evidence comes from."""
+def signal_view(
+    item: Remembered, for_information: bool, config: TeamsConfig, pack: ReviewPack | None = None
+) -> dict[str, Any]:
+    """One routed signal as the signals page shows it, with the file each piece of evidence comes from and, from the
+    run that raised it (`pack`), a label that says where in words."""
     signal = item.signal
     owner = teams.team_by_id(signal.owner_team, config)
     return {
@@ -130,7 +139,12 @@ def signal_view(item: Remembered, for_information: bool, config: TeamsConfig) ->
         "for_information": for_information,
         "note": item.note,
         "evidence": [
-            {"ref": evidence.ref, "quote": evidence.quote, "source_file": item.files.get(evidence.ref, "")}
+            {
+                "ref": evidence.ref,
+                "quote": evidence.quote,
+                "source_file": item.files.get(evidence.ref, ""),
+                "label": _label(signal.kind, evidence, pack, item.files.get(evidence.ref, "")),
+            }
             for evidence in signal.evidence
         ],
         "source_file": signal.source_file,
@@ -139,3 +153,15 @@ def signal_view(item: Remembered, for_information: bool, config: TeamsConfig) ->
         "last_seen": signal.last_seen.isoformat() if signal.last_seen else None,
         "run_id": item.run_id,
     }
+
+
+def _label(kind: SignalKind, evidence: Evidence, pack: ReviewPack | None, file_name: str) -> str:
+    """Where the evidence comes from, in words. An overdue source's evidence is the date it was last updated
+    (`knowledge.sources`), so it says so as a date: "positioning brief: last updated 14 August 2026"."""
+    label = evidence_label(evidence.ref, pack, file_name)
+    if kind is SignalKind.SOURCE_OVERDUE:
+        try:
+            return f"{label}: last updated {spoken(dt.date.fromisoformat(evidence.quote))}"
+        except ValueError:  # not a date: the label alone
+            return label
+    return label
