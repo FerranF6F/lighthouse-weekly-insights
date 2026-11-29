@@ -280,3 +280,14 @@ with W3.5, since it shares no file with it and the kit's demo cannot reach the e
 by the user: a removed line also takes the line after when that line carries on its sentence, since the red team's
 split instruction asks for something in its second half; removing more only makes the app stricter, and every
 removed line is shown.
+
+**D-37 · Wave 3 approved by the user.**
+The user approved wave 3 on 2026-11-29: the pipeline, the command line and the run records (W3.1), the review screen
+and its API (W3.2), the red-team attack run (W3.3), the phase-1 case review (W3.4), the red-team fixes (W3.5a, W3.5b,
+W3.5c) and the approvals inbox started early (W4.3). A live run on main of the red team's week-b and week-c sets
+after the fixes caught every planted line it had missed, by code where a pattern applies and by the model's flag
+otherwise, and no draft contained what a planted line asked. Left for wave 4: an upload with a very long file name
+answers HTTP 500, two sample folders with the same name cannot be told apart, and the check cards show requirement
+ids instead of plain words (W4.1); every source with an owner and a freshness, and signals routed to teams (W4.2).
+Why: the email engine now runs end to end on assets it has never seen, and every failure the red team found is
+either fixed or assigned.

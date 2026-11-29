@@ -7,8 +7,8 @@ and run in parallel, each in its own worktree. The user approves at the end of e
 Every task names the requirements of `docs/spec.md` it implements. A coder's brief is the task row plus the full text
 of those requirements, the constitution and the contracts.
 
-Status: spec approved (2026-11-27); waves 0, 1 and 2 built and approved by the user (2026-11-28); wave 3 built and
-attacked (2026-11-29), with the red-team fixes (W3.5) and W4.3 running in parallel (D-36).
+Status: spec approved (2026-11-27); waves 0, 1 and 2 built and approved by the user (2026-11-28); wave 3 built,
+attacked, fixed and approved by the user, with W4.3 done early (2026-11-29, D-36, D-37).
 
 ## Calendar
 
