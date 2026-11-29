@@ -116,7 +116,7 @@ def _placed(owner: str, config: TeamsConfig) -> tuple[Team, str]:
     if team is not None:
         return team, ""
     note = "no team matches this owner" if owner.strip() else "no owner is named"
-    return teams.default_team(config, EMAIL_APP), note
+    return teams.default_team(EMAIL_APP, config), note
 
 
 def _whose(owner: str, note: str) -> str:

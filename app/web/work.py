@@ -9,6 +9,7 @@ every request, so a change to it shows without a restart, as a change of directo
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -17,6 +18,8 @@ from ..config import Settings
 from ..contracts import Team, TeamsConfig
 from ..marketing_os import teams
 from ..marketing_os.work import EMAIL_APP, my_work
+
+log = logging.getLogger(__name__)
 
 
 def routes(settings: Settings) -> APIRouter:
@@ -30,7 +33,7 @@ def routes(settings: Settings) -> APIRouter:
         return {
             "teams": [{"id": team.id, "name": team.name, "apps": team.apps} for team in config.teams],
             "apps": [app.model_dump() for app in config.apps],
-            "default_team": teams.default_team(config, EMAIL_APP).id,
+            "default_team": teams.default_team(EMAIL_APP, config).id,
         }
 
     @router.get("/api/my-work")
@@ -43,12 +46,14 @@ def routes(settings: Settings) -> APIRouter:
 
 
 def teams_config(settings: Settings) -> TeamsConfig:
-    """The teams configuration, or an HTTP 500 that says in plain words it could not be read."""
+    """The teams configuration, or an HTTP 500 that says in plain words it could not be read. Where the file is and
+    why it failed go to the server's log, not to the page: a browser has no use for the server's folders."""
     try:
         return teams.load_teams(settings)
     except (OSError, ValueError) as error:  # a missing or unreadable file, bad TOML, or no team in it
+        log.error("The teams configuration %s could not be read: %s", settings.teams_config, error)
         raise HTTPException(
-            500, f"The teams configuration could not be read, so no team can be shown ({settings.teams_config})."
+            500, "The teams configuration could not be read, so no team can be shown. Ask whoever runs the app."
         ) from error
 
 
@@ -56,7 +61,7 @@ def selected_team(team_id: str, config: TeamsConfig) -> Team:
     """The team a route was asked for, or the email app's owner team when none is named. Raises an HTTP 404 in plain
     words for a team the configuration does not hold."""
     if not team_id.strip():
-        return teams.default_team(config, EMAIL_APP)
+        return teams.default_team(EMAIL_APP, config)
     team = teams.team_by_id(team_id.strip(), config)
     if team is None:
         raise HTTPException(404, f'There is no team "{team_id}". Pick a team from the "View as" list.')
