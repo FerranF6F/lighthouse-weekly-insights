@@ -338,6 +338,9 @@ ISO 8601. Every list is ordered as the page shows it.
   one (D-47).
 - Every checks view gives `changed`, the number of parts the second read has not read, and each such part a
   warning that never shows as passing and blocks nothing.
+- Every checks view also gives `to_send`: `[{"part", "index", "part_label", "owner", "check_ids", "claims"}]`, one
+  entry per sentence and owner with unsent amber claims, and `/api/runs/{run_id}/ask` sends all of them with one ask,
+  returning `requests` (D-50). What blocks approval is counted in sentences.
 - `POST /api/approvals/{id}/decision` (W4.3, D-46): `{"status": "approved" | "rejected", "note"}`. The note is
   optional, one line of at most 200 characters, kept only with a rejection; each request in `/api/approvals` and
   each check's `request` gives it. Databases from before the note gain its column when they are opened.
