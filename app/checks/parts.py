@@ -133,6 +133,12 @@ def _search(fragment: str, text: str, loose: bool, endings: bool) -> tuple[bool,
     return True, [(origin[m.start()], origin[m.end() - 1] + 1) for m in whole_words.finditer(found)]
 
 
+def claim_name(place: int, kind: str = "proof point") -> str:
+    """How a reason names a claim of the brief: by its place in the brief ("the brief's proof point 2"), never by the
+    id code gives it (NFR-07)."""
+    return f"the brief's {kind} {place}"
+
+
 def make_check(
     part: Part,
     requirement: str,

@@ -51,7 +51,7 @@ def test_fr16_the_blogs_8_percent_uplift_without_its_limiting_elements_is_red():
     [check] = number_checks("Independent hotels using Pricing Manager see an 8% RevPAR uplift.", blog(BLOG_WHY))
 
     assert check.status is RED and check.span == "8%"
-    assert "PP1" in check.reason
+    assert "the brief's proof point 1" in check.reason  # by its place, never "PP1"
     assert all(element in check.reason for element in LIMITING_ELEMENTS)
     assert check.next_step
 
@@ -248,7 +248,7 @@ def test_fr16_the_proof_points_number_in_other_words_is_amber_for_the_briefs_own
 
     [check] = [c for c in number_checks(sentence, proof_point_ids=("PP1",)) if c.span == "8%"]
 
-    assert check.status is AMBER and "PP1" in check.reason and "wording" in check.reason
+    assert check.status is AMBER and "the brief's proof point 1" in check.reason and "wording" in check.reason
     assert check.approver == BRIEF_OWNER and "Hotels using Pricing Manager" in check.next_step
 
 
@@ -264,7 +264,7 @@ def test_fr16_a_result_number_is_matched_against_the_proof_points_wording_not_it
     [cited] = brief_checks("Bookings grow 2% with a faster setup.", "PP1", proof_point=FASTER_SETUP)
     [uncited] = brief_checks("Bookings grow 2% with a faster setup.", "S1", proof_point=FASTER_SETUP)
 
-    assert cited.status is AMBER and "proof point PP1 holds it" in cited.reason  # sourced, not approved
+    assert cited.status is AMBER and "the brief's proof point 1 holds it" in cited.reason  # sourced, not approved
     assert uncited.status is RED
 
 
@@ -341,7 +341,7 @@ def test_fr16_a_comparative_after_a_link_word_or_before_the_number_is_not_a_resu
 def test_fr16_a_proof_point_number_followed_by_the_same_word_is_checked_as_the_proof_point():
     [check] = number_checks("Results show within 6 months.", blog(BLOG_CHECK_1))  # PP1's wording: "six months"
 
-    assert check.status is RED and "PP1" in check.reason and "n=310" in check.reason
+    assert check.status is RED and "the brief's proof point 1" in check.reason and "n=310" in check.reason
 
 
 def test_fr16_a_proof_point_number_before_another_word_is_an_ordinary_number():
@@ -355,7 +355,7 @@ def test_fr16_a_proof_point_number_before_another_word_is_an_ordinary_number():
 def test_fr16_a_proof_point_number_in_another_form_with_the_same_word_is_the_proof_point():
     [check] = brief_checks("Owners book 12 more nights a year.", "S1", proof_point=MORE_NIGHTS)
 
-    assert check.status is AMBER and "PP1" in check.reason and "wording" in check.reason
+    assert check.status is AMBER and "the brief's proof point 1" in check.reason and "wording" in check.reason
 
 
 # ---------------------------------------------------------------- only the number inside the approved wording is green
@@ -387,7 +387,7 @@ def test_fr16_a_second_8_percent_after_the_proof_point_is_checked_on_its_own():
     checks = number_checks(PP1_SENTENCE[:-1] + ", and 8% more direct bookings.", proof_point_ids=("PP1",))
 
     assert statuses(checks, "8%") == [GREEN, AMBER]  # the one in the approved wording, then the extra one
-    assert "not the one in proof point PP1" in checks[-1].reason
+    assert "not the one in the approved wording of the brief's proof point 1" in checks[-1].reason
 
 
 def test_fr16_an_8_percent_before_the_proof_point_is_the_amber_one():
@@ -419,7 +419,7 @@ def test_fr16_a_count_that_reads_like_a_proof_point_number_says_so():
     [check] = number_checks("Plan your prices for the next six months.", blog(BLOG_CHECK_1))
 
     assert check.status is RED
-    assert 'reads like proof point PP1\'s "six months"' in check.reason
+    assert 'reads like the "six months" of the brief\'s proof point 1' in check.reason
     assert check.next_step.startswith("If this is not that result, rephrase it")
 
 
@@ -440,7 +440,9 @@ def test_fr16_an_invisible_character_cannot_hide_a_number():
     [months] = number_checks(f"Results show within 6 mon{ZERO_WIDTH_SPACE}ths.", blog(BLOG_CHECK_1))
 
     assert percent.status is RED and percent.span == f"8{ZERO_WIDTH_SPACE}%"  # a percentage, not the count 8
-    assert months.status is RED and "PP1" in months.reason  # still "six months" of the proof point
+    assert (
+        months.status is RED and "the brief's proof point 1" in months.reason
+    )  # still "six months" of the proof point
 
 
 def test_fr16_any_currency_sign_or_three_capital_code_makes_a_money_amount():

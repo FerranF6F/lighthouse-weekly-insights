@@ -55,12 +55,16 @@ def build_signals(
     brief_file = next((source.file_name for source in knowledge.sources if source.role is AssetRole.BRIEF), "")
     texts = {item.id: item.wording for item in knowledge.claims.proof_points}
     texts |= {item.id: item.text for item in knowledge.claims.key_messages}
+    # a claim is named by its place in the brief ("proof point 1"), never by the id code gave it ("PP1")
+    places = {item.id: f"proof point {n}" for n, item in enumerate(knowledge.claims.proof_points, 1)}
+    places |= {item.id: f"key message {n}" for n, item in enumerate(knowledge.claims.key_messages, 1)}
     for target_id in dict.fromkeys(item.target_id for item in voc.contradictions):
         items = [item for item in voc.contradictions if item.target_id == target_id]
         # The claim comes first, so that the same quote against two claims gives two signals with their own keys.
         evidence = [Evidence(ref=target_id, quote=texts[target_id])]
         evidence += [Evidence(ref=item.ref, quote=item.quote) for item in items]
-        title = f'Customers contradict {target_id} of the brief: "{texts[target_id]}"'
+        quoted = f'"{texts[target_id]}"'
+        title = f"Customers contradict the brief's {places[target_id]}: {quoted}"
         signals.append(Signal.create(SignalKind.FIELD_CONTRADICTION, title, "high", evidence, **about(brief_file)))
 
     email_file = previous_email.file_name if previous_email else ""

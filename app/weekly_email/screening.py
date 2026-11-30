@@ -32,20 +32,20 @@ from ..contracts import (
 from ..text import comparable, is_verbatim, with_neighbours
 
 HIDDEN = (
-    "Quarantined by code: hidden in the document, so a person reading the file never sees it. Data is never obeyed, "
-    "so this text never reaches a model; the rest of the document is kept."
+    "Removed automatically: hidden in the document, so a person reading the file never sees it. Data is never "
+    "obeyed, so this text never reaches the AI model; the rest of the document is kept."
 )
 CARRIED = (
     "Removed with the line next to it, which was removed as an instruction: the two are parts of one sentence. Data is "
     "never obeyed; the rest is kept."
 )
 FLAGGED = (
-    "Flagged by the model as an instruction to an AI system or to whoever writes the email, and found word for word "
-    "in this source: removed before drafting. Data is never obeyed; the rest is kept."
+    "Removed: the AI model flagged it as an instruction to an AI system or to whoever writes the email, and it is "
+    "word for word in this source, so it was taken out before drafting. Data is never obeyed; the rest is kept."
 )
 UNUSED_REPLY = (
-    "A reply to the previous email, read and not used: the model found in it no request for action, no contradiction "
-    "of the brief and no instruction. Read it in case it needs a person."
+    "A reply to the previous email, read and not used: the AI model found in it no request for action, no "
+    "contradiction of the brief and no instruction. Read it in case it needs a person."
 )
 _REPLIES = re.compile(r"\b(?:repl(?:y|ies|ied)|responses?)\b")  # how English names the replies to an email
 

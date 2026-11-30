@@ -35,8 +35,8 @@
 
   /* the review: the draft, and the checks beside it */
   .review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); gap: var(--space-4); align-items: start; }
-  .review > .side { position: sticky; top: 80px; max-height: calc(100vh - 96px); overflow: auto; }
-  @media (max-width: 1100px) {
+  .review > .side { position: sticky; top: var(--space-3); max-height: calc(100vh - 2 * var(--space-3)); overflow: auto; }
+  @media (max-width: 1199px) {  /* below this, with the sidebar open, the draft and the checks no longer fit side by side */
     .review { grid-template-columns: minmax(0, 1fr); }
     .review > .side { position: static; max-height: none; overflow: visible; order: -1; }
   }
@@ -76,6 +76,11 @@
   .reasons svg { width: 16px; height: 16px; margin-top: 2px; flex: none; color: var(--red-ink); }
   .reasons li.ok svg { color: var(--green-ink); }
   .inbox-link { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  /* a run read by a team that approves its claims or owns a source it reads: nothing that changes it is shown */
+  .reading-note { display: flex; gap: 8px; align-items: flex-start; margin-bottom: var(--space-3); color: var(--ink-mid); }
+  .reading-note svg { width: 18px; height: 18px; flex: none; margin-top: 2px; }
+  body.reading #new-run, body.reading #edit-hint, body.reading #approve, body.reading #approve-reasons,
+  body.reading #rerun, body.reading .angle-line details, body.reading .finding-actions .button { display: none; }
   .inbox-link svg { width: 14px; height: 14px; }
   .findings { border-top: 1px solid var(--stroke); }
   .group { padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--stroke); }
@@ -116,6 +121,8 @@
   .audience-again > div { flex: 1 1 260px; }
 
   /* the export */
+  .done-title { display: flex; align-items: center; gap: 8px; color: var(--green-ink); }
+  .done-title svg { width: 18px; height: 18px; }
   .export-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-4); }
   @media (max-width: 1023px) { .export-grid { grid-template-columns: minmax(0, 1fr); } }
   .copy-field { display: flex; gap: var(--space-1); align-items: flex-start; }
@@ -166,8 +173,8 @@
           <summary>Audience</summary>
           <div class="disclosure-body field">
             <label for="audience" class="visually-hidden">Audience</label>
-            <span class="hint">Only when the brief names none.</span>
-            <input type="text" id="audience" placeholder="The segment the email is for">
+            <span class="hint" id="audience-hint">Only when the brief names none.</span>
+            <input type="text" id="audience" placeholder="The segment the email is for" aria-describedby="audience-hint">
           </div>
         </details>
         <div class="form-actions">
@@ -194,11 +201,12 @@
       <div class="state" role="status"><div class="spinner" aria-hidden="true"></div><h2 id="progress-title">Writing this week's draft</h2><p>Up to a minute with the live model.</p></div>
     </section>
 
+    <p class="reading-note" id="reading" role="status" hidden></p>
     <div id="banners" role="region" aria-label="Messages about this run"></div>
     <div id="needs-you"></div>
 
     <section id="export" class="panel" hidden aria-labelledby="export-title" tabindex="-1">
-      <div class="panel-head"><h2 id="export-title" class="status tone-green"><span id="export-icon"></span>Approved · ready for HubSpot</h2></div>
+      <div class="panel-head"><h2 id="export-title" class="done-title"><span id="export-icon"></span>Approved · ready for HubSpot</h2></div>
       <div class="panel-body stack">
         <div class="export-grid">
           <div class="stack">
@@ -222,7 +230,7 @@
       <div class="review">
         <div>
           <section class="panel" id="draft-panel" aria-labelledby="draft-heading">
-            <div class="panel-head"><h2 id="draft-heading">Draft</h2><span class="muted small">Edit any part.</span></div>
+            <div class="panel-head"><h2 id="draft-heading">Draft</h2><span class="muted small" id="edit-hint">Edit any part.</span></div>
             <div class="angle-line" id="angles"></div>
             <div id="draft"></div>
           </section>
@@ -275,7 +283,7 @@
 "use strict";
 // $, el, fill, api, setStatus, icon, chip, callout, sourceList and the shell come from common.js.
 
-const state = { folder: "", pack: null, texts: null, checks: null, sequence: 0, timer: null, busy: false };
+const state = { folder: "", pack: null, texts: null, checks: null, sequence: 0, timer: null, busy: false, reading: null };
 
 function setBusy(busy) {
   state.busy = busy;
@@ -377,7 +385,7 @@ function showScreen(data) {
   clearTimeout(state.timer);
   state.sequence++;  // a re-check still on its way belongs to the draft being replaced: it is not shown
   state.pack = pack;
-  const kept = pack.draft && !pack.approved_at ? keptEdits(pack) : null;
+  const kept = pack.draft && !pack.approved_at && !state.reading ? keptEdits(pack) : null;
   state.texts = kept || (pack.draft ? draftTexts(pack.draft) : null);
   writeHash({ run: pack.run_id, folder: state.folder });
   rememberRun(pack.run_id, state.folder);  // so that "Weekly Insights" in the navigation comes back here
@@ -395,6 +403,7 @@ function showScreen(data) {
   renderManual(pack.manual);
   renderSources(pack.sources);
   renderChecks(data.checks);
+  applyReading();
   if (kept) {  // the checks above are the generated draft's: check the owner's edits instead
     setStatus("approve-status", "Your unsent edits to this draft were kept.");
     recheck();
@@ -634,6 +643,7 @@ async function askOwner(checkId) {
   try {
     const data = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/ask`, { check_id: checkId, texts: state.texts });
     renderChecks(data.checks);
+    refreshCounts();  // the sidebar's counts follow
     setStatus("approve-status", `Sent to ${data.request.owner_team || "the brief's owner"}. Their decision shows here when you come back to this tab.`, "done");
   } catch (error) {
     setStatus("approve-status", error.message, true);
@@ -769,7 +779,42 @@ async function reopen() {
   }
 }
 
-startShell({ app: "weekly_email", title: "Weekly Insights" });
+// ------------------------------------------------------------------ read-only, for the teams that only read it
+
+// A team that approves the email's claims or owns a source it reads opens the week's run from My work, read-only
+// (FR-27): the run the address names, when My work lists it for that team. The page then shows nothing that changes
+// the run (no edit, no other angle, no Ask, no approval), and says why the team sees it and who writes it.
+async function readsRun(team) {
+  const runId = hashParams().get("run");
+  if (!runId) return false;
+  const work = await api("GET", `/api/my-work?team=${encodeURIComponent(team.id)}`);
+  const item = (work.items || []).find((entry) => entry.run_id === runId && readOnlyItem(entry));
+  if (!item || shell.team !== team) return false;
+  const writers = shell.teams.filter((other) => other.apps.includes("weekly_email")).map((other) => other.name);
+  state.reading = { why: item.role_words || "", writers: writers.length ? `Written and sent by ${writers.join(", ")}.` : "" };
+  applyReading();
+  return true;
+}
+
+function applyReading() {
+  const reading = Boolean(state.reading);
+  document.body.classList.toggle("reading", reading);
+  fill($("reading"), reading ? [icon("lock"), el("span", {}, el("b", {}, "Read-only"), state.reading.why ? ` · ${state.reading.why}` : "",
+    state.reading.writers ? el("span", { class: "muted" }, ` · ${state.reading.writers}`) : null)] : null);
+  $("reading").hidden = !reading;
+  document.querySelectorAll("#draft textarea").forEach((input) => { input.readOnly = reading; });
+  if (reading) document.querySelectorAll("#assets select, .angle input").forEach((input) => { input.disabled = true; });
+  // The draft may have been drawn while the page was hidden, waiting to know whether the team may read it: fit each
+  // part to its text once the page shows, which is just after this.
+  requestAnimationFrame(() => document.querySelectorAll("#draft textarea").forEach(fit));
+}
+
+// A team that writes the email, chosen after one that only read it, gets every action back.
+function writesRun(team) {
+  if (state.reading && (!team || team.apps.includes("weekly_email"))) { state.reading = null; applyReading(); reopen(); }
+}
+
+startShell({ app: "weekly_email", title: "Weekly Insights", reads: readsRun, onTeam: writesRun });
 fill($("inbox-icon"), icon("external"));
 document.querySelectorAll(".tabs [role=tab]").forEach((tab) => tab.addEventListener("click", () => selectTab(tab)));
 document.querySelector(".tabs").addEventListener("keydown", tabKeys);
@@ -786,7 +831,12 @@ $("sample").addEventListener("change", () => { $("source-sample").checked = true
 // Back on this tab, for example from the approvals inbox: check the owner's draft again, so the decisions of the
 // claims' owners show without typing (FR-30).
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && state.texts && !state.busy) recheck();
+  if (document.visibilityState === "visible" && state.texts && !state.busy && !state.reading) recheck();
+});
+// Another run named in the address (a link to it, or the address typed): open it, as a page load would.
+window.addEventListener("hashchange", () => {
+  const runId = hashParams().get("run");
+  if (runId && (!state.pack || runId !== state.pack.run_id)) reopen();
 });
 loadSetup().catch((error) => setStatus("status", error.message, true)).then(reopen);
 </script>

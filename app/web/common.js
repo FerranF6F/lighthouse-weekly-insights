@@ -81,6 +81,9 @@ const ICONS = {
   "lock": [["rect", {"width": "18", "height": "11", "x": "3", "y": "11", "rx": "2", "ry": "2"}], ["path", {"d": "M7 11V7a5 5 0 0 1 10 0v4"}]],  // lock
   "external": [["path", {"d": "M15 3h6v6"}], ["path", {"d": "M10 14 21 3"}], ["path", {"d": "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"}]],  // external-link
   "check": [["path", {"d": "M20 6 9 17l-5-5"}]],  // check
+  "work": [["path", {"d": "M13 5h8"}], ["path", {"d": "M13 12h8"}], ["path", {"d": "M13 19h8"}], ["path", {"d": "m3 17 2 2 4-4"}], ["path", {"d": "m3 7 2 2 4-4"}]],  // list-checks
+  "approvals": [["path", {"d": "M14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-6 0c0 2 1 2 1 3.5V13"}], ["path", {"d": "M20 15.5a2.5 2.5 0 0 0-2.5-2.5h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1z"}], ["path", {"d": "M5 22h14"}]],  // stamp
+  "users": [["path", {"d": "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"}], ["path", {"d": "M16 3.128a4 4 0 0 1 0 7.744"}], ["path", {"d": "M22 21v-2a4 4 0 0 0-3-3.87"}], ["circle", {"cx": "9", "cy": "7", "r": "4"}]],  // users
   "chevron": [["path", {"d": "m9 18 6-6-6-6"}]],  // chevron-right
 };
 
@@ -96,10 +99,16 @@ function icon(name, label = "") {
   return svg;
 }
 
+// A My work item a team only reads: a run of an app it does not write, shown because the team approves its claims
+// ("approver") or owns a source it reads ("source_owner"), FR-27. Its `role_words` say why, in the server's words.
+// My work and the review screen tell such items apart the same way.
+function readOnlyItem(item) { return Boolean(item.role) && item.role !== "owner"; }
+
 // How every status a page shows looks: its tone, its word and its icon. Written as data (a test reads it), so each
-// status the server can send has all three. An overdue source is a warning: it never blocks anything.
+// status the server can send has all three; the "check" words are view.py's STATUS_WORDS, which a test keeps in
+// step. An overdue source is a warning: it never blocks anything.
 const STATES = {
-  "check": {"red": ["red", "Must change", "red"], "amber": ["amber", "Needs approval", "amber"], "warning": ["warning", "Check it", "warning"], "green": ["green", "Passes", "green"]},
+  "check": {"red": ["red", "Must change", "red"], "amber": ["amber", "Needs approval", "amber"], "warning": ["warning", "To check", "warning"], "green": ["green", "Passes", "green"]},
   "work": {"no_draft": ["red", "No draft", "red"], "draft_ready": ["warning", "Ready for review", "mail"], "waiting_on_others": ["amber", "Waiting on others", "clock"], "approved": ["green", "Approved", "green"]},
   "request": {"pending": ["amber", "Waiting", "clock"], "approved": ["green", "Approved", "green"], "rejected": ["red", "Rejected", "red"], "closed": ["neutral", "Closed", "neutral"]},
   "freshness": {"current": ["green", "Current", "green"], "due": ["neutral", "Due soon", "clock"], "overdue": ["warning", "Overdue", "warning"], "unknown": ["neutral", "Unknown", "neutral"]},
@@ -189,18 +198,19 @@ const capitalised = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 // ------------------------------------------------------------------ the shell
 
-// The apps of the Marketing OS, in the order the navigation shows them, written as data (a test reads it). Which
-// ones a team sees comes from the teams configuration, through /api/teams; an app's name there wins over the label.
+// The apps of the Marketing OS, in the order the sidebar shows them, each with its icon, written as data (a test
+// reads it). Which ones a team sees comes from the teams configuration, through /api/teams; an app's name there wins
+// over the label.
 const APPS = [
-  {"id": "my_work", "label": "My work", "href": "/my-work"},
-  {"id": "weekly_email", "label": "Weekly Insights", "href": "/"},
-  {"id": "approvals", "label": "Approvals", "href": "/inbox"},
-  {"id": "sources", "label": "Sources", "href": "/sources"},
-  {"id": "signals", "label": "Signals", "href": "/signals"}
+  {"id": "my_work", "label": "My work", "href": "/my-work", "icon": "work"},
+  {"id": "weekly_email", "label": "Weekly Insights", "href": "/", "icon": "mail"},
+  {"id": "approvals", "label": "Approvals", "href": "/inbox", "icon": "approvals"},
+  {"id": "sources", "label": "Sources", "href": "/sources", "icon": "file"},
+  {"id": "signals", "label": "Signals", "href": "/signals", "icon": "bell"}
 ];
 const TEAM_KEY = "marketing-os-team";  // the team this browser last viewed as
 const RUN_KEY = "marketing-os-run";  // the run this tab last opened in Weekly Insights
-const shell = { team: null, teams: [], names: {}, product: "Marketing OS", app: "", onTeam: null };
+const shell = { team: null, teams: [], names: {}, product: "Marketing OS", app: "", onTeam: null, reads: null };
 
 // The address keeps the selected team (#team=…) beside what a page keeps there itself (#run=…), so each change
 // merges into it instead of replacing it.
@@ -232,24 +242,32 @@ function teamQuery() { return shell.team ? `?team=${encodeURIComponent(shell.tea
 function rememberTeam(id) { try { localStorage.setItem(TEAM_KEY, id); } catch { /* no storage: the address keeps it */ } }
 function rememberedTeam() { try { return localStorage.getItem(TEAM_KEY) || ""; } catch { return ""; } }
 
-// The run this tab has open, so that "Weekly Insights" in the navigation brings the owner back to it.
+// The run this tab has open, so that "Weekly Insights" in the sidebar brings the owner back to it, from any page and
+// from the review screen itself (where a link that only kept the team would drop the run from the address).
 function rememberRun(runId, folder) {
   try { sessionStorage.setItem(RUN_KEY, new URLSearchParams({ run: runId, folder }).toString()); } catch { /* the link opens the start */ }
+  const link = $("nav-weekly_email");
+  if (link) link.href = withTeam(`/#${new URLSearchParams({ run: runId, folder })}`);
 }
 function rememberedRun() { try { return sessionStorage.getItem(RUN_KEY) || ""; } catch { return ""; } }
 
-// Draw the shell, then read the brand and the teams. `app` is the page's app id, `title` its name, and `onTeam` is
-// called with the selected team, or null when the teams could not be read, each time it is chosen.
-function startShell({ app, title, onTeam }) {
-  Object.assign(shell, { app, onTeam });
+// Draw the sidebar, then read the brand and the teams. `app` is the page's app id, `title` its name, and `onTeam`
+// is called with the selected team, or null when the teams could not be read, each time it is chosen. `reads`, when
+// a page gives it, says (as a promise) whether a team that does not use the app may still read this page read-only. The sidebar
+// holds the brand, the team the pages are viewed as (like a workspace switcher) and the apps that team sees; under
+// 1024 px it folds to its icons, each keeping its name for screen readers and as a tooltip.
+function startShell({ app, title, onTeam, reads = null }) {
+  Object.assign(shell, { app, onTeam, reads });
   document.title = `${title} · ${shell.product}`;
   const select = el("select", { id: "view-as", disabled: true, onchange: (event) => chooseTeam(event.target.value) }, el("option", {}, "Loading teams…"));
   fill($("shell"),
-    el("div", { class: "shell-bar" },
-      el("a", { class: "shell-brand", href: "/my-work", id: "shell-home" }, el("span", { id: "shell-logo" }), el("span", { class: "shell-product", id: "shell-product" }, shell.product)),
-      el("nav", { class: "shell-nav", "aria-label": "Apps" }, el("ul", { id: "shell-apps" })),
-      el("div", { class: "shell-team" }, el("label", { for: "view-as" }, "View as"), el("span", { class: "select" }, select))),
-    el("p", { class: "shell-note", id: "shell-note", role: "status", hidden: true }));
+    el("a", { class: "shell-brand", href: "/my-work", id: "shell-home" }, el("span", { class: "shell-logo", id: "shell-logo" }),
+      el("span", { class: "shell-product", id: "shell-product" }, shell.product)),
+    el("div", { class: "switcher", title: "Viewing as" }, icon("users"),
+      el("label", { for: "view-as", class: "switcher-label" }, "Viewing as"), el("span", { class: "select" }, select)),
+    el("nav", { class: "shell-nav", "aria-label": "Apps" }, el("ul", { id: "shell-apps" })));
+  const page = document.querySelector("main .page");
+  if (page) page.prepend(el("p", { class: "shell-note", id: "shell-note", role: "status", hidden: true }));
   window.addEventListener("hashchange", () => {
     const wanted = hashParams().get("team");
     if (wanted && shell.team && wanted !== shell.team.id && shell.teams.some((team) => team.id === wanted)) chooseTeam(wanted);
@@ -264,6 +282,7 @@ function showBrand(brand) {
   $("shell-product").textContent = shell.product;
   document.title = `${document.title.split(" · ")[0]} · ${shell.product}`;
   const name = brand.name ? `${brand.name}, ${shell.product} home` : `${shell.product} home`;
+  $("shell-home").title = name;
   const source = (brand.logos || {}).light_background || Object.values(brand.logos || {})[0];
   const text = el("span", { class: "shell-name" }, brand.name);
   if (!source) { if (brand.name) fill($("shell-logo"), text); return; }
@@ -296,6 +315,7 @@ function chooseTeam(id) {
   shell.team = shell.teams.find((team) => team.id === id) || null;
   if (!shell.team) return;
   $("view-as").value = id;
+  $("view-as").closest(".switcher").title = `Viewing as ${shell.team.name}`;
   writeHash({ team: id });
   rememberTeam(id);
   drawApps(shell.team);
@@ -305,50 +325,75 @@ function chooseTeam(id) {
 
 function appName(id) { return shell.names[id] || (APPS.find((app) => app.id === id) || {}).label || id; }
 
-// The navigation: the apps the team sees, or every app when the teams could not be read. Weekly Insights opens the
-// run this tab last had open.
+// The apps the team sees, or every app when the teams could not be read, each with its icon, its name and, once
+// known, how many things wait on the team there. Weekly Insights opens the run this tab last had open.
 function drawApps(team) {
   const shown = APPS.filter((app) => !team || team.apps.includes(app.id));
   const href = (app) => {
-    const run = app.id === "weekly_email" && shell.app !== "weekly_email" ? rememberedRun() : "";
+    const run = app.id === "weekly_email" ? rememberedRun() : "";
     const path = run ? `/#${run}` : app.href;
     return team ? withTeam(path) : path;
   };
   fill($("shell-apps"), ...shown.map((app) => el("li", {},
-    el("a", { href: href(app), "aria-current": app.id === shell.app ? "page" : null, id: `nav-${app.id}` }, appName(app.id)))));
+    el("a", { href: href(app), "aria-current": app.id === shell.app ? "page" : null, id: `nav-${app.id}`, title: appName(app.id) },
+      icon(app.icon), el("span", { class: "nav-label" }, appName(app.id)), el("span", { class: "nav-count", id: `count-${app.id}`, hidden: true })))));
   $("shell-home").href = team ? withTeam("/my-work") : "/my-work";
-  if (team && team.apps.includes("signals")) countSignals(team);
+  if (team) refreshCounts();
 }
 
-// The number of signals for the team, beside "Signals". Optional: without it the link still works.
-function countSignals(team) {
-  api("GET", `/api/signals?team=${encodeURIComponent(team.id)}`).then((data) => {
-    const count = (data.counts || {})[team.id];
-    const link = $("nav-signals");
-    if (!link || !count || shell.team !== team) return;
-    link.append(el("span", { class: "shell-count" }, el("span", { class: "visually-hidden" }, ", "), String(count)));
-  }).catch(() => { /* no count shown */ });
+// How many things wait on the team in each app: claims to approve, its signals, and in My work the lines of
+// "Waiting for you". Shown only above zero; optional, so a failed count leaves the sidebar as it is.
+async function refreshCounts() {
+  const team = shell.team;
+  if (!team) return;
+  const query = `?team=${encodeURIComponent(team.id)}`;
+  const [work, signals] = await Promise.all([api("GET", `/api/my-work${query}`).catch(() => null), api("GET", `/api/signals${query}`).catch(() => null)]);
+  if (shell.team !== team) return;
+  const approvals = work ? work.for_you.filter((entry) => entry.kind === "approval").reduce((sum, entry) => sum + entry.count, 0) : 0;
+  const own = signals ? (signals.counts || {})[team.id] || 0 : 0;
+  const waiting = work ? work.for_you.length + (own ? 1 : 0) : 0;
+  const counts = { approvals, signals: own, my_work: waiting };
+  for (const [id, words] of [["approvals", "claim to approve|claims to approve"], ["signals", "signal|signals"], ["my_work", "thing waiting|things waiting"]]) {
+    const badge = $(`count-${id}`);
+    if (!badge) continue;
+    const [one, more] = words.split("|");
+    fill(badge, counts[id] ? [el("span", { class: "visually-hidden" }, ", "), String(counts[id]), el("span", { class: "visually-hidden" }, ` ${counts[id] === 1 ? one : more}`)] : null);
+    badge.hidden = !counts[id];
+    $(`nav-${id}`).title = counts[id] ? `${appName(id)}: ${counted(counts[id], one, more)}` : appName(id);
+  }
 }
 
 // A page of an app the selected team does not see shows who uses it instead (FR-27).
+// A team that does not use it may still read what is shared with it read-only, when the page says so (`reads`);
+// until the page knows, neither shows.
 function guard() {
   const blocked = $("shell-blocked");
   const content = $("page-content");
   if (!blocked || !content || !shell.app) return;
-  const allowed = shell.team.apps.includes(shell.app);
+  const team = shell.team;
+  const allowed = team.apps.includes(shell.app);
   content.hidden = !allowed;
-  blocked.hidden = allowed;
-  if (allowed) { fill(blocked); return; }
-  const users = shell.teams.filter((team) => team.apps.includes(shell.app));
+  blocked.hidden = true;
+  fill(blocked);
+  if (allowed) return;
+  const reads = shell.reads ? Promise.resolve(shell.reads(team)).catch(() => false) : Promise.resolve(false);
+  reads.then((readable) => {
+    if (shell.team !== team) return;  // another team was chosen meanwhile
+    if (readable) content.hidden = false;
+    else blocked.hidden = false;
+  });
+  const users = shell.teams.filter((other) => other.apps.includes(shell.app));
   fill(blocked, el("div", { class: "state panel" }, icon("lock"),
-    el("h1", {}, `${shell.team.name} does not use ${appName(shell.app)}`),
-    el("p", {}, users.length ? `It is used by ${users.map((team) => team.name).join(", ")}.` : "No team uses it yet."),
+    el("h1", {}, `${team.name} does not use ${appName(shell.app)}`),
+    el("p", {}, users.length ? `It is used by ${users.map((other) => other.name).join(", ")}.` : "No team uses it yet."),
     el("div", { class: "row" },
-      users.map((team) => el("button", { type: "button", class: "button button-secondary button-small", onclick: () => chooseTeam(team.id) }, `View as ${team.name}`)),
+      users.map((other) => el("button", { type: "button", class: "button button-secondary button-small", onclick: () => chooseTeam(other.id) }, `View as ${other.name}`)),
       el("a", { class: "button button-ghost button-small", href: withTeam("/my-work") }, "Go to My work"))));
 }
 
 function note(text) {
-  fill($("shell-note"), icon("warning"), el("span", {}, text));
-  $("shell-note").hidden = false;
+  const line = $("shell-note");
+  if (!line) return;
+  fill(line, icon("warning"), el("span", {}, text));
+  line.hidden = false;
 }

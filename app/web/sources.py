@@ -7,7 +7,8 @@ routed with the teams configuration read on every request: the selected team's o
 information, and how many each team owns. The teams configuration and the selected team come from `view_as.py`.
 Each piece of evidence carries a label that says where it comes from in words, as the review screen names a source
 (`view.evidence_label`), so no id reaches the page; an overdue source's evidence, its last update, reads as a date
-(NFR-07).
+(NFR-07). Each signal also says what its owner does next, in a few words for its row and in a sentence for when it is
+open (D-41), and a rep's signal names the call and the start of what the rep said, so that two alike stand apart.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from typing import Any
 from fastapi import APIRouter
 
 from ..config import Settings
-from ..contracts import Evidence, Freshness, ReviewPack, SignalKind, SourceInfo, TeamsConfig
+from ..contracts import Evidence, Freshness, RepIssueKind, ReviewPack, Signal, SignalKind, SourceInfo, TeamsConfig
 from ..knowledge.dates import next_review, spoken
 from ..marketing_os import runs, teams
 from ..marketing_os.signals import Remembered, counts, remembered, routed, seen_by
@@ -35,6 +36,41 @@ KIND_WORDS = {
     SignalKind.ACTION_REQUEST: "A reply asks for an action",
     SignalKind.SOURCE_WITHOUT_OWNER: "A source names no owner",
 }
+
+# What the owner of a signal does next (FR-29, D-41): a few words for the signal's row, and the sentence shown when
+# the row is open. "{changed}" is the day the product fact changed, when the run that raised the signal knows it.
+NEXT_STEPS = {
+    SignalKind.SOURCE_OVERDUE: (
+        "Ask its owner to review it",
+        "Ask the owner to review it, or update its date if it is still current.",
+    ),
+    SignalKind.PRODUCT_FACT_NOT_IN_BRIEF: (
+        "Decide if the brief needs it",
+        "Decide whether the brief should include it, or ask the blog post's owner to change the post.",
+    ),
+    SignalKind.FIELD_CONTRADICTION: (
+        "Review the claim against the evidence",
+        "Review the claim against the evidence below, then update the brief or tell Sales how to answer.",
+    ),
+    SignalKind.REP_ISSUE: (
+        "Coach the rep",
+        "Coach the rep in the call; correct the answer in the enablement material.",
+    ),
+    SignalKind.OUTDATED_ANSWERS: (
+        "Update the answer reps give",
+        "Update the answer reps give; the product fact changed on {changed}.",
+    ),
+    SignalKind.ACTION_REQUEST: (
+        "Handle the reader's request",
+        "Handle the reader's request before the next email goes out (for example, remove them from the list).",
+    ),
+    SignalKind.SOURCE_WITHOUT_OWNER: (
+        "Name an owner",
+        "Name an owner for this document in the sources configuration.",
+    ),
+}
+OUTDATED_WITHOUT_DATE = "Update the answer reps give to match the current product fact."
+QUOTE_WORDS = 8  # how much of a rep's words the row shows
 
 
 def routes(settings: Settings) -> APIRouter:
@@ -134,6 +170,9 @@ def signal_view(
         "kind": signal.kind.value,
         "kind_words": KIND_WORDS[signal.kind],
         "title": signal.title,
+        "detail": detail(signal, pack, item.files),
+        "next_step_short": NEXT_STEPS[signal.kind][0],
+        "next_step": next_step(signal, pack),
         "severity": signal.severity,
         "owner_team": signal.owner_team,
         "owner_team_name": owner.name if owner else "",
@@ -154,6 +193,37 @@ def signal_view(
         "last_seen": signal.last_seen.isoformat() if signal.last_seen else None,
         "run_id": item.run_id,
     }
+
+
+def next_step(signal: Signal, pack: ReviewPack | None) -> str:
+    """What the signal's owner does next, in a sentence. For outdated answers it says the day the product fact
+    changed, found from the run: the rep answers quoted as evidence, the fact each is about, and when it came in."""
+    sentence = NEXT_STEPS[signal.kind][1]
+    if signal.kind is not SignalKind.OUTDATED_ANSWERS:
+        return sentence
+    quoted = {(evidence.ref, evidence.quote) for evidence in signal.evidence}
+    issues = pack.voc.rep_issues if pack and pack.voc else []
+    fact_ids = {
+        issue.product_fact_id
+        for issue in issues
+        if issue.kind is RepIssueKind.OUTDATED_ANSWER and (issue.call_id, issue.quote) in quoted
+    }
+    facts = pack.knowledge.product_facts if pack and pack.knowledge else []
+    days = sorted({fact.introduced_on for fact in facts if fact.id in fact_ids and fact.introduced_on})
+    if not days:
+        return OUTDATED_WITHOUT_DATE
+    return sentence.format(changed=" and ".join(spoken(day) for day in days))
+
+
+def detail(signal: Signal, pack: ReviewPack | None, files: dict[str, str]) -> str:
+    """For a rep's signal, the call and the start of what the rep said, so that two signals with the same title
+    stand apart in their rows: 'row 7 (call export): "We promise you…"'. Other signals say it in their title."""
+    if signal.kind is not SignalKind.REP_ISSUE or not signal.evidence:
+        return ""
+    evidence = signal.evidence[0]
+    words = evidence.quote.split()
+    start = " ".join(words[:QUOTE_WORDS]) + ("…" if len(words) > QUOTE_WORDS else "")
+    return f'{evidence_label(evidence.ref, pack, files.get(evidence.ref, ""))}: "{start}"'
 
 
 def _label(kind: SignalKind, evidence: Evidence, pack: ReviewPack | None, file_name: str) -> str:

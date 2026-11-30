@@ -26,7 +26,7 @@ def check_draft(
     in the calls; the competitors the brief names come from the knowledge (FR-17). Names match ignoring case. A
     check's id changes with any edit to its part, so an approval stops covering an edited sentence.
     """
-    sources = index_sources(source_texts)
+    sources = index_sources(source_texts, knowledge.claims.proof_points)
     brief, owner = brief_name_and_owner(knowledge)
     known = set(sources.texts)
     competitors = [*competitor_names, *knowledge.claims.competitors]  # from the calls, and from the brief itself

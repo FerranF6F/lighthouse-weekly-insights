@@ -167,7 +167,7 @@ def test_fr15_the_draft_must_use_as_many_proof_points_as_the_rules_require():
     draft.body[PP1_INDEX] = part("A short weekly habit adds up quickly.")
     none = proof_point_check(draft)
 
-    assert two.status is RED and two.span == "PP1, PP3"
+    assert two.status is RED and two.span == "the brief's proof point 1, the brief's proof point 3"
     assert none.status is RED and "0 proof points" in none.reason
 
 
@@ -187,7 +187,7 @@ def test_fr15_a_proof_point_used_but_not_declared_is_counted():
 
     check = proof_point_check(draft)
 
-    assert check.status is GREEN and check.span == "PP1"
+    assert check.status is GREEN and check.span == "the brief's proof point 1"
 
 
 def test_fr15_a_limit_the_rules_do_not_set_is_not_checked():
