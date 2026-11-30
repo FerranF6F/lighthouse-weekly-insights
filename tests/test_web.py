@@ -1326,28 +1326,45 @@ def test_fr23_the_preview_is_the_export_approval_gives_and_records_nothing(clien
     assert preview.json()["export"] == answer["export"]
 
 
-def test_fr23_the_emails_list_has_every_approved_email_newest_first(tmp_path):
+def test_fr23_two_approved_runs_of_one_week_and_audience_give_one_row_the_later_with_the_earlier_under_it(tmp_path):
     settings = fast_settings(data_dir=tmp_path / "data")
     moment = dt.datetime(2026, 11, 27, 10, 0, tzinfo=dt.UTC)
-    for run_id in ("run-a", "run-b", "run-c"):
+    for run_id, as_of in (
+        ("run-a", KIT_AS_OF),
+        ("run-b", KIT_AS_OF),
+        ("run-c", KIT_AS_OF),
+        ("run-old", KIT_AS_OF - dt.timedelta(days=7)),
+    ):
         pack = kit_pack()
-        runs.save_pack(pack.model_copy(update={"run": pack.run.model_copy(update={"run_id": run_id})}), settings)
+        runs.save_pack(
+            pack.model_copy(update={"run": pack.run.model_copy(update={"run_id": run_id, "as_of": as_of})}), settings
+        )
     runs.record_approval("run-a", [], moment, settings)
-    runs.record_approval("run-b", [], moment + dt.timedelta(hours=1), settings)  # run-c is not approved
+    runs.record_approval("run-b", [], moment + dt.timedelta(hours=1), settings)  # the later approval counts
+    runs.record_approval("run-old", [], moment - dt.timedelta(days=7), settings)  # run-c is never approved
 
-    listed = TestClient(create_app(settings)).get("/api/emails").json()["emails"]
+    listed = TestClient(create_app(settings)).get("/api/emails").json()
 
-    assert [email["run_id"] for email in listed] == ["run-b", "run-a"]
-    newest = listed[0]
-    assert newest == {
-        "run_id": "run-b",
-        "as_of": KIT_AS_OF.isoformat(),
-        "audience": kit_pack().audience,
-        "subject": example_draft().subject.text,
-        "approved_at": (moment + dt.timedelta(hours=1)).isoformat(),
-        "approved_by": "Demand Generation",  # the team that owns the email app
-        "link": "/#run=run-b",
+    this_week, last_week = listed["emails"]  # one row per week and audience, newest week first
+    assert (this_week["run_id"], this_week["approved"], this_week["week"]) == ("run-b", True, "2026-11-23")  # Monday
+    assert this_week["approved_by"] == "Demand Generation" and this_week["subject"] == example_draft().subject.text
+    assert {(item["run_id"], item["words"]) for item in this_week["earlier"]} == {
+        ("run-a", f"Replaced by the version approved on {approvals.when_words(moment + dt.timedelta(hours=1))}"),
+        ("run-c", "Not approved"),
     }
+    assert (last_week["run_id"], last_week["earlier"]) == ("run-old", [])
+    assert listed["this_week"]["week"] == "2026-11-23" and listed["this_week"]["approved"]["run_id"] == "run-b"
+
+
+def test_fr23_a_week_with_no_approved_run_shows_its_latest_run_not_approved(tmp_path):
+    settings = fast_settings(data_dir=tmp_path / "data")
+    runs.save_pack(kit_pack(), settings)
+
+    listed = TestClient(create_app(settings)).get("/api/emails").json()
+
+    (week,) = listed["emails"]
+    assert (week["run_id"], week["approved"], week["approved_at"], week["earlier"]) == ("run-1", False, None, [])
+    assert listed["this_week"]["approved"] is None  # starting a new week needs no warning
 
 
 def test_fr23_the_export_shows_every_text_as_text(settings):

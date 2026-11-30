@@ -1,7 +1,12 @@
-"""The email app's approved emails (FR-23, D-43): the Emails list and an approved email's export, seen again.
+"""The email app's emails (FR-22, FR-23, D-43, D-44): the Emails list and an approved email's export, seen again.
 
-`/api/emails` lists every approved email, newest approval first, with its week, audience, subject and when and by
-which team it was approved: the team that owns the email app, the only one that can approve it. `/api/runs/{id}/export`
+`/api/emails` lists one email per week and audience, the week being Monday to Sunday of a run's "as of" date: the
+latest approved run of that week and audience, the one that counts, or, when none is approved, its latest run, not
+approved. The week's other runs are its earlier versions, each saying what replaced it: an earlier approved one, the
+version approved after it; a run never approved, that it was not approved. Nothing is deleted. Each email says when
+and by which team it was approved: the team that owns the email app, the only one that can approve it. `this_week`
+tells the page whether the current week (of the server's "as of" date) already has an approved email for the latest
+run's audience, so starting a new one can say so first; the page computes no weeks. `/api/runs/{id}/export`
 gives an approved run's export again, rebuilt the way approval built it: the stored draft with the owner's edits that
 the run record keeps (`owner_edits`), through the same `hubspot_export`, so it is the same, byte for byte, as what the
 approval returned while the brand file and the UTM settings are unchanged, since the rebuild reads them when it runs.
@@ -10,6 +15,7 @@ A run that is not approved has no export.
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import Any
 from urllib.parse import quote
 
@@ -17,7 +23,7 @@ from fastapi import APIRouter, HTTPException
 
 from ..config import Settings
 from ..contracts import ReviewPack, Team
-from ..marketing_os import runs, teams
+from ..marketing_os import approvals, runs, teams
 from ..marketing_os.work import EMAIL_APP
 from .edits import approved_draft
 from .export import hubspot_export, preview_html
@@ -32,11 +38,27 @@ def routes(settings: Settings) -> APIRouter:
 
     @router.get("/api/emails")
     def emails() -> dict[str, Any]:
-        """Every approved email, newest approval first."""
+        """One email per week and audience, newest week first, with its earlier versions; and this week's."""
         owner = teams.app_owner(EMAIL_APP, teams_config(settings))
-        approved = [pack for pack in runs.recent_packs(settings, limit=LISTED) if pack.run.approved_at and pack.draft]
-        approved.sort(key=lambda pack: pack.run.approved_at, reverse=True)
-        return {"emails": [email_view(pack, owner) for pack in approved]}
+        packs = runs.recent_packs(settings, limit=LISTED)  # newest first
+        weeks: dict[tuple[dt.date, str], list[ReviewPack]] = {}
+        for pack in packs:
+            weeks.setdefault((week_of(pack.run.as_of), pack.audience), []).append(pack)
+        rows = [week_view(week, audience, versions, owner) for (week, audience), versions in weeks.items()]
+        rows.sort(key=lambda row: (row["week"], row["audience"]), reverse=True)
+        audience = packs[0].audience if packs else ""
+        current = next(
+            (row for row in rows if row["week"] == week_of(settings.as_of).isoformat() and row["audience"] == audience),
+            None,
+        )
+        return {
+            "emails": rows,
+            "this_week": {
+                "week": week_of(settings.as_of).isoformat(),
+                "audience": audience,
+                "approved": current if current and current["approved"] else None,
+            },
+        }
 
     @router.get("/api/runs/{run_id}/export")
     def export(run_id: str) -> dict[str, Any]:
@@ -66,17 +88,43 @@ def approved_export(pack: ReviewPack, settings: Settings) -> dict[str, Any]:
     }
 
 
+def week_of(day: dt.date) -> dt.date:
+    """The Monday of a date's week, Monday to Sunday (ISO 8601)."""
+    return day - dt.timedelta(days=day.weekday())
+
+
+def week_view(week: dt.date, audience: str, versions: list[ReviewPack], owner: Team | None) -> dict[str, Any]:
+    """One week and audience: the email that counts, its latest approved run or else its latest run, and the week's
+    other runs as its earlier versions, newest first. `versions` are newest run first."""
+    approved = sorted(
+        (pack for pack in versions if pack.run.approved_at), key=lambda pack: pack.run.approved_at, reverse=True
+    )
+    counts = approved[0] if approved else versions[0]
+    replaced = (
+        f"Replaced by the version approved on {approvals.when_words(counts.run.approved_at)}"
+        if counts.run.approved_at
+        else ""
+    )
+    earlier = [
+        email_view(pack, owner) | {"words": replaced if pack.run.approved_at else "Not approved"}
+        for pack in versions
+        if pack is not counts
+    ]
+    return email_view(counts, owner) | {"week": week.isoformat(), "earlier": earlier}
+
+
 def email_view(pack: ReviewPack, owner: Team | None) -> dict[str, Any]:
-    """One approved email as the list shows it, with a link that opens it. Raises ValueError for a run that is not
-    approved."""
-    if pack.draft is None or pack.run.approved_at is None:
-        raise ValueError("This run is not approved, so it is not in the list.")
+    """One run as the list shows it: its week's date, audience and subject (as approved, when it was), whether and
+    when and by whom it was approved, and a link that opens it."""
+    approved_at = pack.run.approved_at
+    draft = approved_draft(pack.draft, pack.run.owner_edits) if pack.draft and approved_at else pack.draft
     return {
         "run_id": pack.run.run_id,
         "as_of": pack.run.as_of.isoformat(),
         "audience": pack.audience,
-        "subject": approved_draft(pack.draft, pack.run.owner_edits).subject.text,
-        "approved_at": pack.run.approved_at.isoformat(),
-        "approved_by": owner.name if owner else "",
+        "subject": draft.subject.text if draft else "",
+        "approved": approved_at is not None,
+        "approved_at": approved_at.isoformat() if approved_at else None,
+        "approved_by": owner.name if owner and approved_at else "",
         "link": f"/#run={quote(pack.run.run_id, safe='')}",
     }
