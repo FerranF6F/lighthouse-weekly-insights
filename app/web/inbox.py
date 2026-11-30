@@ -8,8 +8,10 @@ rejection it stays blocked and asks for a rewrite. A request whose run was appro
 shown closed and cannot be decided. The page shows every text of a request as text, never as HTML, because a claim
 and its sentence come from the week's files. Each request carries the reason its claim was found, as the run's own
 checks of its draft give it ("" when the owner had edited the sentence), so the page can show the requests of one
-sentence together, each with its reason (NFR-07). A pending request whose owner matches no team, stored before such a
-claim could no longer be sent (D-49), says so (`no_team`), so the email's approvals step can ask for a rewrite.
+sentence together, each with its reason (NFR-07). A pending request that no team may decide, because its owner
+matches no team or is the team that writes the email, stored before such a claim could no longer be sent (D-49), says
+so (`no_team`): the inbox offers no decision on it, the server refuses one, and the email's approvals step asks for a
+rewrite.
 """
 
 from __future__ import annotations
@@ -61,7 +63,7 @@ def routes(settings: Settings) -> APIRouter:
         config = readable_teams(settings)
         views = [
             request_view(request, packs[request.run_id], reasons[request.run_id])
-            | {"no_team": bool(config and approvals.no_team_reason(request.owner_team, config))}
+            | {"no_team": bool(config and approvals.no_team_reason(request.owner_team, config, request.requested_by))}
             for request in listed
         ]
         return {  # what waits on a decision first, then the closed and decided ones, each in the order asked

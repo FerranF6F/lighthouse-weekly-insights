@@ -89,12 +89,29 @@ def teams_without_the_brief_owner(folder: Path) -> Path:
     return teams
 
 
+def teams_where_the_writer_owns_the_brief(folder: Path) -> Path:
+    """A teams file like the shipped one, in which the brief's owner's name ("PMM") is Demand Generation's, the team
+    that owns the email app, so the kit's brief owner is the writer's own team (D-49)."""
+    shipped = (REPO_ROOT / "config" / "teams.toml").read_text(encoding="utf-8")
+    pmm, demand = (
+        'owner_names = ["PMM", "Product Marketing", "Sales enablement"]',
+        'owner_names = ["Demand Generation", "Email owner"]',
+    )
+    assert pmm in shipped and demand in shipped, "the shipped teams changed: this helper must follow"
+    teams = folder / "teams-where-the-writer-owns-the-brief.toml"
+    written = shipped.replace(pmm, 'owner_names = ["Product Marketing", "Sales enablement"]')
+    teams.write_text(
+        written.replace(demand, 'owner_names = ["Demand Generation", "Email owner", "PMM"]'), encoding="utf-8"
+    )
+    return teams
+
+
 @contextmanager
 def stored_before_d49(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Requests asked inside are stored as they were before D-49, when a claim whose owner is no team could still be
     sent: what an older state file may hold."""
     with monkeypatch.context() as patch:
-        patch.setattr(approvals, "no_team_reason", lambda owner, config: "")
+        patch.setattr(approvals, "no_team_reason", lambda owner, config, app: "")
         yield
 
 

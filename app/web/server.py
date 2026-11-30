@@ -113,7 +113,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         changed = changed_parts(runs.load_pack(run_id, settings), draft, settings)
         checked = CheckResult(checks=[*(result or CheckResult()).checks, *changed])
         config = readable_teams(settings)  # a claim whose owner is no team offers no Ask (D-49)
-        view = checks_view(checked, requests, approvals.approved_ids(requests), draft, config)
+        view = checks_view(checked, requests, approvals.approved_ids(requests), draft, config, APP_ID)
         return view | {"changed": len(changed)}
 
     def screen(pack: ReviewPack) -> dict[str, Any]:

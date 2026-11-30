@@ -6,7 +6,7 @@ owner's current draft and the approval requests, so what the owner sees can be t
 come from the pack (every check carries its reason and next step); this module only labels, groups and counts. The
 one exception is an amber claim its owner decided on in the approvals inbox: approved, it is shown green; rejected,
 it says so and asks for a rewrite (FR-30). The other is an amber claim no team can approve, because its owner matches
-no team: it offers no Ask and says to rewrite it, or to name its owner (D-49).
+no team or is the team that writes the email: it offers no Ask and says to rewrite it, or to name its owner (D-49).
 
 No requirement id reaches the screen (NFR-07): each check is shown under a plain title for its kind ("Numbers and
 proof points"), the groups that block approval first. The ids stay in the JSON, for the command line and the tests.
@@ -361,12 +361,13 @@ def checks_view(
     approved: frozenset[str],
     draft: Draft | None = None,
     config: TeamsConfig | None = None,
+    app: str = "",
 ) -> dict[str, Any]:
     """The checks of the owner's current draft, most serious first, each with what to do and, for an amber claim,
     where its approval request stands; and whether approval is blocked, in plain words (FR-20, FR-22, FR-24, FR-30).
     `draft` is the draft the checks are about, so a rejected sentence moved in it shows as rejected. With the teams
-    configuration (`config`), a claim whose owner matches no team is marked (`no_team`, D-49): it cannot be sent,
-    and a request for it stored before then waits on no one."""
+    configuration (`config`), a claim whose owner matches no team, or is the team that owns the `app`, is marked
+    (`no_team`, D-49): it can be neither sent nor decided, and a request for it stored before then waits on no one."""
     by_check = _requests_of(result, requests, draft)
     blocking = result.blocking(approved)
     blocking_ids = {check.id for check in blocking}
@@ -374,7 +375,7 @@ def checks_view(
         check.id: reason
         for check in blocking
         if config is not None and check.status is CheckStatus.AMBER and _open(by_check.get(check.id))
-        for reason in [no_team_reason(check.approver, config)]
+        for reason in [no_team_reason(check.approver, config, app)]
         if reason
     }
     shown = sorted(  # by the colour shown, so an approved claim counts and sorts as green

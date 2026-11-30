@@ -66,7 +66,7 @@ from .checks_kit import (
     transcript_id,
 )
 from .conftest import KIT_AS_OF, KIT_DIR, fast_settings
-from .os_helpers import stored_before_d49, teams_without_the_brief_owner
+from .os_helpers import stored_before_d49, teams_where_the_writer_owns_the_brief, teams_without_the_brief_owner
 
 DRAFT_READY = dt.datetime(2026, 11, 27, 9, 0, tzinfo=dt.UTC)
 SECOND_READ_SENTENCE = "Your bookings will go up."
@@ -1290,6 +1290,45 @@ def test_fr24_a_request_stored_before_d49_whose_owner_is_no_team_asks_for_a_rewr
         "No team can approve this; rewrite it.",
     )
     assert request["no_team"] is True  # the approvals step shows it as one to rewrite, waiting on no one
+
+
+def test_fr24_deciding_a_request_stored_before_d49_that_no_team_may_decide_is_refused(unowned, monkeypatch):
+    client, _settings = unowned
+    screen = start(client)
+    claim_id = amber_id(screen["checks"])
+    with stored_before_d49(monkeypatch):  # what an older state file may hold
+        request = ask_owner(client, "run-1", claim_id)
+
+    response = client.post(f"/api/approvals/{request['id']}/decision", json={"status": "approved"})
+
+    claim = claim_of(client.get("/api/runs/run-1").json()["checks"], claim_id)
+    assert response.status_code == 409 and response.json()["detail"].startswith("No team can approve this: ")
+    assert (claim["status"], claim["blocks"], claim["no_team"]) == ("amber", True, True)  # it stays amber
+
+
+def test_fr24_a_claim_whose_owner_is_the_team_that_writes_the_email_can_be_neither_sent_nor_decided(
+    backend, tmp_path, monkeypatch
+):
+    week = tmp_path / "week"
+    week.mkdir()
+    teams = teams_where_the_writer_owns_the_brief(tmp_path)
+    settings = fast_settings(data_dir=tmp_path / "data", sample_folders=(week,), cta_url=LINK, teams_config=teams)
+    client = TestClient(create_app(settings))
+    screen = start(client)
+    claim = next(check for check in screen["checks"]["checks"] if check["status"] == "amber" and check["blocks"])
+
+    asked = client.post("/api/runs/run-1/ask", json={"check_id": claim["id"], "texts": texts()})
+    with stored_before_d49(monkeypatch):
+        stored = ask_owner(client, "run-1", claim["id"])
+    decided = client.post(f"/api/approvals/{stored['id']}/decision", json={"status": "approved"})
+
+    reason = (
+        "No team can approve this: the brief names Demand Generation, the team that writes this email, as its owner"
+    )
+    assert (claim["can_ask"], claim["no_team"]) == (False, True) and claim["next_step"].startswith(reason)
+    assert claim["next_step"].endswith("or name a different owner for the brief.")
+    assert asked.status_code == 409 and asked.json()["detail"].startswith(reason)  # no ask
+    assert decided.status_code == 409 and decided.json()["detail"].startswith(reason)  # and no decision
 
 
 def test_fr30_a_rejection_with_a_note_shows_the_note_to_the_email_owner_with_the_sentence(client):

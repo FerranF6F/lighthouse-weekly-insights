@@ -188,8 +188,40 @@ def test_fr24_a_claim_whose_owner_matches_no_team_cannot_be_sent(settings):
 def test_fr24_without_a_readable_teams_configuration_no_claim_is_sent(tmp_path):
     settings = fast_settings(data_dir=tmp_path / "data", teams_config=tmp_path / "missing.toml")
 
-    with pytest.raises(ValueError, match="The teams configuration could not be read, so no team can be asked"):
+    with pytest.raises(ValueError, match="The teams configuration could not be read, so no claim can be sent"):
         ask(settings)
+
+
+def test_fr24_a_claim_whose_owner_is_the_team_that_writes_the_email_cannot_be_sent(settings):
+    with pytest.raises(ValueError) as refused:
+        ask(settings, owner="Demand Generation")  # the team that owns the email app
+
+    assert str(refused.value) == (
+        "No team can approve this: the brief names Demand Generation, the team that writes this email, as its owner, "
+        "and no team approves its own claims. Rewrite the sentence so that it claims only what the brief approves, or "
+        "name a different owner for the brief."
+    )
+    assert approvals.inbox(settings) == []
+
+
+@pytest.mark.parametrize("owner", ["Lifecycle Marketing", "Demand Generation"])
+def test_fr24_a_request_stored_before_d49_that_no_team_may_decide_cannot_be_decided(settings, monkeypatch, owner):
+    with stored_before_d49(monkeypatch):  # what an older state file may hold
+        stored = ask(settings, owner=owner)
+
+    with pytest.raises(ValueError, match="^No team can approve this: "):
+        approvals.decide(stored.id, "approved", settings)
+
+    assert [request.status for request in approvals.inbox(settings)] == ["pending"]  # its claim stays amber
+
+
+@pytest.mark.parametrize("owner", [BRIEF_OWNER, "Product Marketing (Guesthouses)"])  # the kit's and week-b's briefs
+def test_fr24_the_kit_and_week_b_briefs_owners_can_still_be_asked(settings, owner):
+    request = ask(settings, owner=owner)
+
+    approvals.decide(request.id, "approved", settings)
+
+    assert [stored.status for stored in approvals.inbox(settings)] == ["approved"]
 
 
 def test_fr30_a_decision_is_recorded_with_its_time(settings):

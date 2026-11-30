@@ -237,22 +237,21 @@ def test_fr27_each_item_says_when_its_draft_was_ready_and_when_it_was_approved(c
     }
 
 
-def test_fr27_approvals_are_counted_by_owner_team_whatever_name_the_asset_gives(client, settings):
+def test_fr27_approvals_are_counted_by_owner_team_whatever_name_the_asset_gives(client, settings, monkeypatch):
     store_run(settings)
     ask(settings, BRIEF_OWNER, claim="Approval mode")
     ask(settings, "Product Marketing (Guesthouses)", claim="Rate alerts")
     ask(settings, "Sales enablement", claim="Onboarding in a day")  # Product Marketing runs enablement (D-42)
-    ask(settings, "Demand Generation", claim="Group rates")
+    with stored_before_d49(monkeypatch):  # the writer's own team: no longer sent, nor decided (D-49)
+        ask(settings, "Demand Generation", claim="Group rates")
 
     (item,) = my_work(client)["items"]
 
     assert item["waiting_on"] == [
         {"team": "product_marketing", "team_name": "Product Marketing", "what": "3 approvals", "count": 3},
-        {"team": "demand_generation", "team_name": "Demand Generation", "what": "1 approval", "count": 1},
     ]
-    assert item["status_words"] == (  # read by Demand Generation, the team the last one names
-        "Draft ready · 3 approvals waiting on Product Marketing; 1 approval waits for you"
-    )
+    assert item["status_words"] == "Draft ready · 3 approvals waiting on Product Marketing"
+    assert my_work(client)["for_you"] == []  # nothing for Demand Generation to decide, and no link to an inbox
 
 
 def test_fr27_a_decided_request_no_longer_waits(client, settings):
@@ -466,11 +465,12 @@ def test_fr27_read_only_items_are_only_the_newest_weeks_runs(client, settings):
 # ---------------------------------------------------------------- My work: what waits on the team itself
 
 
-def test_fr27_pmm_sees_the_sentences_to_approve_with_a_link_to_its_inbox(client, settings):
+def test_fr27_pmm_sees_the_sentences_to_approve_with_a_link_to_its_inbox(client, settings, monkeypatch):
     store_run(settings)
     ask(settings, BRIEF_OWNER, claim="Approval mode")
     ask(settings, BRIEF_OWNER, claim="Rate alerts")
-    ask(settings, "Demand Generation", claim="Onboarding in a day")
+    with stored_before_d49(monkeypatch):  # another team's: not Product Marketing's to decide
+        ask(settings, "Demand Generation", claim="Onboarding in a day")
 
     work = my_work(client, "product_marketing")
 
@@ -532,7 +532,7 @@ def test_fr27_sentence_count_is_one_per_run_sentence_and_owner(settings):
         ask(settings, BRIEF_OWNER, claim="Approval mode", sentence=same),
         ask(settings, BRIEF_OWNER, claim=same, sentence=same),  # the same sentence: no new one
         ask(settings, BRIEF_OWNER, run_id="run-2", claim="Approval mode", sentence=same),  # another run
-        ask(settings, "Demand Generation", claim="Approval mode", sentence=same),  # another owner
+        ask(settings, "Sales enablement", claim="Approval mode", sentence=same),  # another owner
         ask(settings, BRIEF_OWNER, claim="Rate alerts"),  # another sentence
     ]
 

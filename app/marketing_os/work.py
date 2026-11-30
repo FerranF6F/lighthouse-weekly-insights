@@ -12,10 +12,10 @@ source's owner. Past weeks stay with the team that writes the email.
 A request waits on its owner while it is pending and its run is not approved (`approvals.waiting`), the rule the inbox
 lists by, so My work and the inbox always count the same. A request names its owner as the week's brief does ("PMM,
 hotels"); it belongs to the team whose owner name it contains (`teams.team_for_owner`, FR-29). A request whose owner
-matches no team, or that names none, waits on no team: no team approves its own claims, so such a claim can no longer
-be sent (D-49), and one stored before that is left to the email's owner to rewrite, in the run's approvals step, and
-counted nowhere here. What waits on a team is counted for approvals only: signals and sources are stored and routed by
-FR-29, and are not counted here yet.
+matches no team, names none, or is the team that writes the email waits on no team: no team approves its own claims, so
+such a claim can be neither sent nor decided (D-49), and one stored before that is left to the email's owner to rewrite,
+in the run's approvals step, and counted nowhere here. What waits on a team is counted for approvals only: signals and
+sources are stored and routed by FR-29, and are not counted here yet.
 """
 
 from __future__ import annotations
@@ -45,10 +45,10 @@ def my_work(team: Team, config: TeamsConfig, settings: Settings) -> dict[str, An
     decision. A team that does not write the email sees only the runs of the newest week: the week's runs, the "as
     of" date of the newest run."""
     everything = approvals.inbox(settings)  # read once: every request, for the counts, the roles and the dates
-    waiting = [  # what a team can decide: a request whose owner is no team waits on no one (D-49)
+    waiting = [  # what a team can decide: a request no team may decide waits on no one (D-49)
         request
         for request in approvals.waiting(everything, settings)
-        if teams.team_for_owner(request.owner_team, config) is not None
+        if not approvals.no_team_reason(request.owner_team, config, request.requested_by)
     ]
     packs = runs.recent_packs(settings)  # newest first
     week = packs[0].run.as_of if packs else None

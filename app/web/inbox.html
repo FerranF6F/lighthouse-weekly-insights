@@ -80,6 +80,8 @@
 // $, el, fill, api, setStatus, icon, chip, sourceList and the shell come from common.js.
 
 const state = { owner: "", decided: false, run: "", loaded: false };
+// A request no team may decide (D-49): it was sent before that rule, and only a rewrite of the sentence clears it.
+const NO_TEAM = "Its owner is no team, or is the team that writes the email, and no team approves its own claims: the email's owner rewrites the sentence.";
 
 // The filters live in the address, beside the team, so a link can open the inbox for one owner (/inbox#owner=PMM)
 // or for one run's sentences, as My work's item for an email does (/inbox#run=…, D-48).
@@ -151,11 +153,13 @@ function sentences(requests) {
   return [...groups.values()];
 }
 
-// Where a sentence stands: waiting while any of its claims waits; otherwise rejected if any claim was, approved if
-// every open one was, closed when its run was approved without them.
+// Where a sentence stands: waiting while any of its claims waits on a decision; "no_team" when what is left is for
+// no team to decide, its owner being no team or the team that writes the email (D-49); otherwise rejected if any
+// claim was, approved if every open one was, closed when its run was approved without them.
 function standing(group) {
   const statuses = group.map((request) => request.status);
-  if (statuses.includes("pending")) return "pending";
+  if (group.some((request) => request.status === "pending" && !request.no_team)) return "pending";
+  if (statuses.includes("pending")) return "no_team";
   if (statuses.includes("rejected")) return "rejected";
   return statuses.includes("approved") ? "approved" : "closed";
 }
@@ -181,16 +185,18 @@ function sentenceCard(group) {
   const first = group[0];
   const run = first.run;
   const status = standing(group);
-  const pending = group.filter((request) => request.status === "pending");
+  const pending = group.filter((request) => request.status === "pending" && !request.no_team);
   const sources = [...new Map(group.flatMap((request) => request.sources).map((source) => [source.label, source])).values()];
+  const pill = status === "no_team" ? chip("request", "closed", "No team can approve this") : chip("request", status);
   const card = el("article", { class: `panel request ${status}` }, el("div", { class: "request-main" },
-    el("div", { class: "request-head" }, chip("request", status), el("span", { class: "who" }, `For ${first.owner} · asked by ${first.asked_by} on ${first.asked}`)),
+    el("div", { class: "request-head" }, pill, el("span", { class: "who" }, `For ${first.owner} · asked by ${first.asked_by} on ${first.asked}`)),
     el("h2", { class: "sentence" }, first.sentence),
     el("ul", { class: "claims", "aria-label": counted(group.length, "claim", "claims") }, group.map((request) => claimItem(request, group.length > 1 && status !== request.status))),
     run.found ? sourceList(sources, false, "file") : el("p", { class: "muted small" }, run.note),
     el("p", { class: "meta run-line" }, el("span", {}, runName(first)),
       run.subject ? el("span", {}, `Subject “${run.subject}”`) : null)));
   if (pending.length) card.append(actions(pending));
+  else if (status === "no_team") card.append(el("p", { class: "decision small" }, NO_TEAM));
   else card.append(el("p", { class: "decision small" }, [...new Set(group.map((request) => request.decided))].join(" ")));
   return card;
 }
