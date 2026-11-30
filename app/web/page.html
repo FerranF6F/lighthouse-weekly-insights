@@ -836,7 +836,10 @@ document.addEventListener("visibilitychange", () => {
 // Another run named in the address (a link to it, or the address typed): open it, as a page load would.
 window.addEventListener("hashchange", () => {
   const runId = hashParams().get("run");
-  if (runId && (!state.pack || runId !== state.pack.run_id)) reopen();
+  if (!runId || (state.pack && runId === state.pack.run_id)) return;
+  if (state.reading) { state.reading = null; applyReading(); }  // whether the team may read the new run is asked again
+  if (shell.team) guard();
+  reopen();
 });
 loadSetup().catch((error) => setStatus("status", error.message, true)).then(reopen);
 </script>
