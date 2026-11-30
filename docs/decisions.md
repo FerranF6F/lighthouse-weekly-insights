@@ -382,3 +382,11 @@ owner can add and remove files before the draft is written; once a draft exists,
 as a new run on the changed set, and the earlier run stays as it was. Why: a draft belongs to the files it was
 written from; mixing new files into an old draft would make its sources untrue. PMM's inbox gets a Refresh button and
 checks again when its tab comes back into view, as the approvals step does.
+
+**D-47 · Approval always reads a changed draft again.** For D-45, a round skipped the read at approval when moving on
+had already read the same texts, to save one model request. Review found the hole: the record of what was read was
+keyed by the draft's texts, and a draft written again with the same texts (another angle, then back) lost its flags
+but kept its reads, so a flagged sentence could be approved on code alone. Approval now reads again whenever the
+text differs from the generated draft, as before D-45, and what was read is recorded per draft written, so a new
+draft starts unread on screen too. Why: principles 2 and 4; one extra request is cheap next to an unapproved claim
+in the export.
