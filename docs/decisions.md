@@ -348,3 +348,11 @@ email's owner with a note, as FR-29 already says. FR-27's acceptance no longer n
 configuration does not give the email app does not see it, tested with a test configuration. Why: only two teams
 take part in the demo, and four more made the selector long and the story harder to follow. The "View as" selector
 is restyled at the same time.
+
+**D-43 · The email app as a wizard of four steps, with a list of approved emails, asked for by the user.** Testing the
+demo, the user found the review screen mixed: every stage on one long page, the earlier stages still below the
+export after approval, a click on the button inside the email preview leaving the preview with no way back, and no
+way to see an approved email again. The app now shows one step at a time (Files, Draft & checks, Approvals, Approve
+& export) and an Emails list of the approved emails (design, "Screens"). No "mark as sent": the send happens in
+HubSpot, and the app hands the email over. The version before this change is tagged `pre-wizard`. Why: the email
+owner should see where the email stands and what to do next, and find last week's email again.

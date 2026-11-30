@@ -245,6 +245,21 @@ page. A change to a shape below goes through the lead.
 
 ### Screens (W4.0, NFR-07)
 
+**The email app is a wizard of four steps (D-43).** A bar at the top names them and marks each one done:
+
+1. **Files**: upload the week's files or pick a sample week, the button's link, and which file is which.
+2. **Draft & checks**: the draft to edit and its checks; amber claims are sent to their owner from here.
+3. **Approvals**: the sentences sent for approval and where each stands; skipped when nothing is amber.
+4. **Approve & export**: the final email as it will look, its subject, preview and HTML to copy, and what stays
+   with people before sending.
+
+Only the current step is shown; a done step can be opened again from the bar. The step comes from the run's state
+(no run, a draft with something blocking, sentences waiting, approved), so a reload opens the right one. The app's
+**Emails** list shows every approved email, newest first, with its week, subject and when it was approved; opening
+one shows the final email read-only, rebuilt from the stored draft and the owner's recorded edits, the same way as at
+approval. The preview of an email never navigates: its links show their address but do not open. The rules do not
+change: the server still checks everything at approval.
+
 The screens should feel like the company's own tool. The brand comes from `config/brand.toml` and `config/brand/`
 (name, logo, colours, fonts), never from code, so another company is a change of that file (D-38).
 
