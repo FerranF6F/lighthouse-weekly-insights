@@ -748,7 +748,7 @@ def test_fr27_my_work_names_the_app_once_and_says_whom_a_run_waits_on_first(clie
     script = page_script(client.get("/my-work").text)
 
     assert "item.title.startsWith(`${name} · `) ? item.title.slice(name.length + 3)" in script  # "Independents"
-    assert "`${wait.team_name}: ${wait.what}`" in script  # "Product Marketing: 3 approvals", under "Waiting on"
+    assert "`Waiting on ${wait.team_name}: ${wait.what}`" in script  # "Waiting on Product Marketing: 3 approvals"
     assert "run.run_id" not in script  # an earlier run is named by when it was updated, also for a screen reader
 
 

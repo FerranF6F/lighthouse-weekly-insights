@@ -250,8 +250,8 @@ def test_fr27_approvals_are_counted_by_owner_team_whatever_name_the_asset_gives(
         {"team": "product_marketing", "team_name": "Product Marketing", "what": "3 approvals", "count": 3},
         {"team": "demand_generation", "team_name": "Demand Generation", "what": "1 approval", "count": 1},
     ]
-    assert item["status_words"] == (
-        "Draft ready · 3 approvals waiting on Product Marketing; 1 approval waiting on Demand Generation"
+    assert item["status_words"] == (  # read by Demand Generation, the team the last one names
+        "Draft ready · 3 approvals waiting on Product Marketing; 1 approval waits for you"
     )
 
 
