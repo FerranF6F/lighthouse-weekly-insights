@@ -207,7 +207,7 @@ Four screens on top of the app, all fed by real kit data:
 - **Signals**: things that need action, routed to their owner and remembered across runs (a signal seen again raises
   its count instead of being duplicated). On the kit: to PMM, the approved PMS claim contradicted by customers, the
   "only … local event data" message contradicted by a prospect, approval mode missing from the brief, and the overdue
-  brief; to Sales enablement, reps promising guarantees, a rep's roadmap statement, a rep confusing approval mode
+  brief, and, as it runs enablement, reps promising guarantees, a rep's roadmap statement, a rep confusing approval mode
   with guardrails, the answers made outdated by approval mode, and the overdue call files (D-39); to Demand
   Generation, a removal request in the previous email's replies, the overdue previous email and the rules document
   that names no owner (D-41). A team also sees, for information, the signals about the sources its apps use. Each
@@ -218,7 +218,7 @@ Four screens on top of the app, all fed by real kit data:
 A "View as" selector switches team; it stands in for single sign-on and is not access control. A teams
 configuration file (`config/teams.toml`) says which apps each team sees, which owner names stand for it and where each
 kind of signal is routed; a source's owner comes from the document or from `config/sources.toml`. Example: Demand
-Generation sees the email app; PMM sees approvals; Field Marketing does not see the email app. Teams that approve the
+Generation sees the email app; PMM sees approvals and not the email app. Teams that approve the
 email's claims or own a source it reads see the week's email read-only in My work.
 
 ```
