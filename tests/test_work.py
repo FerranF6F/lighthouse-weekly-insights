@@ -25,18 +25,16 @@ from app.contracts import (
     ReviewPack,
     RunRecord,
     SourceInfo,
-    Team,
-    TeamsConfig,
 )
 from app.marketing_os import approvals, runs
 from app.marketing_os import work as work_module
-from app.marketing_os.teams import load_teams
 from app.web.edits import draft_texts
 from app.web.server import create_app
 from app.weekly_email.pipeline import run_week
 
 from .checks_kit import BRIEF_OWNER
 from .conftest import KIT_AS_OF, KIT_DIR, fast_settings
+from .os_helpers import with_outside_team
 
 STARTED = dt.datetime(2026, 11, 27, 9, 0, tzinfo=dt.UTC)
 KIT_OWNERS = {  # the owner of each source of the kit, as its brief and config/sources.toml name them
@@ -142,12 +140,10 @@ def opened_by(client: TestClient, link: str) -> list[dict[str, Any]]:
     return response.json()["requests"]
 
 
-def outside_team(settings) -> tuple[Team, TeamsConfig]:
-    """The shipped teams and, for this test only, a team the configuration does not give the email app and whose
-    name no file of the week uses (FR-27, D-42): the shipped configuration has no such team."""
-    outside = Team(id="outside", name="Outside", owner_names=["Outside"], apps=["my_work", "sources", "signals"])
-    config = load_teams(settings)
-    return outside, config.model_copy(update={"teams": [*config.teams, outside]})
+def outside(settings, tmp_path) -> TestClient:
+    """The API on the same state file, with the shipped teams and a team "outside" that the configuration does not
+    give the email app, written to a temporary teams file for this test (`os_helpers.with_outside_team`)."""
+    return TestClient(create_app(with_outside_team(settings, tmp_path)))
 
 
 def cards(requests: list[dict[str, Any]]) -> int:
@@ -311,12 +307,11 @@ def test_fr27_a_run_id_is_quoted_in_its_link(client, settings):
     assert item["link"] == "/#run=run%201%26x"
 
 
-def test_fr27_a_team_the_configuration_does_not_give_the_email_app_does_not_see_it(settings):
+def test_fr27_a_team_the_configuration_does_not_give_the_email_app_does_not_see_it(settings, tmp_path):
     store_run(settings, sources=KIT_OWNERS, approvers=(BRIEF_OWNER,))
     ask(settings, BRIEF_OWNER)
-    outside, config = outside_team(settings)
 
-    assert work_module.my_work(outside, config, settings) == {
+    assert my_work(outside(settings, tmp_path), "outside") == {
         "team": {"id": "outside", "name": "Outside"},
         "items": [],
         "for_you": [],
@@ -415,13 +410,12 @@ def test_fr27_owner_items_come_first_then_the_others_each_newest_first(client, s
     ]
 
 
-def test_fr27_a_source_with_no_owner_or_an_unknown_one_shows_the_run_to_nobody(client, settings):
+def test_fr27_a_source_with_no_owner_or_an_unknown_one_shows_the_run_to_nobody(client, settings, tmp_path):
     unplaced = {AssetRole.RULES: "", AssetRole.BLOG_POST: "Content", AssetRole.PREVIOUS_EMAIL: "Lifecycle Marketing"}
     store_run(settings, sources=unplaced)  # "Content", the kit's blog owner, matches no team since D-42
-    outside, config = outside_team(settings)
 
     assert my_work(client, "product_marketing")["items"] == []
-    assert work_module.my_work(outside, config, settings)["items"] == []
+    assert my_work(outside(settings, tmp_path), "outside")["items"] == []
 
 
 def test_fr27_read_only_items_follow_the_runs_newest_first(client, settings):
@@ -481,6 +475,32 @@ def test_fr27_two_claims_on_one_sentence_count_as_one_sentence_to_approve(client
 
     assert (entry["count"], entry["words"]) == (1, "1 sentence to approve for PMM Independents")
     assert (len(opened), cards(opened)) == (2, 1)  # two requests, one card in the inbox
+
+
+def test_fr27_two_claims_on_one_sentence_wait_as_one_approval_on_the_owner_team(client, settings):
+    sentence = "Approval mode is new this month."
+    ask(settings, BRIEF_OWNER, claim="Approval mode", sentence=sentence)  # the product fact code found
+    ask(settings, BRIEF_OWNER, claim=sentence, sentence=sentence)  # the second read's flag on the whole sentence
+    ask(settings, BRIEF_OWNER, claim="Rate alerts")  # another sentence
+    store_run(settings)
+
+    (item,) = my_work(client, "demand_generation")["items"]
+
+    assert item["waiting_on"] == [
+        {"team": "product_marketing", "team_name": "Product Marketing", "what": "2 approvals", "count": 2}
+    ]
+    assert item["status_words"] == "Draft ready · 2 approvals waiting on Product Marketing"
+
+
+def test_fr27_one_sentence_with_two_claims_reads_one_approval_waiting(client, settings):
+    sentence = "Approval mode is new this month."
+    ask(settings, BRIEF_OWNER, claim="Approval mode", sentence=sentence)
+    ask(settings, BRIEF_OWNER, claim=sentence, sentence=sentence)
+    store_run(settings)
+
+    (item,) = my_work(client, "demand_generation")["items"]
+
+    assert item["status_words"] == "Draft ready · 1 approval waiting on Product Marketing"
 
 
 def test_fr27_sentence_count_is_one_per_run_sentence_and_owner(settings):
@@ -625,7 +645,7 @@ def test_fr27_an_unknown_team_gets_404_in_plain_words(client):
 # ---------------------------------------------------------------- the kit, end to end
 
 
-def test_fr27_on_the_kit_an_ask_pmm_reaches_both_teams_my_work(client, settings):
+def test_fr27_on_the_kit_an_ask_pmm_reaches_both_teams_my_work(client, settings, tmp_path):
     pack = run_week(KIT_DIR, settings=settings)
     run_id = pack.run.run_id
     screen = client.get(f"/api/runs/{run_id}").json()
@@ -640,7 +660,6 @@ def test_fr27_on_the_kit_an_ask_pmm_reaches_both_teams_my_work(client, settings)
     pmm = my_work(client, "product_marketing")
     (entry,) = pmm["for_you"]
     (approver,) = pmm["items"]
-    outside, config = outside_team(settings)
 
     assert (item["title"], item["status"], item["role"]) == (
         f"Weekly Insights · {pack.audience}",
@@ -654,7 +673,7 @@ def test_fr27_on_the_kit_an_ask_pmm_reaches_both_teams_my_work(client, settings)
         "approver",
         "You approve its claims and it reads your positioning brief, call transcripts and call export",
     )
-    assert work_module.my_work(outside, config, settings)["items"] == []
+    assert my_work(outside(settings, tmp_path), "outside")["items"] == []
 
 
 def test_fr27_on_the_kit_asking_every_claim_of_two_sentences_is_two_sentences_to_approve(client, settings):
@@ -667,8 +686,10 @@ def test_fr27_on_the_kit_asking_every_claim_of_two_sentences_is_two_sentences_to
         assert asked.status_code == 200, asked.text
 
     (entry,) = my_work(client, "product_marketing")["for_you"]
+    (item,) = my_work(client, "demand_generation")["items"]
     requests = approvals.requests_for_run(run_id, settings)
 
     assert len(requests) > len({request.sentence for request in requests}) == 2  # two claims on some sentence
     assert (entry["count"], entry["words"]) == (2, f"2 sentences to approve for {BRIEF_OWNER}")
     assert cards(opened_by(client, entry["link"])) == 2
+    assert item["status_words"] == "Draft ready · 2 approvals waiting on Product Marketing"  # the same two

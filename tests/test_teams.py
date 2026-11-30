@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import pytest
+from fastapi.testclient import TestClient
 
-from app.contracts import Team, TeamsConfig
 from app.marketing_os.teams import app_owner, default_team, load_teams, team_by_id, team_for_owner
+from app.web.server import create_app
 
 from .conftest import fast_settings
+from .os_helpers import with_outside_team
 
 
 @pytest.fixture
@@ -30,14 +32,18 @@ def test_fr27_the_shipped_configuration_keeps_two_teams(config):
     ]
 
 
-def test_fr27_a_team_the_configuration_does_not_give_an_app_does_not_see_it():
-    test_only = TeamsConfig(
-        teams=[Team(id="owners", name="Owners", apps=["weekly_email"]), Team(id="others", name="Others", apps=[])]
-    )
+def test_fr27_a_team_the_configuration_does_not_give_an_app_does_not_see_it(tmp_path):
+    settings = with_outside_team(fast_settings(data_dir=tmp_path / "data"), tmp_path)
 
-    others = team_by_id("others", test_only)
+    outside = team_by_id("outside", load_teams(settings))
+    listed = TestClient(create_app(settings)).get("/api/teams").json()["teams"]
 
-    assert others is not None and "weekly_email" not in others.apps
+    assert outside is not None and "weekly_email" not in outside.apps
+    assert {team["id"]: "weekly_email" in team["apps"] for team in listed} == {
+        "demand_generation": True,
+        "product_marketing": False,
+        "outside": False,
+    }
 
 
 @pytest.mark.parametrize(

@@ -18,7 +18,6 @@ yet.
 from __future__ import annotations
 
 import datetime as dt
-from collections import Counter
 from typing import Any
 from urllib.parse import quote
 
@@ -39,7 +38,7 @@ SOURCE_NAMES = {  # a source by its kind, as the Sources page names it (the web 
 
 def my_work(team: Team, config: TeamsConfig, settings: Settings) -> dict[str, Any]:
     """What My work shows for this team (docs/design.md, "Wave 4: screens and API"): the email runs it has a part in,
-    each with its role, the team's own work first and each group newest first, and the claims that wait on its
+    each with its role, the team's own work first and each group newest first, and the sentences that wait on its
     decision. A team that does not write the email sees only the runs of the newest week: the week's runs, the "as
     of" date of the newest run."""
     everything = approvals.inbox(settings)  # read once: every request, for the counts, the roles and the dates
@@ -131,26 +130,24 @@ def _utc(moment: dt.datetime | None) -> str | None:
 
 
 def _waits(requests: list[ApprovalRequest], config: TeamsConfig) -> list[dict[str, Any]]:
-    """The approvals these requests wait on, counted by owner team, in the order first asked. The team's name says
-    whom they wait on; an owner placed by default keeps an entry of its own, with its name and the note, so it is
-    never hidden in another count."""
-    counts: Counter[tuple[str, str, str]] = Counter()
+    """The approvals these requests wait on, by owner team, in the order first asked. One approval is one decision on
+    one sentence, so they are counted in sentences (`sentence_count`), whatever number of claims a sentence carries.
+    The team's name says whom they wait on; an owner placed by default keeps an entry of its own, with its name and
+    the note, so it is never hidden in another count."""
+    groups: dict[tuple[str, str, str], list[ApprovalRequest]] = {}
     shown: dict[tuple[str, str, str], tuple[str, str]] = {}  # the team's name and the owner, as first asked
     for request in requests:
         team, note = _placed(request.owner_team, config)
         owner = request.owner_team.strip() if note else ""
         key = (team.id, owner.casefold(), note)  # owner names compared as the inbox compares them
-        counts[key] += 1
+        groups.setdefault(key, []).append(request)
         shown.setdefault(key, (team.name, owner))
-    return [
-        {
-            "team": key[0],
-            "team_name": shown[key][0],
-            "what": _counted(count, "approval") + _whose(shown[key][1], key[2]),
-            "count": count,
-        }
-        for key, count in counts.items()
-    ]
+    entries = []
+    for key, asked in groups.items():
+        count = sentence_count(asked)
+        what = _counted(count, "approval") + _whose(shown[key][1], key[2])
+        entries.append({"team": key[0], "team_name": shown[key][0], "what": what, "count": count})
+    return entries
 
 
 def sentence_count(requests: list[ApprovalRequest]) -> int:
