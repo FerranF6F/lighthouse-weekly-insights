@@ -30,7 +30,7 @@ from ..llm import LLMError
 from ..llm.errors import LLMUnavailableError
 from ..marketing_os import approvals, runs
 from ..weekly_email import pipeline
-from . import folders, inbox, pages, sources, work
+from . import emails, folders, inbox, pages, sources, work
 from .edits import DraftTexts, StaleDraftError, owner_draft, owner_edits, sentence_of
 from .export import hubspot_export
 from .view import checks_view, pack_view
@@ -59,7 +59,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api = FastAPI(title="Weekly Insights review")
     api.add_exception_handler(RequestValidationError, _plain_validation_error)
     api.include_router(inbox.routes(settings))
-    for module in (work, sources, pages):  # wave 4: each task owns one module
+    for module in (work, sources, pages, emails):  # wave 4: each task owns one module
         api.include_router(module.routes(settings))
 
     def stored_pack(run_id: str) -> ReviewPack:
@@ -194,6 +194,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
         return {"request": request.model_dump(mode="json"), "checks": checks_for(run_id, result, draft)}
+
+    @api.post("/api/runs/{run_id}/preview")
+    def preview(run_id: str, texts: DraftTexts) -> Any:
+        """The email as approval would export it, from the owner's texts, before it is approved (D-43). It records
+        nothing and approves nothing: approval checks everything again."""
+        pack = stored_pack(run_id)
+        return {"export": hubspot_export(owners_draft(pack, texts), settings).model_dump()}
 
     @api.post("/api/runs/{run_id}/approve")
     def approve(run_id: str, texts: DraftTexts) -> Any:
