@@ -411,7 +411,8 @@ def test_nfr07_the_tints_of_the_final_style_pass_aa_under_their_text():
     texts = [colours[name] for name in ("charcoal", "charcoal_dark", "charcoal_mid", "text_muted")]
 
     assert min(ratio(text, tint) for text in texts) >= 4.5  # the open app, a "what to do next" box, a figure
-    assert ratio(accent_text, tint) >= 3.0  # their icon in the orange's text shade (WCAG 1.4.11)
+    assert ratio(accent_text, tint) >= 4.5  # their icon, and a team avatar's initials, in the orange's text shade
+    assert ".avatar {" in common and "background: var(--accent-tint); color: var(--accent-text);" in common
     assert min(ratio(text, status["green-tint"]) for text in texts) >= 4.5  # an approved request's card
     for tone in ("warning", "amber", "green"):  # My work's figures: the number and its words on the tile
         assert min(ratio(text, status[f"{tone}-bg"]) for text in texts[:3]) >= 4.5, tone
@@ -463,7 +464,7 @@ def test_fr27_the_sidebar_lists_the_team_s_apps_with_icons_names_and_counts():
     )
     assert "title: appName(app.id)" in common and 'el("span", { class: "nav-label" }, appName(app.id))' in common
     assert "badge.hidden = !counts[id];" in common  # a count shows only above zero
-    assert 'el("label", { for: "view-as", class: "switcher-label" }, "Viewing as")' in common
+    assert 'el("span", { class: "switcher-label", id: "view-as-label" }, "Viewing as")' in common
     assert (
         ":root { --shell-width: 244px; }" in css
         and "--shell-width: 60px;" in css.split("@media (max-width: 1023px)")[1]
@@ -484,7 +485,7 @@ def test_fr27_each_team_sees_only_its_apps_in_the_navigation(client):
 
     assert all(set(team["apps"]) <= apps for team in teams)  # every app a team can see has its place
     seen = {team["id"]: set(team["apps"]) for team in teams}
-    assert "weekly_email" not in seen["field_marketing"] and "approvals" in seen["product_marketing"]
+    assert "weekly_email" not in seen["product_marketing"] and "approvals" in seen["product_marketing"]
     common = (WEB / "common.js").read_text(encoding="utf-8")
     assert "APPS.filter((app) => !team || team.apps.includes(app.id))" in common
 
@@ -768,7 +769,7 @@ def test_fr29_signal_evidence_is_named_in_words_never_by_an_id(tmp_path):
 
 
 @pytest.mark.parametrize("path", ["/api/signals?team=", "/api/approvals?decided=true&team=", "/api/my-work?team="])
-@pytest.mark.parametrize("team", ["product_marketing", "sales_enablement", "demand_generation"])
+@pytest.mark.parametrize("team", ["product_marketing", "demand_generation"])
 def test_nfr07_no_claim_id_reaches_a_page_from_the_os_apis(kit_client, path, team):
     shown = strings_shown(kit_client.get(f"{path}{team}").json())
 
@@ -790,12 +791,15 @@ def test_fr29_every_signal_kind_says_what_to_do_next_in_a_few_words_and_in_a_sen
         assert sentence.endswith(".") and sentence[0].isupper() and short.split()[0] in sentence  # its sentence
 
 
+def owned_signals(client: TestClient) -> list[dict[str, Any]]:
+    """Every signal of the kit once, from the team that owns it, whatever teams the configuration names."""
+    teams = [team["id"] for team in client.get("/api/teams").json()["teams"]]
+    signals = (signal for team in teams for signal in client.get(f"/api/signals?team={team}").json()["signals"])
+    return [signal for signal in signals if not signal["for_information"]]
+
+
 def test_fr29_on_the_kit_every_signal_says_what_to_do_next(kit_client):
-    signals = [
-        signal
-        for team in ("product_marketing", "sales_enablement", "demand_generation")
-        for signal in kit_client.get(f"/api/signals?team={team}").json()["signals"]
-    ]
+    signals = owned_signals(kit_client)
 
     assert signals and all(signal["next_step_short"] and signal["next_step"] for signal in signals)
     assert all("{" not in signal["next_step"] for signal in signals)
@@ -811,7 +815,7 @@ def test_fr29_outdated_answers_whose_fact_has_no_date_still_say_what_to_do():
 
 
 def test_fr29_rep_signals_with_the_same_title_stand_apart_in_their_rows(kit_client):
-    signals = kit_client.get("/api/signals?team=sales_enablement").json()["signals"]
+    signals = owned_signals(kit_client)
 
     guarantees = [signal for signal in signals if signal["title"] == "A rep promised a guaranteed result"]
     assert len(guarantees) == 3 and len({signal["detail"] for signal in guarantees}) == 3
@@ -852,12 +856,31 @@ def test_fr30_an_inbox_card_decides_on_the_right_and_an_approved_one_is_tinted(c
     assert 'sourceList(sources, false, "file")' in script  # its sources as a row of its own
 
 
+def test_fr27_viewing_as_is_a_button_that_opens_a_list_of_the_teams():
+    common = (WEB / "common.js").read_text(encoding="utf-8")
+
+    assert '"aria-haspopup": "listbox", "aria-expanded": "false", "aria-controls": "team-menu"' in common
+    assert '"aria-labelledby": "view-as-label team-name"' in common  # read as "Viewing as Demand Generation"
+    assert 'role: "listbox", "aria-labelledby": "view-as-label", hidden: true, onkeydown: menuKeys' in common
+    assert (
+        'role: "option", "aria-selected": String(chosen), tabindex: "-1"' in common
+        and 'chosen ? icon("check")' in common
+    )
+    assert "{ ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: options.length - 1 }" in common
+    assert 'event.key === "Escape") { event.preventDefault(); closeMenu(true); }' in common  # focus back on the button
+    assert 'document.addEventListener("pointerdown", clickOutside, true);' in common
+    assert "pickTeam(team.id)" in common and "chooseTeam(id);" in common  # the same change as before
+    assert "<select" not in common and 'el("select"' not in common
+
+
 def test_fr27_the_folded_sidebar_still_says_which_team_is_selected():
     common = (WEB / "common.js").read_text(encoding="utf-8")
     css = (WEB / "common.css").read_text(encoding="utf-8")
 
-    assert '$("team-short").textContent = initials(shell.team.name);' in common
-    assert ".switcher-short { display: block;" in css.split("@media (max-width: 1023px)")[1]
+    assert '$("team-short").textContent = initials(shell.team.name);' in common  # the avatar's initials
+    folded = css.split("@media (max-width: 1023px)")[1]
+    assert ".switcher-label, .switcher-name { position: absolute !important;" in folded  # the avatar alone shows
+    assert ".switcher-button .avatar { width: 34px;" in folded
 
 
 def test_fr29_the_signals_page_shows_what_to_do_next_and_what_sets_a_rep_s_signal_apart(client):
@@ -929,6 +952,13 @@ def free_port() -> int:
 
 
 NO_BROWSER = find_chrome() is None or importlib.util.find_spec("websockets") is None
+OUTSIDE_TEAM = """
+[[team]]
+id = "outside"
+name = "Outside team"
+owner_names = ["Outside team"]
+apps = ["my_work", "sources", "signals"]
+"""
 SLOW_MACHINE = 60  # seconds: how long a busy machine may take to start the server, the browser or a page
 
 
@@ -938,7 +968,11 @@ def served_kit(tmp_path, monkeypatch):
     import uvicorn  # noqa: PLC0415 - only this fixture serves over a socket
 
     monkeypatch.chdir(REPO_ROOT)
-    settings = fast_settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache", sample_folders=(KIT_DIR,))
+    teams = tmp_path / "teams.toml"  # the teams of the configuration, and one that neither writes nor reads the email
+    teams.write_text((REPO_ROOT / "config" / "teams.toml").read_text(encoding="utf-8") + OUTSIDE_TEAM, encoding="utf-8")
+    settings = fast_settings(
+        data_dir=tmp_path / "data", cache_dir=tmp_path / "cache", sample_folders=(KIT_DIR,), teams_config=teams
+    )
     server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=free_port(), log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
@@ -1011,10 +1045,21 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
                     for shown in (text, opened):
                         assert not REQUIREMENT_ID.search(shown) and not CLAIM_ID.search(shown), (path, team)
                         assert not {"null", "undefined", "NaN"} & set(re.findall(r"\w+", shown)), (path, team)
+            call("Page.navigate", url="about:blank")  # "Viewing as", by keyboard
+            call("Page.navigate", url=f"{base}/my-work#team=demand_generation")
+            rendered(call)
+            teams = len(httpx.get(f"{base}/api/teams", timeout=SLOW_MACHINE).json()["teams"])
+            assert evaluate(call, MENU_OPENED) == {"expanded": "true", "options": teams, "focused": "demand_generation"}
+            assert evaluate(call, MENU_CLOSED_BY_ESCAPE) == {"hidden": True, "focused": "view-as"}
+            assert evaluate(call, MENU_PICKS_THE_NEXT_TEAM) == "product_marketing"
+            _, _, text = rendered(call)  # the page reads its data again, for the team chosen
+            assert evaluate(call, TEAM_SHORT) == ["PM", True] and "team=product_marketing" in evaluate(
+                call, "location.hash"
+            )
             call("Page.navigate", url="about:blank")  # a team that neither writes nor reads the email
-            call("Page.navigate", url=f"{base}/#run={run_id}&folder=sample:kit&team=field_marketing")
+            call("Page.navigate", url=f"{base}/#run={run_id}&folder=sample:kit&team=outside")
             _, _, text = rendered(call)
-            assert "Field Marketing does not use" in text and "Sentence 1" not in text
+            assert "Outside team does not use" in text and "Sentence 1" not in text
             side_by_side = (
                 "(() => { const draft = document.getElementById('draft-panel').getBoundingClientRect();"
                 " const side = document.querySelector('.side').getBoundingClientRect();"
@@ -1054,6 +1099,27 @@ READ_ONLY = (
 SHARED_IDS = (
     "(() => { const ids = [...document.querySelectorAll('[id]')].map((node) => node.id);"
     " return [...new Set(ids.filter((id, at) => ids.indexOf(id) !== at))]; })()"
+)
+
+
+# "Viewing as" by keyboard: open the list with the arrow down, close it with Escape, then choose the next team.
+def key(name: str) -> str:
+    return f"document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {{ key: '{name}', bubbles: true }}));"
+
+
+MENU_OPENED = (
+    "(() => { const button = document.getElementById('view-as'); button.focus();"
+    f" {key('ArrowDown')} const menu = document.getElementById('team-menu');"
+    " return { expanded: button.getAttribute('aria-expanded'), options: menu.querySelectorAll('[role=option]').length,"
+    " focused: document.activeElement.dataset.team }; })()"
+)
+MENU_CLOSED_BY_ESCAPE = (
+    f"(() => {{ {key('Escape')} return {{ hidden: document.getElementById('team-menu').hidden,"
+    " focused: document.activeElement.id }; })()"
+)
+MENU_PICKS_THE_NEXT_TEAM = (
+    f"(() => {{ document.getElementById('view-as').click(); {key('ArrowDown')}"
+    f" const team = document.activeElement.dataset.team; {key('Enter')} return team; }})()"
 )
 
 # The team's initials under the folded sidebar's switcher, and whether they show.
