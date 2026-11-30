@@ -7,10 +7,12 @@ and one the brief does not cover is amber until its owner approves it. The owner
 HubSpot-ready email. An AI model (Gemini) reads the brief and the calls and writes the draft; plain code does the
 counting, the checks and the approval rules.
 
-Around that one app sits a thin Marketing OS: each team sees its own work, every source shows its owner (or that it
-has none) and when it is due for review, signals from the week (customers contradicting the brief, a rep promising a
-guaranteed result, an overdue source) go to the team that owns them, and Product Marketing (PMM) approves claims in
-its own inbox.
+Around that one app sits a thin Marketing OS, laid out after the case's four promises: My work tracks each team's
+work and hand-offs; each team's own apps guide a process (Weekly Insights for Demand Generation, Approvals for
+Product Marketing, PMM); and two pages are shared across apps. Sources is the knowledge base: every source with its
+owner (or that it has none), when it is due for review and which apps use it. Signals flags what needs action, such
+as customers contradicting the brief, a rep promising a guaranteed result or an overdue source, each sent to the team
+that owns it and naming the app that found it. No team approves its own claims.
 
 ## Run it in five minutes
 
@@ -56,15 +58,17 @@ can be opened again from the bar.
    out. An amber claim, such as a product fact the brief does not cover, is sent to its owner with the button under
    it. A sentence you change shows as not yet read; moving on has the AI model read it again first.
 3. **Approvals.** The sentences sent and where each stands. Next stays off until every one is approved.
-4. **View as Product Marketing.** In the sidebar, switch team. My work and the Approvals inbox show what waits on
-   PMM; approve the sentences, or reject one with a line on why, which the email owner sees beside it.
+4. **View as Product Marketing.** In the sidebar, switch team: My work opens, with the sentences waiting for you.
+   "Open in Approvals" leads to the inbox, which shows each sentence, the claim, the reason and its source; approve
+   it, or reject it with a line on why, which the email owner sees beside it.
 5. **Back as Demand Generation: Approve & export.** Open Weekly Insights and continue the week. The email shows as it
    will look (its button shows its address but does not open). "Approve and export" gives the subject, preview and
    HTML body to paste into HubSpot, and a "Before you send" list of what stays with people, such as the checks the
    app cannot make, the visuals and the audience. The email joins "All emails", one per week: a later approved version
    of the same week replaces it there, and the earlier one stays folded under it, read-only.
-6. **Sources and Signals.** Every source with its owner and freshness. Each team's signals with what to do next. Run
-   the kit a second time: a signal seen again is counted, not repeated.
+6. **Sources and Signals.** Every source with its owner, freshness and the apps that use it, the team's own first.
+   Each team's signals with the app that found them and what to do next. Run the kit a second time: a signal seen
+   again is counted, not repeated.
 
 ## Run it on other assets
 
