@@ -3,8 +3,9 @@
   The Marketing OS · Sources (FR-04, FR-28, NFR-07).
   One page, plain JavaScript, inside the shell every page shares. One row per source the apps read, from
   /api/sources: its owner, its review status (an icon and a word, never a colour alone), its next review and the apps
-  that use it. A row opens to show the status in full, where its owner comes from and the notes the document makes
-  about itself. A link can name one source by its file (/sources#file=…, as a signal's "Open source" does): that row
+  that use it, each with its icon. The team's own sources come first, under their own heading, then the others
+  (D-48). A row opens to show the status in full, where its owner comes from and the notes the document makes about
+  itself. A link can name one source by its file (/sources#file=…, as a signal's "Open source" does): that row
   opens and the page scrolls to it. Every text is inserted as text, never as HTML, because titles and notes come from
   the week's files.
 -->
@@ -16,7 +17,13 @@
 <link rel="stylesheet" href="/brand.css">
 <link rel="stylesheet" href="/assets/common.css">
 <style>
-  .toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-2); }
+  .source-group + .source-group { margin-top: var(--space-5); }
+  .source-group h2 { margin: 0 0 var(--space-2); font-size: 16px; }
+  .source-group h2 .num { color: var(--muted); font-weight: 400; }
+  .apps-used { display: flex; flex-wrap: wrap; gap: 6px; }
+  .app-tag { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 6px; background: var(--card-strong); color: var(--ink-strong); font-size: 13px; font-weight: 500; white-space: nowrap; }
+  .app-tag svg { width: 14px; height: 14px; flex: none; color: var(--ink-mid); }
+  .routed { margin-top: 2px; font-size: 12.5px; color: var(--muted); }
   .file { display: block; font-size: 13px; color: var(--muted); font-weight: 400; margin: 2px 0 0 22px; overflow-wrap: anywhere; }
   .mine-mark { font-size: 13px; color: var(--muted); }
   .details-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px var(--space-3); margin: 0 0 0 22px; font-size: 14px; }
@@ -33,9 +40,6 @@
 <div class="page">
   <div id="page-content">
     <div class="page-head"><div><h1>Sources</h1><p class="meta" id="summary"></p></div></div>
-    <div class="toolbar" id="toolbar" hidden>
-      <label class="check-row" for="mine"><input type="checkbox" id="mine"><span id="mine-label">Only my team's</span></label>
-    </div>
     <div id="sources"></div>
   </div>
 </div>
@@ -52,7 +56,6 @@ let sources = [];
 let asOf = "";
 
 async function load() {
-  $("toolbar").hidden = true;
   fill($("sources"), skeleton(8, "Loading the sources…"));
   try {
     const data = await api("GET", `/api/sources${teamQuery()}`);
@@ -77,18 +80,33 @@ function render() {
       actions: [el("a", { class: "action", href: withTeam("/") }, "Go to Weekly Insights", icon("arrow"))] }));
     return;
   }
-  $("toolbar").hidden = !team;
-  if (team) $("mine-label").textContent = `Only ${team.name}'s`;
-  const shown = $("mine").checked && team ? sources.filter((source) => source.owner_team === team.id) : sources;
-  if (!shown.length) {
-    fill($("sources"), emptyState({ iconName: "file", title: `${team.name} owns none of these sources` }));
-    return;
+  const own = sources.filter((source) => source.own);
+  const others = sources.filter((source) => !source.own);
+  if (!team || !own.length) fill($("sources"), table(sources, "Sources"));
+  else {
+    fill($("sources"), group("own-sources", `${team.name}'s sources`, own), others.length ? group("other-sources", "Other sources", others) : null);
   }
-  fill($("sources"), el("div", { class: "table-panel" }, el("table", {},
-    el("caption", { class: "visually-hidden" }, "Sources: owner, review, next review and the apps that use them. Open a row for its notes."),
-    el("thead", {}, el("tr", {}, ["Source", "Owner", "Review", "Next review", "Used by"].map((name) => el("th", { scope: "col" }, name)))),
-    el("tbody", {}, shown.flatMap(rows)))));
   openNamed();
+}
+
+// One group of sources under its heading: the team's own, or the others.
+function group(id, title, list) {
+  return el("section", { class: "source-group", "aria-labelledby": id },
+    el("h2", { id }, title, el("span", { class: "num" }, ` (${list.length})`)), table(list, title));
+}
+
+function table(list, title) {
+  return el("div", { class: "table-panel" }, el("table", {},
+    el("caption", { class: "visually-hidden" }, `${title}: owner, review, next review and the apps that use them. Open a row for its notes.`),
+    el("thead", {}, el("tr", {}, ["Source", "Owner", "Review", "Next review", "Used by"].map((name) => el("th", { scope: "col" }, name)))),
+    el("tbody", {}, list.flatMap(rows))));
+}
+
+// The apps that use a source, each with its icon, as the sidebar shows them.
+function appsUsed(source) {
+  if (!source.apps.length) return el("span", { class: "muted" }, "No app");
+  const iconOf = (id) => (APPS.find((app) => app.id === id) || { icon: "file" }).icon;
+  return el("div", { class: "apps-used" }, source.apps.map((app) => el("span", { class: "app-tag" }, icon(iconOf(app.id)), app.name)));
 }
 
 // The source the address names by its file, opened and in view.
@@ -107,13 +125,14 @@ function openNamed() {
 function rows(source) {
   const name = source.title || capitalised(source.role.replaceAll("_", " "));
   const yours = team && source.owner_team === team.id;
+  const routed = source.own_words ? el("div", { class: "routed" }, source.own_words) : null;  // why it is the team's
   const owner = source.owner
     ? el("div", {}, el("div", {}, source.owner), source.owner_team_name && source.owner_team_name !== source.owner ? el("div", { class: "small muted" }, source.owner_team_name) : null,
-        yours ? el("div", { class: "mine-mark" }, "Your team") : null)
-    : chip("freshness", "unknown", "No owner");
+        yours ? el("div", { class: "mine-mark" }, "Your team") : null, routed)
+    : el("div", {}, chip("freshness", "unknown", "No owner"), routed);
   const cells = [el("span", { class: "file" }, source.file_name), owner, chip("freshness", source.status),
     source.next_review ? el("time", { datetime: source.next_review }, formatDate(source.next_review, true)) : el("span", { class: "muted" }, "Unknown"),
-    source.used_by.join(", ") || el("span", { class: "muted" }, "No app")];
+    appsUsed(source)];
   const details = el("dl", { class: "details-grid" },
     el("dt", {}, "Review"), el("dd", {}, source.status_words),
     el("dt", {}, "Last update"), el("dd", {}, source.last_updated ? formatDate(source.last_updated) : "Not given"),
@@ -127,7 +146,6 @@ function rows(source) {
 }
 
 startShell({ app: "sources", title: "Sources", onTeam: (selected) => { team = selected; load(); } });
-$("mine").addEventListener("change", render);
 </script>
 </body>
 </html>

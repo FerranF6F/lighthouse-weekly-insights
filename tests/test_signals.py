@@ -206,6 +206,7 @@ def test_fr29_every_signal_has_the_fields_agreed_with_the_page(kit):
         "key", "kind", "kind_words", "title", "severity", "owner_team", "owner_team_name", "for_information", "note",
         "evidence", "source_file", "count", "first_seen", "last_seen", "run_id",
         "detail", "next_step_short", "next_step",  # the page's, W4.0 (D-41)
+        "app", "app_name",  # the app whose run raised it (D-48)
     }  # fmt: skip
     page = signals_of(kit, DEMAND)
 
@@ -416,6 +417,20 @@ def test_fr29_for_information_follows_the_apps_that_read_the_source_not_the_app_
     assert seen("newsletter_team") == {overdue.key: True}  # the newsletter reads the brief, though it raised nothing
     assert seen("demand_generation") == {overdue.key: True, across.key: True}  # its app's latest run read the brief
     assert seen(PMM) == {overdue.key: False, across.key: False}  # its own
+
+
+def test_fr29_a_signal_names_the_app_whose_run_raised_it(tmp_path, kit):
+    settings = two_apps_settings(tmp_path)
+    overdue = signal(SignalKind.SOURCE_OVERDUE, "PMM", n=3, source_file="guide.docx")
+    newsletter = pack(overdue, run_id="newsletter", hour=10, sources=[read_by("guide.docx", "newsletter")])
+    save_pack(newsletter, settings)
+    remember_signals(newsletter, "newsletter", settings)
+
+    listed = TestClient(create_app(settings)).get("/api/signals", params={"team": PMM}).json()["signals"]
+
+    assert [(item["app"], item["app_name"]) for item in listed] == [("newsletter", "Newsletter")]
+    kit_signals = signals_of(kit, DEMAND)["signals"]
+    assert {(item["app"], item["app_name"]) for item in kit_signals} == {("weekly_email", "Weekly Insights")}
 
 
 def test_fr29_a_teams_configuration_that_cannot_be_read_is_a_500_in_plain_words(tmp_path, caplog):

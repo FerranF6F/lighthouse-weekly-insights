@@ -4,7 +4,8 @@
   One page, plain JavaScript, inside the shell every page shares. The signals routed to the team chosen in "View as",
   from /api/signals, in two tabs: the team's own ("Open") and those it sees for information, about the sources its
   apps use, with the team that owns each. One row per signal: what it is, its severity (an icon and a word, never a
-  colour alone), its owner and when it was last seen and how often; a rep's signal also names the call and the start
+  colour alone), its owner and when it was last seen and how often. Each names the app whose run raised it ("From
+  Weekly Insights", D-48); a rep's signal also names the call and the start
   of what the rep said, so that two alike stand apart, and the team's own rows say what to do next in a few words. A
   row opens on what to do next in a sentence, with a link to its source on the Sources page when it has one, then its
   evidence, quoted from the week's files with where each quote comes from in words. A search box keeps the rows whose
@@ -26,6 +27,8 @@
   .search input { padding-left: 34px; min-height: 36px; font-size: 13px; border-radius: var(--radius-pill); }
   .kind { display: block; font-size: 12.5px; color: var(--muted); font-weight: 400; margin: 2px 0 0 22px; overflow-wrap: anywhere; }
   .next { display: block; font-size: 12.5px; color: var(--ink-mid); margin: 2px 0 0 22px; }
+  .from { display: flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--ink-mid); font-weight: 500; margin: 2px 0 0 22px; }
+  .from svg { width: 13px; height: 13px; flex: none; color: var(--muted); }
   /* an open row: what to do next, in a soft tint of the orange, then the evidence */
   .next-box { display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-2) var(--space-3); border-radius: var(--radius-field); background: var(--accent-tint); margin-left: 22px; }
   .next-box > svg { width: 18px; height: 18px; flex: none; margin-top: 1px; color: var(--accent-text); }
@@ -121,8 +124,14 @@ function table(shown, information, words) {
     el("tbody", {}, shown.flatMap((signal) => rows(signal, information)))));
 }
 
+// The app whose run raised the signal, with its icon, as the sidebar shows it (D-48).
+function fromApp(signal) {
+  const app = APPS.find((candidate) => candidate.id === signal.app);
+  return el("span", { class: "from" }, icon(app ? app.icon : "bell"), `From ${signal.app_name || signal.app}`);
+}
+
 function rows(signal, information) {
-  const under = [signal.detail ? el("span", { class: "kind" }, signal.detail) : null,
+  const under = [fromApp(signal), signal.detail ? el("span", { class: "kind" }, signal.detail) : null,
     information ? null : el("span", { class: "next" }, `Next: ${signal.next_step_short}`)];
   const seen = signal.count > 1 ? `Seen ${signal.count} times` : "Seen once";
   const cells = [under, chip("severity", signal.severity), el("span", {}, signal.owner_team_name || "No team"),

@@ -424,6 +424,7 @@ def test_fr28_every_source_has_the_fields_agreed_with_the_page(page):
     agreed = {
         "role", "file_name", "title", "version", "last_updated", "owner", "owner_team", "owner_team_name",
         "owner_from", "review_rhythm", "status", "status_words", "next_review", "notes", "used_by", "run_id",
+        "apps", "own", "own_words",  # which apps by id, and whether it is the team's (D-48)
     }  # fmt: skip
 
     assert set(page) == {"as_of", "sources"}
@@ -467,10 +468,30 @@ def test_fr28_the_call_files_and_the_previous_email_show_their_configured_owners
 
 
 def test_fr28_sources_that_need_attention_come_first(page):
-    statuses = [Freshness(source["status"]) for source in page["sources"]]
+    for own in (True, False):  # in the team's own and in the others (D-48)
+        statuses = [Freshness(source["status"]) for source in page["sources"] if source["own"] is own]
+        assert statuses == sorted(statuses, key=ATTENTION.index)
 
-    assert statuses == sorted(statuses, key=ATTENTION.index)
-    assert [source["role"] for source in page["sources"]][-2:] == ["rules", "blog_post"]  # unknown: no rhythm
+
+def test_fr28_the_team_s_own_sources_come_first_and_each_says_which_apps_use_it(kit_state):
+    client = TestClient(create_app(kit_state[1]))
+
+    def listed(team: str) -> list[dict]:
+        return client.get("/api/sources", params={"team": team}).json()["sources"]
+
+    pmm, demand = listed("product_marketing"), listed("demand_generation")
+
+    assert [source["own"] for source in pmm] == sorted((source["own"] for source in pmm), reverse=True)  # own first
+    assert {source["role"] for source in pmm if source["own"]} == {"brief", "call_export", "call_transcripts"}
+    assert pmm[0]["role"] == "brief"  # the brief is Product Marketing's, listed first
+    assert [source["own"] for source in demand] == sorted((source["own"] for source in demand), reverse=True)
+    assert [source["role"] for source in demand if source["own"]][0] == "previous_email"  # its own
+    routed = {source["role"]: source["own_words"] for source in demand if source["own"] and not source["owner_team"]}
+    assert routed == {
+        "rules": "It names no owner, so it comes to Demand Generation, which runs Weekly Insights.",
+        "blog_post": "Content matches no team, so it comes to Demand Generation, which runs Weekly Insights.",
+    }  # as a signal about such a source goes to the app's owner (FR-29)
+    assert all(source["apps"] == [{"id": "weekly_email", "name": "Weekly Insights"}] for source in pmm)
 
 
 def test_fr28_a_run_that_stopped_before_reading_its_sources_leaves_the_list_as_it_was(kit, kit_state, tmp_path):
@@ -546,7 +567,9 @@ def test_fr28_the_list_holds_the_latest_run_of_each_app_and_every_app_that_reads
         "brief.docx": (["Newsletter", "Weekly Insights"], "newsletter"),  # one entry, as the newest run saw it
         "calls.xlsx": (["Weekly Insights"], "email"),
     }
-    assert [source["file_name"] for source in page["sources"]] == ["guide.docx", "brief.docx", "calls.xlsx"]
+    # Demand Generation's first (the sources Weekly Insights reads, which name no owner), then the others; each
+    # group newest run first
+    assert [source["file_name"] for source in page["sources"]] == ["brief.docx", "calls.xlsx", "guide.docx"]
 
 
 def test_fr28_a_run_stored_before_sources_named_their_apps_is_left_out(tmp_path):
