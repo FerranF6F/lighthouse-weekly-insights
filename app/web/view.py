@@ -369,7 +369,7 @@ def checks_view(
     configuration (`config`), a claim whose owner matches no team, or is the team that owns the `app`, is marked
     (`no_team`, D-49): it can be neither sent nor decided, and a request for it stored before then waits on no one.
     `to_send` holds the sentences to send for approval: the amber claims of one sentence that share an owner, not
-    sent yet, go with one Ask (D-50)."""
+    sent yet, go with one Ask (D-50). `counts` counts the checks by colour, except amber, counted in sentences."""
     by_check = _requests_of(result, requests, draft)
     blocking = result.blocking(approved)
     blocking_ids = {check.id for check in blocking}
@@ -388,6 +388,10 @@ def checks_view(
         key=lambda view: (STATUS_ORDER[view["status"]], PART_ORDER.index(view["part"]), view["index"] or 0),
     )
     counts = Counter(view["status"] for view in shown)
+    # what needs approval is counted in sentences, by sentence and owner, as `to_send` and the reasons count it (D-50)
+    counts["amber"] = len(
+        {(view["part"], view["index"], view["approver"]) for view in shown if view["status"] == "amber"}
+    )
     return {
         "checks": shown,
         "groups": _groups(shown),

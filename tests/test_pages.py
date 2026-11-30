@@ -1057,6 +1057,8 @@ def test_fr24_the_draft_step_asks_once_per_sentence_and_its_findings_say_they_go
     assert '"To send for approval"' in script and 'counted(groups.length, "sentence", "sentences")' in script
     assert "onclick: () => askOwner(group.check_ids[0]) }, `Ask ${group.owner} to approve`)" in script
     assert "onclick: () => askOwner(check.id)" not in script  # no Ask on a finding
+    words = (WEB / "common.js").read_text(encoding="utf-8")
+    assert 'amber: ["sentence needs approval", "sentences need approval"]' in words  # the pill counts sentences too
     assert "with the sentence's other" in script and "under To send for approval." in script
 
 
