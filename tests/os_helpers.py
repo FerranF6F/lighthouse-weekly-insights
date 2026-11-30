@@ -19,9 +19,9 @@ owner_names = ["Demand Generation"]
 apps = ["weekly_email"]
 
 [[team]]
-id = "brand_content"
-name = "Brand and Content"
-owner_names = ["Brand"]
+id = "newsletter_team"
+name = "Newsletter team"
+owner_names = ["Newsletter team"]
 apps = ["newsletter"]
 
 [[team]]
@@ -36,7 +36,7 @@ owner = "demand_generation"
 
 [apps.newsletter]
 name = "Newsletter"
-owner = "brand_content"
+owner = "newsletter_team"
 
 [routing]
 source_overdue = "source_owner"
@@ -46,7 +46,7 @@ outdated_answers = "product_marketing"
 
 def two_apps_settings(tmp_path: Path) -> Settings:
     """Settings with a state file of their own and a teams configuration with two apps: Weekly Insights, which
-    Demand Generation sees, and a newsletter, which Brand and Content sees."""
+    Demand Generation sees, and a newsletter, which a newsletter team sees."""
     config = tmp_path / "two-apps.toml"
     config.write_text(TWO_APPS, encoding="utf-8")
     return fast_settings(data_dir=tmp_path / "data", teams_config=config)

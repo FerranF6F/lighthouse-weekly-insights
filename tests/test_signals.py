@@ -29,7 +29,7 @@ from .checks_kit import FILES, transcript_id
 from .conftest import KIT_AS_OF, KIT_DIR, REPO_ROOT, fast_settings
 from .os_helpers import UNREADABLE_TEAMS, read_by, two_apps_settings
 
-PMM, SALES, DEMAND = "product_marketing", "sales_enablement", "demand_generation"
+PMM, DEMAND = "product_marketing", "demand_generation"  # Product Marketing also runs enablement (D-42)
 REMOVAL = "Please remove me from your list. I sold the hotel."  # the kit's reply that asks for an action
 OUTDATED = ["call_005", "call_007", "call_018", "call_020", "call_022", "call_025", "call_029"]  # FR-10 (kit)
 
@@ -86,20 +86,20 @@ def test_fr29_pmm_gets_the_contradicted_pms_claim_the_contested_message_approval
     assert transcript_id(2) in refs(only) and "local event demand data" in quoted(only)
     [fact] = [item for item in own(kit, PMM, "product_fact_not_in_brief") if "approval mode" in item["title"]]
     assert "not in brief v2.3" in fact["title"]
-    [overdue] = own(kit, PMM, "source_overdue")
-    assert overdue["source_file"] == FILES[AssetRole.BRIEF] and "quarterly" in overdue["title"]
+    overdue = next(item for item in own(kit, PMM, "source_overdue") if item["source_file"] == FILES[AssetRole.BRIEF])
+    assert "quarterly" in overdue["title"]
     assert {item["owner_team_name"] for item in signals_of(kit, PMM)["signals"]} == {"Product Marketing"}
 
 
-def test_fr29_sales_enablement_gets_the_rep_guarantees_the_roadmap_statement_the_mix_up_and_the_outdated_answers(kit):
-    issues = own(kit, SALES, "rep_issue")
+def test_fr29_pmm_as_enablement_gets_the_rep_guarantees_the_roadmap_statement_the_mix_up_and_the_outdated_answers(kit):
+    issues = own(kit, PMM, "rep_issue")
     by_ref = {ref: item["title"] for item in issues for ref in refs(item)}
 
     for ref in ("call_012", "call_028", transcript_id(2)):
         assert by_ref[ref] == "A rep promised a guaranteed result"
     assert by_ref[transcript_id(1)] == "A rep talked about the roadmap"
     assert by_ref["call_052"].startswith("A rep's answer contradicts a product fact")  # approval mode vs guardrails
-    [outdated] = own(kit, SALES, "outdated_answers")
+    [outdated] = own(kit, PMM, "outdated_answers")
     assert refs(outdated) == OUTDATED and "approval mode" in outdated["title"]
 
 
@@ -119,13 +119,10 @@ def test_fr29_demand_generation_gets_the_rules_that_name_no_owner(kit):  # D-41
 
 
 def test_fr29_the_kit_overdue_call_files_and_previous_email_go_to_their_configured_owners(kit):
-    overdue = {
-        team: sorted(item["source_file"] for item in own(kit, team, "source_overdue")) for team in (PMM, SALES, DEMAND)
-    }
+    overdue = {team: sorted(item["source_file"] for item in own(kit, team, "source_overdue")) for team in (PMM, DEMAND)}
 
-    assert overdue == {
-        PMM: [FILES[AssetRole.BRIEF]],
-        SALES: sorted([FILES[AssetRole.CALL_TRANSCRIPTS], FILES[AssetRole.CALL_EXPORT]]),
+    assert overdue == {  # the call files' owner, "Sales enablement", is Product Marketing's (D-42)
+        PMM: sorted([FILES[AssetRole.BRIEF], FILES[AssetRole.CALL_TRANSCRIPTS], FILES[AssetRole.CALL_EXPORT]]),
         DEMAND: [FILES[AssetRole.PREVIOUS_EMAIL]],
     }
 
@@ -135,11 +132,8 @@ def test_fr29_counts_give_every_team_the_number_of_signals_it_owns(kit):
 
     assert counts == {
         DEMAND: 3,  # the removal request, the overdue previous email and the rules that name no owner (D-41)
-        PMM: 7,  # four contradicted claims, two product facts not in the brief, the overdue brief
-        SALES: 8,  # three guarantees, the roadmap, the mix-up, the outdated answers, two overdue call files
-        "brand_content": 0,  # it owns the blog post, which has no review rhythm (D-41)
-        "hospitality_research": 0,
-        "field_marketing": 0,
+        PMM: 15,  # four contradicted claims, two product facts not in the brief, the overdue brief, and, as it runs
+        # enablement (D-42), three guarantees, the roadmap, the mix-up, the outdated answers, two overdue call files
     }
 
 
@@ -151,7 +145,7 @@ def test_fr29_a_second_run_on_the_same_assets_raises_counts_not_new_signals(kit)
     assert {item.signal.count for item in first.values()} == {1}
     assert {item.signal.count for item in second.values()} == {2}
     assert {item.run_id for item in second.values()} == {kit["second"].run.run_id}
-    assert {item["count"] for item in signals_of(kit, SALES)["signals"]} == {2}
+    assert {item["count"] for item in signals_of(kit, PMM)["signals"]} == {2}
 
 
 def test_fr29_the_same_run_stored_again_after_another_angle_counts_once(kit):
@@ -164,8 +158,9 @@ def test_fr29_a_team_sees_its_own_signals_first_then_for_information_those_about
     flags = [item["for_information"] for item in demand]
 
     assert flags == sorted(flags) and flags.count(False) == 3  # its own three, then the rest of the email's sources
-    shown = next(item for item in demand if item["kind"] == "source_overdue" and item["owner_team"] == PMM)
-    assert shown["for_information"] and shown["source_file"] == FILES[AssetRole.BRIEF]
+    overdue = {item["source_file"]: item for item in demand if item["kind"] == "source_overdue"}
+    shown = overdue[FILES[AssetRole.BRIEF]]
+    assert shown["for_information"] and shown["owner_team"] == PMM
     assert not any(item["for_information"] for item in signals_of(kit, PMM)["signals"])  # PMM sees no app that reads
 
 
@@ -183,7 +178,7 @@ def test_fr29_an_unknown_team_is_refused_in_plain_words(kit):
 def test_fr29_each_piece_of_evidence_names_the_file_it_comes_from(kit):
     files = {
         evidence["ref"]: evidence["source_file"]
-        for team in (PMM, SALES, DEMAND)
+        for team in (PMM, DEMAND)
         for item in signals_of(kit, team)["signals"]
         for evidence in item["evidence"]
     }
@@ -249,12 +244,12 @@ def routed_one(item: Signal) -> Remembered:
     ("kind", "owner", "team"),
     [
         (SignalKind.SOURCE_OVERDUE, "PMM Independents", PMM),  # the source's owner
-        (SignalKind.SOURCE_OVERDUE, "Sales enablement", SALES),
+        (SignalKind.SOURCE_OVERDUE, "Sales enablement", PMM),  # Product Marketing runs enablement (D-42)
         (SignalKind.PRODUCT_FACT_NOT_IN_BRIEF, "Product Marketing (Guesthouses)", PMM),  # the brief's owner (B13)
         (SignalKind.FIELD_CONTRADICTION, "PMM Independents", PMM),
-        (SignalKind.REP_ISSUE, "Sales enablement", SALES),  # always Sales enablement
-        (SignalKind.REP_ISSUE, "", SALES),
-        (SignalKind.OUTDATED_ANSWERS, "", SALES),
+        (SignalKind.REP_ISSUE, "Sales enablement", PMM),  # always Product Marketing, as it runs enablement
+        (SignalKind.REP_ISSUE, "", PMM),
+        (SignalKind.OUTDATED_ANSWERS, "", PMM),
         (SignalKind.ACTION_REQUEST, "Demand Generation", DEMAND),  # the email's owner
         (SignalKind.ACTION_REQUEST, "PMM Independents", DEMAND),  # whoever owns the email file, the app's owner
         (SignalKind.SOURCE_WITHOUT_OWNER, "", DEMAND),  # the email's owner (D-41)
@@ -289,7 +284,7 @@ def test_fr29_every_signal_has_one_owner_team_even_from_an_app_no_team_owns(kind
 
     [routed_signal] = routed([unmatched], load_teams(fast_settings()))
 
-    assert routed_signal.signal.owner_team in {DEMAND, SALES}  # the first team of config/teams.toml, or the rule's
+    assert routed_signal.signal.owner_team in {DEMAND, PMM}  # the first team of config/teams.toml, or the rule's
 
 
 def test_fr29_a_signal_from_an_app_no_team_owns_goes_to_the_first_team_with_a_note():
@@ -318,14 +313,14 @@ def test_fr29_routing_is_read_when_signals_are_shown_so_a_change_of_configuratio
     remember_signals(pack(signal(SignalKind.REP_ISSUE)), "weekly_email", settings)
     teams = (REPO_ROOT / "config" / "teams.toml").read_text(encoding="utf-8")
     changed = tmp_path / "teams.toml"
-    changed.write_text(teams.replace('rep_issue = "sales_enablement"', 'rep_issue = "field_marketing"'), "utf-8")
+    changed.write_text(teams.replace('rep_issue = "product_marketing"', 'rep_issue = "demand_generation"'), "utf-8")
 
-    before = TestClient(create_app(settings)).get("/api/signals", params={"team": SALES}).json()
+    before = TestClient(create_app(settings)).get("/api/signals", params={"team": PMM}).json()
     after = TestClient(create_app(fast_settings(data_dir=tmp_path / "data", teams_config=changed)))
-    moved = after.get("/api/signals", params={"team": "field_marketing"}).json()
+    moved = after.get("/api/signals", params={"team": DEMAND}).json()
 
-    assert before["counts"][SALES] == 1 and moved["counts"] == {**before["counts"], SALES: 0, "field_marketing": 1}
-    assert moved["signals"][0]["owner_team_name"] == "Field Marketing"
+    assert before["counts"] == {DEMAND: 0, PMM: 1} and moved["counts"] == {DEMAND: 1, PMM: 0}
+    assert moved["signals"][0]["owner_team_name"] == "Demand Generation"
 
 
 # ---------------------------------------------------------------- the store, by hand
@@ -418,7 +413,7 @@ def test_fr29_for_information_follows_the_apps_that_read_the_source_not_the_app_
         listed = client.get("/api/signals", params={"team": team}).json()["signals"]
         return {item["key"]: item["for_information"] for item in listed}
 
-    assert seen("brand_content") == {overdue.key: True}  # the newsletter reads the brief, though it raised nothing
+    assert seen("newsletter_team") == {overdue.key: True}  # the newsletter reads the brief, though it raised nothing
     assert seen("demand_generation") == {overdue.key: True, across.key: True}  # its app's latest run read the brief
     assert seen(PMM) == {overdue.key: False, across.key: False}  # its own
 

@@ -25,9 +25,12 @@ from app.contracts import (
     ReviewPack,
     RunRecord,
     SourceInfo,
+    Team,
+    TeamsConfig,
 )
 from app.marketing_os import approvals, runs
 from app.marketing_os import work as work_module
+from app.marketing_os.teams import load_teams
 from app.web.edits import draft_texts
 from app.web.server import create_app
 from app.weekly_email.pipeline import run_week
@@ -139,6 +142,14 @@ def opened_by(client: TestClient, link: str) -> list[dict[str, Any]]:
     return response.json()["requests"]
 
 
+def outside_team(settings) -> tuple[Team, TeamsConfig]:
+    """The shipped teams and, for this test only, a team the configuration does not give the email app and whose
+    name no file of the week uses (FR-27, D-42): the shipped configuration has no such team."""
+    outside = Team(id="outside", name="Outside", owner_names=["Outside"], apps=["my_work", "sources", "signals"])
+    config = load_teams(settings)
+    return outside, config.model_copy(update={"teams": [*config.teams, outside]})
+
+
 def cards(requests: list[dict[str, Any]]) -> int:
     """How many cards the inbox shows for these requests: one per run, sentence and owner (`inbox.html`)."""
     return len({(request["run"]["id"], request["sentence"], request["owner"]) for request in requests})
@@ -147,11 +158,11 @@ def cards(requests: list[dict[str, Any]]) -> int:
 # ---------------------------------------------------------------- teams and "View as"
 
 
-def test_fr27_field_marketing_does_not_get_the_email_app(client):
+def test_fr27_only_the_email_owner_team_gets_the_email_app(client):
     answer = client.get("/api/teams").json()
     apps_of = {team["id"]: team["apps"] for team in answer["teams"]}
 
-    assert "weekly_email" not in apps_of["field_marketing"]
+    assert "weekly_email" not in apps_of["product_marketing"]
     assert "weekly_email" in apps_of["demand_generation"]
     assert {"id": "weekly_email", "name": "Weekly Insights", "owner": "demand_generation"} in answer["apps"]
 
@@ -234,16 +245,17 @@ def test_fr27_approvals_are_counted_by_owner_team_whatever_name_the_asset_gives(
     store_run(settings)
     ask(settings, BRIEF_OWNER, claim="Approval mode")
     ask(settings, "Product Marketing (Guesthouses)", claim="Rate alerts")
-    ask(settings, "Sales enablement", claim="Onboarding in a day")
+    ask(settings, "Sales enablement", claim="Onboarding in a day")  # Product Marketing runs enablement (D-42)
+    ask(settings, "Demand Generation", claim="Group rates")
 
     (item,) = my_work(client)["items"]
 
     assert item["waiting_on"] == [
-        {"team": "product_marketing", "team_name": "Product Marketing", "what": "2 approvals", "count": 2},
-        {"team": "sales_enablement", "team_name": "Sales enablement", "what": "1 approval", "count": 1},
+        {"team": "product_marketing", "team_name": "Product Marketing", "what": "3 approvals", "count": 3},
+        {"team": "demand_generation", "team_name": "Demand Generation", "what": "1 approval", "count": 1},
     ]
     assert item["status_words"] == (
-        "Draft ready · 2 approvals waiting on Product Marketing; 1 approval waiting on Sales enablement"
+        "Draft ready · 3 approvals waiting on Product Marketing; 1 approval waiting on Demand Generation"
     )
 
 
@@ -299,12 +311,13 @@ def test_fr27_a_run_id_is_quoted_in_its_link(client, settings):
     assert item["link"] == "/#run=run%201%26x"
 
 
-def test_fr27_a_team_with_no_part_in_a_run_does_not_see_it(client, settings):
+def test_fr27_a_team_the_configuration_does_not_give_the_email_app_does_not_see_it(settings):
     store_run(settings, sources=KIT_OWNERS, approvers=(BRIEF_OWNER,))
     ask(settings, BRIEF_OWNER)
+    outside, config = outside_team(settings)
 
-    assert my_work(client, "field_marketing") == {
-        "team": {"id": "field_marketing", "name": "Field Marketing"},
+    assert work_module.my_work(outside, config, settings) == {
+        "team": {"id": "outside", "name": "Outside"},
         "items": [],
         "for_you": [],
     }
@@ -345,20 +358,18 @@ def test_fr27_an_approver_still_sees_the_run_after_deciding_and_after_approval(c
 def test_fr27_the_owner_of_a_source_the_run_reads_sees_it_read_only(client, settings):
     store_run(settings, sources=KIT_OWNERS)
 
-    (sales,) = my_work(client, "sales_enablement")["items"]
-    (content,) = my_work(client, "brand_content")["items"]
     (pmm,) = my_work(client, "product_marketing")["items"]
 
-    assert (sales["role"], sales["role_words"]) == ("source_owner", "It reads your call transcripts and call export")
-    assert (content["role"], content["role_words"]) == ("source_owner", "It reads your blog post")
-    assert (pmm["role"], pmm["role_words"]) == ("source_owner", "It reads your positioning brief")
-    assert my_work(client, "hospitality_research")["items"] == []
+    assert (pmm["role"], pmm["role_words"]) == (
+        "source_owner",
+        "It reads your positioning brief, call transcripts and call export",  # "Sales enablement" is PMM's (D-42)
+    )
 
 
 def test_fr27_sources_are_named_as_the_sources_page_names_them(client, settings):
-    store_run(settings, sources={AssetRole.RULES: "Content", AssetRole.PREVIOUS_EMAIL: "Brand"})
+    store_run(settings, sources={AssetRole.RULES: "PMM", AssetRole.PREVIOUS_EMAIL: "Product Marketing"})
 
-    (item,) = my_work(client, "brand_content")["items"]
+    (item,) = my_work(client, "product_marketing")["items"]
 
     assert item["role_words"] == "It reads your email rules and previous email"
 
@@ -376,7 +387,7 @@ def test_fr27_a_team_that_approves_and_owns_a_source_is_an_approver_and_says_bot
 
     assert (item["role"], item["role_words"]) == (
         "approver",
-        "You approve its claims and it reads your positioning brief",
+        "You approve its claims and it reads your positioning brief, call transcripts and call export",
     )
 
 
@@ -405,10 +416,12 @@ def test_fr27_owner_items_come_first_then_the_others_each_newest_first(client, s
 
 
 def test_fr27_a_source_with_no_owner_or_an_unknown_one_shows_the_run_to_nobody(client, settings):
-    store_run(settings, sources={AssetRole.RULES: "", AssetRole.BLOG_POST: "Lifecycle Marketing"})
+    unplaced = {AssetRole.RULES: "", AssetRole.BLOG_POST: "Content", AssetRole.PREVIOUS_EMAIL: "Lifecycle Marketing"}
+    store_run(settings, sources=unplaced)  # "Content", the kit's blog owner, matches no team since D-42
+    outside, config = outside_team(settings)
 
-    for team in ("product_marketing", "sales_enablement", "brand_content", "hospitality_research", "field_marketing"):
-        assert my_work(client, team)["items"] == []
+    assert my_work(client, "product_marketing")["items"] == []
+    assert work_module.my_work(outside, config, settings)["items"] == []
 
 
 def test_fr27_read_only_items_follow_the_runs_newest_first(client, settings):
@@ -416,7 +429,7 @@ def test_fr27_read_only_items_follow_the_runs_newest_first(client, settings):
     store_run(settings, "run-none", minutes=10)
     store_run(settings, "run-new", minutes=30, sources={AssetRole.CALL_EXPORT: "Sales enablement"})
 
-    items = my_work(client, "sales_enablement")["items"]
+    items = my_work(client, "product_marketing")["items"]
 
     assert [item["run_id"] for item in items] == ["run-new", "run-old"]
 
@@ -431,8 +444,7 @@ def test_fr27_read_only_items_are_only_the_newest_weeks_runs(client, settings):
     def run_ids(team: str) -> list[str]:
         return [item["run_id"] for item in my_work(client, team)["items"]]
 
-    assert run_ids("sales_enablement") == ["run-again", "run-this-week"]
-    assert run_ids("product_marketing") == ["run-this-week"]
+    assert run_ids("product_marketing") == ["run-again", "run-this-week"]
     assert run_ids("demand_generation") == ["run-again", "run-this-week", "run-last-week"]  # the writers keep it all
 
 
@@ -443,7 +455,7 @@ def test_fr27_pmm_sees_the_sentences_to_approve_with_a_link_to_its_inbox(client,
     store_run(settings)
     ask(settings, BRIEF_OWNER, claim="Approval mode")
     ask(settings, BRIEF_OWNER, claim="Rate alerts")
-    ask(settings, "Sales enablement", claim="Onboarding in a day")
+    ask(settings, "Demand Generation", claim="Onboarding in a day")
 
     work = my_work(client, "product_marketing")
 
@@ -479,7 +491,7 @@ def test_fr27_sentence_count_is_one_per_run_sentence_and_owner(settings):
         ask(settings, BRIEF_OWNER, claim="Approval mode", sentence=same),
         ask(settings, BRIEF_OWNER, claim=same, sentence=same),  # the same sentence: no new one
         ask(settings, BRIEF_OWNER, run_id="run-2", claim="Approval mode", sentence=same),  # another run
-        ask(settings, "Sales enablement", claim="Approval mode", sentence=same),  # another owner
+        ask(settings, "Demand Generation", claim="Approval mode", sentence=same),  # another owner
         ask(settings, BRIEF_OWNER, claim="Rate alerts"),  # another sentence
     ]
 
@@ -628,7 +640,7 @@ def test_fr27_on_the_kit_an_ask_pmm_reaches_both_teams_my_work(client, settings)
     pmm = my_work(client, "product_marketing")
     (entry,) = pmm["for_you"]
     (approver,) = pmm["items"]
-    (source_owner,) = my_work(client, "sales_enablement")["items"]
+    outside, config = outside_team(settings)
 
     assert (item["title"], item["status"], item["role"]) == (
         f"Weekly Insights · {pack.audience}",
@@ -640,14 +652,9 @@ def test_fr27_on_the_kit_an_ask_pmm_reaches_both_teams_my_work(client, settings)
     assert (approver["run_id"], approver["role"], approver["role_words"]) == (
         run_id,
         "approver",
-        "You approve its claims and it reads your positioning brief",
+        "You approve its claims and it reads your positioning brief, call transcripts and call export",
     )
-    assert (source_owner["run_id"], source_owner["role"], source_owner["role_words"]) == (
-        run_id,
-        "source_owner",
-        "It reads your call transcripts and call export",
-    )
-    assert my_work(client, "field_marketing")["items"] == []
+    assert work_module.my_work(outside, config, settings)["items"] == []
 
 
 def test_fr27_on_the_kit_asking_every_claim_of_two_sentences_is_two_sentences_to_approve(client, settings):
