@@ -384,7 +384,7 @@ function openMenu(atLast = false) {
   fill(menu, shell.teams.map(teamOption));
   const box = button.getBoundingClientRect();
   const folded = matchMedia("(max-width: 1023px)").matches;
-  Object.assign(menu.style, { top: `${folded ? box.top : box.bottom + 6}px`, left: `${folded ? box.right + 8 : box.left}px`, width: `${folded ? 240 : Math.max(box.width, 220)}px` });
+  Object.assign(menu.style, { top: `${folded ? box.top : box.bottom + 6}px`, left: `${folded ? box.right + 8 : box.left}px`, width: `${folded ? 248 : Math.max(box.width, 248)}px` });
   menu.hidden = false;
   button.setAttribute("aria-expanded", "true");
   const options = [...menu.querySelectorAll("[role=option]")];
