@@ -905,7 +905,7 @@ def test_fr22_the_review_screen_puts_the_draft_beside_what_blocks(client):
     script = page_script(page)
 
     assert page.index('id="draft-panel"') < page.index('class="side"')  # the draft first, the checks beside it
-    for tab in ("draft-tab", "why", "ignored", "manual", "sources", "files-panel"):  # one card, its parts in tabs
+    for tab in ("draft-tab", "why", "ignored", "manual", "sources"):  # one card, its parts in tabs
         assert f'aria-controls="{tab}"' in page and f'id="{tab}"' in page
     assert page.index('id="tab-draft"') < page.index('id="tab-why"') and "`(${ignored.count})`" in script  # counted
     assert 'const BLOCKING = new Set(["red", "amber"]);' in script  # the groups that block approval open
@@ -917,6 +917,45 @@ def test_fr22_the_review_screen_puts_the_draft_beside_what_blocks(client):
     assert 'if (check.status === "green") continue;' in script  # a part with no finding stays quiet
     assert 'metaItem("calendar", `As of ${formatDate(pack.as_of)}`)' in script  # icons in front of the meta
     assert "rememberRun(pack.run_id, state.folder)" in script  # the navigation brings the owner back here
+
+
+def test_fr22_the_email_app_is_a_wizard_of_four_steps_from_the_run_s_state(client):
+    page = client.get("/").text
+    script = page_script(page)
+
+    assert '<nav class="steps" id="steps" aria-label="Steps of this week\'s email" hidden>' in page
+    assert '"aria-current": step === state.step ? "step" : null, disabled: step > now' in script  # a done step opens
+    steps = ('[1, "Files", "step-files"]', '[2, "Draft & checks", "step-draft"]', '[3, "Approvals", "step-approvals"]')
+    assert all(step in script for step in (*steps, '[4, "Approve & export", "step-export"]'))
+    assert "for (const [step, , id] of STEPS) $(id).hidden = step !== state.step;" in script  # only the current one
+    assert "if (!pack || !pack.draft) return 1;" in script and "if (pack.approved_at) return 4;" in script
+    assert "return amber.length ? 3 : 4;" in script  # waiting on owners is step 3; nothing blocking, step 4
+    assert "if (step === 2) return needsApprovals() ? 3 : 4;" in script  # step 3 is skipped when nothing is amber
+    assert '$("step-next").disabled = !next || next > now;' in script  # Next only as far as the run has come
+    assert "if (!step || step > stepOfRun()) return;" in script and "writeHash({ step: String(step) });" in script
+    assert page.index('id="step-export"') < page.index('id="approve"')  # approval belongs to the last step
+
+
+def test_fr23_an_approved_email_is_seen_again_and_its_preview_never_navigates(client):
+    page = client.get("/").text
+    script = page_script(page)
+
+    assert (
+        "/api/runs/${encodeURIComponent(runId)}/export`" in script and "if (pack.approved_at) loadExport();" in script
+    )
+    assert "/api/runs/${encodeURIComponent(runId)}/preview`" in script  # step 4 shows the email before approval
+    assert script.count("setPreview(data.preview_html)") == 2  # before approval and after: the inert copy
+    assert '<iframe id="export-preview-frame" sandbox="" title=' in page  # no script, no navigation, no permission
+    assert "srcdoc = data.export.html" not in script  # the preview is always the inert copy
+
+
+def test_fr23_the_email_app_opens_on_its_list_of_approved_emails(client):
+    script = page_script(client.get("/").text)
+
+    assert 'if (!runId) { if (params.get("new")) showStart(); else showList(); return; }' in script
+    assert '"/api/emails"' in script and '["Week", "Audience", "Subject", "Approved", ""]' in script
+    assert "withTeam(`${email.link}&step=4`)" in script  # an approved email opens on its export
+    assert '$("new-run").addEventListener("click", () => { showStart();' in script  # "Start a new week"
 
 
 def test_fr27_the_pages_keep_today_s_links_working(client):
@@ -1034,8 +1073,9 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
                     assert width <= inner, (path, team, width)
                     short = evaluate(call, TEAM_SHORT)
                     assert short == {"demand_generation": ["DG", True], "product_marketing": ["PM", True]}[team], short
-                    if "run=" in path and team == "demand_generation":  # the draft, its checks and the action
-                        assert "Sentence 1" in text and "Approve and export" in text and "Checks" in text
+                    if "run=" in path and team == "demand_generation":  # the draft and its checks, at step 2
+                        assert "Sentence 1" in text and "Checks" in text and "Draft & checks" in text
+                        assert evaluate(call, CURRENT_STEP) == "2"
                     if "run=" in path and team == "product_marketing":  # it approves the claims: read-only (FR-27)
                         assert "Read-only" in text and "You approve its claims" in text and "Sentence 1" in text
                         result = evaluate(call, READ_ONLY)
@@ -1076,6 +1116,7 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
                 rendered(call)
                 result = evaluate(call, side_by_side)
                 assert result == [True, True, True], width
+            walk_the_steps(call, base, run_id)
     finally:
         browser.terminate()
         try:
@@ -1083,6 +1124,51 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
         except subprocess.TimeoutExpired:  # a browser that does not close in time is stopped
             browser.kill()
             browser.wait()
+
+
+CURRENT_STEP = "document.querySelector('[aria-current=step] .step-mark').textContent || 'done'"
+STEP_NUMBER = "document.querySelector('[aria-current=step]').closest('li').querySelector('.step-mark').textContent"
+SHOWN_STEPS = "[...document.querySelectorAll('section.step')].filter((step) => !step.hidden).map((step) => step.id)"
+
+
+def walk_the_steps(call: Any, base: str, run_id: str) -> None:
+    """The run's claims sent and approved through the API, as the owner and PMM do: the email app follows, step by
+    step, to its approval, its export with an inert preview, and the list that opens it again."""
+    open_page = lambda address: (call("Page.navigate", url="about:blank"), call("Page.navigate", url=address))  # noqa: E731
+    review = f"{base}/#run={run_id}&folder=sample:kit&team=demand_generation"
+    draft = httpx.get(f"{base}/api/runs/{run_id}", timeout=SLOW_MACHINE).json()["pack"]["draft"]
+    body = [part["text"] for part in draft["body"]]
+    sent = {
+        "angle_id": draft["angle_id"], "draft_key": draft["key"], "subject": draft["subject"]["text"],
+        "preview": draft["preview"]["text"], "greeting": draft["greeting"], "body": body,
+        "cta": draft["cta"]["text"], "sign_off": draft["sign_off"],
+    }  # fmt: skip
+    checks = httpx.get(f"{base}/api/runs/{run_id}", timeout=SLOW_MACHINE).json()["checks"]["checks"]
+    for check in checks:
+        if check["status"] == "amber" and check.get("can_ask"):
+            httpx.post(
+                f"{base}/api/runs/{run_id}/ask", json={"check_id": check["id"], "texts": sent}, timeout=SLOW_MACHINE
+            )
+    open_page(review)
+    rendered(call)
+    assert evaluate(call, SHOWN_STEPS) == ["step-approvals"], "sentences waiting open the approvals step"
+    for request in httpx.get(f"{base}/api/approvals", timeout=SLOW_MACHINE).json()["requests"]:
+        httpx.post(f"{base}/api/approvals/{request['id']}/decision", json={"status": "approved"}, timeout=SLOW_MACHINE)
+    open_page(review)
+    _, _, text = rendered(call)
+    assert evaluate(call, SHOWN_STEPS) == ["step-export"] and "Nothing blocks approval." in text
+    evaluate(call, "document.getElementById('approve').click()")
+    _, _, text = rendered(call)
+    assert "Approved · ready for HubSpot" in text and "Before you send" in text
+    assert evaluate(call, SHOWN_STEPS) == ["step-export"]  # nothing of the earlier steps below it
+    frame = "document.getElementById('export-preview-frame')"
+    assert evaluate(call, f"[{frame}.getAttribute('sandbox'), {frame}.srcdoc.includes('href=')]") == ["", False]
+    open_page(f"{base}/#team=demand_generation")
+    _, _, text = rendered(call)
+    assert "1 approved email" in text and evaluate(call, SHOWN_STEPS) == []
+    evaluate(call, "document.querySelector('#emails a.action').click()")
+    _, _, text = rendered(call)
+    assert evaluate(call, SHOWN_STEPS) == ["step-export"] and "Approved · ready for HubSpot" in text
 
 
 # On the review screen: whether every part of the draft is read-only and shows all its text, whether Approve shows,
