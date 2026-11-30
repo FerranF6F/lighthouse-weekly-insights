@@ -2,8 +2,9 @@
 
 `/api/emails` lists one email per week and audience, the week being Monday to Sunday of a run's "as of" date: the
 latest approved run of that week and audience, the one that counts, or, when none is approved, its latest run, not
-approved. The week's other runs are its earlier versions, each saying what replaced it: an earlier approved one, the
-version approved after it; a run never approved, that it was not approved. Nothing is deleted. Each email says when
+approved. The week's other runs are its other versions, each saying where it stands: an earlier approved one, the
+version approved after it; a run not approved and started after the one that counts, that it is in progress (it opens
+as any run does); any other run, that it was not approved. Nothing is deleted. Each email says when
 and by which team it was approved: the team that owns the email app, the only one that can approve it. `this_week`
 tells the page whether the current week (of the server's "as of" date) already has an approved email for the latest
 run's audience, so starting a new one can say so first; the page computes no weeks. `/api/runs/{id}/export`
@@ -100,17 +101,19 @@ def week_view(week: dt.date, audience: str, versions: list[ReviewPack], owner: T
         (pack for pack in versions if pack.run.approved_at), key=lambda pack: pack.run.approved_at, reverse=True
     )
     counts = approved[0] if approved else versions[0]
-    replaced = (
-        f"Replaced by the version approved on {approvals.when_words(counts.run.approved_at)}"
-        if counts.run.approved_at
-        else ""
-    )
-    earlier = [
-        email_view(pack, owner) | {"words": replaced if pack.run.approved_at else "Not approved"}
-        for pack in versions
-        if pack is not counts
-    ]
+    earlier = [email_view(pack, owner) | version_words(pack, counts) for pack in versions if pack is not counts]
     return email_view(counts, owner) | {"week": week.isoformat(), "earlier": earlier}
+
+
+def version_words(pack: ReviewPack, counts: ReviewPack) -> dict[str, Any]:
+    """Where another version of the week stands beside the one that counts: approved and replaced by it; not
+    approved and started after it, so still in progress (`in_progress`); or not approved."""
+    in_progress = pack.run.approved_at is None and pack.run.started_at > counts.run.started_at
+    if pack.run.approved_at and counts.run.approved_at:
+        words = f"Replaced by the version approved on {approvals.when_words(counts.run.approved_at)}"
+    else:
+        words = "In progress" if in_progress else "Not approved"
+    return {"words": words, "in_progress": in_progress}
 
 
 def email_view(pack: ReviewPack, owner: Team | None) -> dict[str, Any]:

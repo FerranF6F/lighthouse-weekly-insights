@@ -45,6 +45,7 @@ from app.llm.errors import LLMNotConfiguredError, LLMUnavailableError
 from app.marketing_os import approvals, reads, runs
 from app.web import folders
 from app.web.edits import DraftTexts, draft_texts, owner_edits
+from app.web.emails import week_of
 from app.web.export import hubspot_export
 from app.web.server import create_app
 from app.web.view import evidence_words
@@ -1438,6 +1439,29 @@ def test_fr23_two_approved_runs_of_one_week_and_audience_give_one_row_the_later_
     }
     assert (last_week["run_id"], last_week["earlier"]) == ("run-old", [])
     assert listed["this_week"]["week"] == "2026-11-23" and listed["this_week"]["approved"]["run_id"] == "run-b"
+
+
+def test_fr23_a_run_started_after_the_approved_one_of_its_week_is_in_progress_not_an_earlier_version(tmp_path):
+    settings = fast_settings(data_dir=tmp_path / "data")
+    pack = kit_pack()
+    started = pack.run.started_at
+    for run_id, minutes in (("run-a", 0), ("run-b", 30), ("run-new", 60)):
+        run = pack.run.model_copy(update={"run_id": run_id, "started_at": started + dt.timedelta(minutes=minutes)})
+        runs.save_pack(pack.model_copy(update={"run": run}), settings)
+    runs.record_approval("run-b", [], started + dt.timedelta(minutes=45), settings)  # run-a and run-new are not
+
+    (week,) = TestClient(create_app(settings)).get("/api/emails").json()["emails"]
+
+    assert week["run_id"] == "run-b"  # the approved one counts
+    assert [(item["run_id"], item["words"], item["in_progress"]) for item in week["earlier"]] == [
+        ("run-new", "In progress", True),  # newer: still being reviewed, it opens as any run
+        ("run-a", "Not approved", False),  # older and never approved
+    ]
+
+
+def test_fr23_a_week_runs_from_monday_to_sunday():
+    assert week_of(dt.date(2026, 11, 29)) == dt.date(2026, 11, 23)  # a Sunday is in the week of the Monday before
+    assert week_of(dt.date(2026, 11, 30)) == dt.date(2026, 11, 30)  # a Monday starts its own week
 
 
 def test_fr23_a_week_with_no_approved_run_shows_its_latest_run_not_approved(tmp_path):
