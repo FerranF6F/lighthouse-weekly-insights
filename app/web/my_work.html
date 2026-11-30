@@ -202,9 +202,21 @@ function emptyWeek() {
 
 // ------------------------------------------------------------------ recent activity
 
-// What happened to the runs My work shows, newest first: a draft ready (or a run that wrote none), a claim sent
+// What happened to the runs My work shows, newest first: a draft ready (or a run that wrote none), a sentence sent
 // for approval and decided, an email approved. A run's moments come from My work (`draft_ready_at`, `approved_at`),
-// a claim's from the approvals API (`asked_at`, `decided_at`); all four are in UTC.
+// a sentence's from the approvals API (`asked_at`, `decided_at`), all four in UTC. A sentence is counted once, as the
+// inbox groups its cards (by run, sentence and owner), though each of its claims is a request of its own: it was
+// sent when its first claim was, and decided when its last one was.
+function bySentence(requests) {
+  const groups = new Map();
+  for (const request of requests) {
+    const key = `${request.run.id}\u0000${request.sentence}\u0000${request.owner}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(request);
+  }
+  return [...groups.values()];
+}
+
 function activity(items, requests) {
   const shown = new Map(items.map((item) => [item.run_id, item]));
   const events = [];
@@ -213,14 +225,16 @@ function activity(items, requests) {
     if (item.approved_at) events.push({ at: item.approved_at, pill: chip("work", "approved", "Email approved"), item });
     if (item.status === "no_draft" && item.updated_at) events.push({ at: item.updated_at, pill: chip("work", "no_draft"), item });
   }
-  for (const request of (requests && requests.requests) || []) {
-    const item = shown.get(request.run.id);
+  for (const group of bySentence((requests && requests.requests) || [])) {
+    const item = shown.get(group[0].run.id);
     if (!item) continue;  // a run this team does not see
-    const owner = ` · for ${request.owner}`;
-    if (request.asked_at) events.push({ at: request.asked_at, pill: chip("request", "pending", "Sent for approval"), item, more: owner });
-    if (request.decided_at && ["approved", "rejected"].includes(request.status)) {
-      events.push({ at: request.decided_at, pill: chip("request", request.status, request.status === "approved" ? "Claim approved" : "Claim rejected"), item, more: owner });
-    }
+    const more = ` · for ${group[0].owner}`;
+    const asked = group.map((request) => request.asked_at).filter(Boolean).sort();
+    if (asked.length) events.push({ at: asked[0], pill: chip("request", "pending", "Sent for approval"), item, more });
+    const statuses = group.map((request) => request.status);
+    const decided = statuses.includes("pending") ? "" : statuses.includes("rejected") ? "rejected" : statuses.includes("approved") ? "approved" : "";
+    const at = group.map((request) => request.decided_at).filter(Boolean).sort().pop();
+    if (decided && at) events.push({ at, pill: chip("request", decided, decided === "approved" ? "Sentence approved" : "Sentence rejected"), item, more });
   }
   events.sort((one, other) => (one.at < other.at ? 1 : one.at > other.at ? -1 : 0));
   return el("section", { class: "panel activity", "aria-labelledby": "activity-title" }, el("h2", { class: "card-title", id: "activity-title" }, "Recent activity"),
