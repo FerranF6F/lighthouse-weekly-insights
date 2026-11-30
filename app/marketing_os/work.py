@@ -119,8 +119,15 @@ def _item(
         "status_words": words,
         "waiting_on": waits,
         "updated_at": max(moment.astimezone(dt.UTC) for moment in moments if moment).isoformat(),
+        "draft_ready_at": _utc(run.draft_ready_at),  # with approved_at, what the page's recent activity lists
+        "approved_at": _utc(run.approved_at),
         "link": f"/#run={quote(run.run_id, safe='')}",
     }
+
+
+def _utc(moment: dt.datetime | None) -> str | None:
+    """A moment as ISO 8601 in UTC, or None when it has not happened."""
+    return moment.astimezone(dt.UTC).isoformat() if moment else None
 
 
 def _waits(requests: list[ApprovalRequest], config: TeamsConfig) -> list[dict[str, Any]]:
