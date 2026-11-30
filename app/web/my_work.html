@@ -202,17 +202,16 @@ function emptyWeek() {
 
 // ------------------------------------------------------------------ recent activity
 
-// What happened to the runs My work shows, newest first: a draft ready, a claim sent for approval and decided, a
-// run approved. A run's own moments come from My work (`draft_ready_at`, `approved_at`); while My work does not send
-// them, each run shows once, with where it stands when it last changed. A claim's come from the approvals API
-// (`asked_at`, `decided_at`).
+// What happened to the runs My work shows, newest first: a draft ready (or a run that wrote none), a claim sent
+// for approval and decided, an email approved. A run's moments come from My work (`draft_ready_at`, `approved_at`),
+// a claim's from the approvals API (`asked_at`, `decided_at`); all four are in UTC.
 function activity(items, requests) {
   const shown = new Map(items.map((item) => [item.run_id, item]));
   const events = [];
   for (const item of items) {
     if (item.draft_ready_at) events.push({ at: item.draft_ready_at, pill: chip("work", "draft_ready"), item });
     if (item.approved_at) events.push({ at: item.approved_at, pill: chip("work", "approved", "Email approved"), item });
-    if (!("draft_ready_at" in item) && item.updated_at) events.push({ at: item.updated_at, pill: chip("work", item.status), item });
+    if (item.status === "no_draft" && item.updated_at) events.push({ at: item.updated_at, pill: chip("work", "no_draft"), item });
   }
   for (const request of (requests && requests.requests) || []) {
     const item = shown.get(request.run.id);

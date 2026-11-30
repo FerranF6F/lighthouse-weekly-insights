@@ -659,6 +659,7 @@ def test_fr27_my_work_opens_on_four_figures_and_lists_recent_activity(client):
     assert '["signals", "bell", ownSignals(signals), "Open signals"]' in script
     assert '"Recent activity"' in script and "events.slice(0, RECENT)" in script  # newest first, a few
     assert 'chip("request", "pending", "Sent for approval")' in script and "request.decided_at" in script
+    assert "if (item.draft_ready_at)" in script and "if (item.approved_at)" in script  # the run's own moments
     assert "if (!item) continue;" in script  # a request of a run this team does not see is left out
 
 
