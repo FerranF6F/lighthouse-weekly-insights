@@ -306,6 +306,18 @@ ISO 8601. Every list is ordered as the page shows it.
   sidebar and the inbox count one per run, sentence and owner, the way the inbox groups its cards.
 - `GET /api/approvals` (W4.3, W4.0): each request also gives `asked_at` and `decided_at` (ISO UTC or null), from which
   My work lists recent activity together with each run's `draft_ready_at` and `approved_at`.
+- `GET /api/emails` (W4.0, D-43): `{"emails": [{"run_id", "as_of", "audience", "subject", "approved_at",
+  "approved_by", "link"}]}`, newest approval first. `subject` is the approved one, with the owner's edits;
+  `approved_by` is the name of the team that owns the email app.
+- `GET /api/runs/{run_id}/export` (W4.0, D-43): `{"export": {"subject", "preview", "html"}, "preview_html", "edits",
+  "minutes_to_approval", "approved_at"}`. The export is rebuilt from the stored draft and the run record's owner
+  edits through the same function as at approval, so it is the same text. 404 for an unknown run, 409 for one not
+  approved.
+- `POST /api/runs/{run_id}/preview` (W4.0, D-43): takes the draft's texts and returns `{"export", "preview_html"}`,
+  to show the email in step 4 before approval. It approves and records nothing.
+- `preview_html`, on approve, export and preview, is the export's HTML with the button's link replaced by a title
+  that shows its address. The page shows it in a sandboxed frame, so nothing in it runs or navigates; copy and
+  download keep the real link.
 - `GET /api/sources?team=` (W4.2): `{"as_of", "sources": [{"role", "file_name", "title", "version",
   "last_updated", "owner", "owner_team", "owner_team_name", "owner_from", "review_rhythm", "status",
   "status_words", "next_review", "notes", "used_by": [app names], "run_id"}]}`. One entry per source of the latest
