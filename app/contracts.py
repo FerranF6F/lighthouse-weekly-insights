@@ -521,6 +521,7 @@ class ApprovalRequest(Contract):
     status: Literal["pending", "approved", "rejected"] = "pending"
     created_at: dt.datetime
     decided_at: dt.datetime | None = None
+    note: str = ""  # with a rejection: why, or the wording its owner would accept, in one line (D-46)
 
 
 class ModelCall(Contract):

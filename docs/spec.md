@@ -161,8 +161,8 @@ Acceptance: a sentence citing a call or a section that does not exist is red.
 exact failures; if it is still red, it is shown red. Acceptance: when the model returns a red draft and then a clean
 one, the clean one is shown; when it returns red twice, the draft is shown red and no third request is made.
 
-**FR-33 · A second read for claims that patterns can miss.** After the final draft, and again at approval if the text
-has changed, the model reads the draft against the claims register and lists the sentences that promise, compare,
+**FR-33 · A second read for claims that patterns can miss.** After the final draft, when the owner moves on from the
+draft step with changed sentences (D-45), and again at approval if the text has changed since, the model reads the draft against the claims register and lists the sentences that promise, compare,
 state a result or state a product fact that the register does not cover, or that make a claim the brief forbids and
 code does not check (for example a free trial). Code checks that each flagged sentence is in
 the draft; each one becomes an amber claim (FR-20). This read can only add warnings, never remove one. Acceptance: a
@@ -233,9 +233,12 @@ amber and not yet approved by its owner.
   first word is not a known verb (FR-15), a word in capitals in the subject (FR-15), a part that cites no source
   (FR-13), an overdue source (FR-04).
 - An approval covers the exact sentence it was given; editing that sentence opens the claim again.
+- A sentence the owner changed is never shown as passing on code alone: until the model has read it again (FR-33),
+  it is shown as changed and not yet read (D-45).
 
 Acceptance: an amber claim blocks approval until PMM approves it or the sentence changes; editing an approved
-sentence blocks it again; the overdue-brief warning does not block.
+sentence blocks it again; the overdue-brief warning does not block; an edited sentence the second read had flagged
+shows as changed and not yet read, not as passing.
 
 **FR-21 · Tracking on every link.** The call to action links to the URL the owner gives with the week's files
 (default from configuration). Code adds UTM parameters to every link, keeps any existing query parameters, and takes
@@ -244,15 +247,19 @@ the values from configuration. Acceptance: every link in the export carries `utm
 
 ## Review and hand-off
 
-**FR-22 · The review pack.** The owner starts by uploading the week's files or choosing a sample folder. One screen
-shows the draft, the checks with their spans, the sources of each sentence, why this angle, what was ignored and why,
+**FR-22 · The review pack.** The owner starts by uploading the week's files or choosing a sample folder, and can add
+and remove files before the draft is written; once a draft exists, changing the files writes it again as a new run,
+and the earlier run stays as it was (D-46). The steps of the email app (D-43) show the draft, the checks with their spans, the sources of each sentence, why this angle, what was ignored and why,
 the remaining manual checklist items and the audience exclusions. Every red or amber says in plain words what is wrong
 and what to do. Acceptance: on the kit, every part above is present, and every red or amber has a plain-words reason
 and a next step.
 
 **FR-23 · Approve and export.** Approval produces a HubSpot-ready export (HTML body, subject and preview) and records
 what the owner changed compared with the generated draft. Acceptance: the export holds the three parts with tracked
-links; the record lists each sentence the owner changed.
+links; the record lists each sentence the owner changed. The Emails list shows one email per week and audience, the
+latest approved; earlier versions of that week, approved or not, stay folded under it, read-only, and nothing is
+deleted (D-44). Acceptance: two approved runs of one week and audience show as one row, the later one, with the
+earlier under it.
 
 **FR-24 · Ask PMM.** An amber claim can be sent to its owner as an approval request with the claim, the sentence and
 its source. Acceptance: the request appears in the owner's inbox (FR-30) with those three parts.
@@ -315,7 +322,9 @@ outdated answers; Demand Generation gets the unprocessed removal request; a seco
 not new signals.
 
 **FR-30 · Approvals inbox.** PMM sees pending requests and approves or rejects; approval turns the email's check
-green, rejection keeps it blocked. State survives a restart.
+green, rejection keeps it blocked. A rejection can carry a one-line reason, or the wording PMM would accept, which the
+email owner sees beside the sentence (D-46). State survives a restart. Acceptance: a rejection with a reason shows
+that reason to the email owner with the rejected sentence.
 
 ## Non-functional
 

@@ -356,3 +356,29 @@ way to see an approved email again. The app now shows one step at a time (Files,
 & export) and an Emails list of the approved emails (design, "Screens"). No "mark as sent": the send happens in
 HubSpot, and the app hands the email over. The version before this change is tagged `pre-wizard`. Why: the email
 owner should see where the email stands and what to do next, and find last week's email again.
+
+**D-44 · One email per week, earlier versions kept, asked for by the user.** The Emails list showed every approved
+run, so three versions of one week made three rows. It now shows one row per week and audience (the week, Monday to
+Sunday, of the run's "as of" date): the latest approved email, the one that counts. An earlier approved version of
+that week and a run never approved are folded under it as "Earlier versions", each saying what replaced it, and open
+read-only. Nothing is deleted. Starting a new version of a week that already has an approved email says so first.
+Why: an approval is a record of who approved what and when, and the owner's edits and the minutes to approval are
+what the memo says to watch; deleting it would lose them. Approving is not sending (D-43), so a corrected version
+before the send is allowed, and the list says which one counts.
+
+**D-45 · A changed sentence is never shown as passing on code alone, asked for by the user.** Editing a sentence the
+second read had flagged made its amber disappear: code re-checks every edit (FR-20), but the model read the new
+words only at approval (FR-33), so the screen showed as passing a sentence nobody had read. Now a changed sentence is
+shown as changed and not yet read by the model, never green, and moving on from the draft step runs the second read
+on the changed sentences, so the owner reaches the approvals step with every amber in view. Approval still reads the
+text again if it changed after that. When the model cannot run, the draft step says so and approval stays blocked,
+as before. Why: principle 4, when code is not sure, amber for a person, never green.
+
+**D-46 · A rejection says why; changing the files starts a new run, asked for by the user.** A rejection gave the
+email owner nothing to act on. The claim's owner can now add a one-line reason, or the wording it would accept, and
+the owner sees it beside the sentence in the draft and approvals steps, with a way to jump to it. A rejection still
+stands: the sentence must be rewritten or removed, and a rewritten sentence is a new claim. In the files step the
+owner can add and remove files before the draft is written; once a draft exists, changing the files writes it again
+as a new run on the changed set, and the earlier run stays as it was. Why: a draft belongs to the files it was
+written from; mixing new files into an old draft would make its sources untrue. PMM's inbox gets a Refresh button and
+checks again when its tab comes back into view, as the approvals step does.
