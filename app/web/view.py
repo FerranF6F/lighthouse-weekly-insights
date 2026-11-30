@@ -507,7 +507,7 @@ def _request(request: ApprovalRequest) -> dict[str, str]:
         words = f"Sent to {owner}: waiting for their approval."
     else:
         words = f"{decision_words(request)}."
-    return {"id": request.id, "status": request.status, "owner": owner, "words": words}
+    return {"id": request.id, "status": request.status, "owner": owner, "words": words, "note": request.note}
 
 
 def _count(number: int, one: str, more: str) -> str:

@@ -10,6 +10,7 @@ on a pack stored by hand (a restart), or on the kit with the recorded model answ
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
@@ -41,9 +42,10 @@ from app.contracts import (
 )
 from app.ingest.readers import read_asset
 from app.llm.errors import LLMNotConfiguredError, LLMUnavailableError
-from app.marketing_os import approvals, runs
+from app.marketing_os import approvals, reads, runs
 from app.web import folders
 from app.web.edits import DraftTexts, draft_texts, owner_edits
+from app.web.emails import week_of
 from app.web.export import hubspot_export
 from app.web.server import create_app
 from app.web.view import evidence_words
@@ -134,7 +136,9 @@ def code_checks(draft: Draft) -> CheckResult:
 class Backend:
     """Stand-ins for the pipeline and the run records (W3.1), with what the screen asked of them. They behave as
     W3.1's interface says: `run_week` and `choose_angle` store the pack, `read_for_approval` adds its new flags to
-    the stored pack, and `recheck` keeps a flag while its sentence is still in a part of the same name."""
+    the stored pack, and `recheck` keeps a flag while its sentence is still in a part of the same name. Like the
+    `fake` provider, `choose_angle` writes an angle's draft with the same texts every time, and, like the pipeline,
+    gives every new draft its own `draft_ready_at`."""
 
     packs: dict[str, ReviewPack] = field(default_factory=dict)
     next_pack: ReviewPack | None = None
@@ -145,6 +149,7 @@ class Backend:
     angle_fails: bool = False
     second_read_error: Exception | None = None
     during_read: Any = None  # what another tab does while the approval read runs
+    first_drafts: dict[str, Draft] = field(default_factory=dict)  # each run's draft as the run wrote it
 
     def run_week(self, folder: Path, *, settings, audience="", roles=None, cta_url="", fault=None) -> ReviewPack:
         self.run_calls.append({"folder": folder, "audience": audience, "roles": roles, "cta_url": cta_url})
@@ -160,9 +165,12 @@ class Backend:
             raise ValueError(angle_id)
         if self.angle_fails:
             raise LLMUnavailableError("The model did not answer, and neither did the fallback model.")
-        draft = pack.draft.model_copy(update={"angle_id": angle_id})
-        draft.subject = draft.subject.model_copy(update={"text": "Start with the next two weeks"})
-        chosen = pack.model_copy(update={"draft": draft, "checks": code_checks(draft), "claim_flags": []})
+        first = self.first_drafts.setdefault(pack.run.run_id, pack.draft)
+        draft = first.model_copy(update={"angle_id": angle_id})
+        if angle_id != first.angle_id:
+            draft.subject = draft.subject.model_copy(update={"text": "Start with the next two weeks"})
+        run = pack.run.model_copy(update={"draft_ready_at": pack.run.draft_ready_at + dt.timedelta(seconds=1)})
+        chosen = pack.model_copy(update={"run": run, "draft": draft, "checks": code_checks(draft), "claim_flags": []})
         self.packs[pack.run.run_id] = chosen
         return chosen
 
@@ -274,6 +282,28 @@ def test_fr22_a_transcript_source_is_named_by_its_number_not_its_id(client, back
     (source,) = start(client)["pack"]["draft"]["body"][6]["sources"]
 
     assert (source["id"], source["label"]) == (transcript_id(2), "call transcript 2") and source["text"]
+
+
+def test_fr22_changing_the_files_starts_a_new_run_on_a_new_folder_and_the_earlier_one_keeps_its_own(
+    client, backend, settings
+):
+    week = settings.sample_folders[0]
+    (week / "brief.docx").write_bytes(b"brief")
+    (week / "calls.xlsx").write_bytes(b"calls")
+    changed = {"folder": "sample:week", "leave_out": json.dumps(["calls.xlsx"]), "cta_url": LINK}
+
+    answer = client.post("/api/runs", data=changed, files=[("files", ("more-calls.xlsx", b"more"))])
+
+    assert answer.status_code == 200 and answer.json()["folder"].startswith("upload:")
+    used = backend.run_calls[-1]["folder"]
+    assert sorted(path.name for path in used.iterdir()) == ["brief.docx", "more-calls.xlsx"]
+    assert sorted(path.name for path in week.iterdir()) == ["brief.docx", "calls.xlsx"]  # the base is untouched
+    unknown = client.post("/api/runs", data={**changed, "leave_out": json.dumps(["nothing.docx"])})
+    assert unknown.status_code == 400 and "not one of these files" in unknown.json()["detail"]
+    many = [("files", (f"f{n}.docx", b"x")) for n in range(folders.MAX_FILES)]  # with the base's one file: too many
+    assert client.post("/api/runs", data=changed, files=many).status_code == 413
+    setup = client.get("/api/setup").json()["samples"]
+    assert setup[0]["files"] == ["brief.docx", "calls.xlsx"]  # the start form lists them
 
 
 def test_fr22_the_page_holds_every_part_of_the_review_screen(client):
@@ -1089,6 +1119,159 @@ def test_fr30_a_request_and_its_decision_survive_a_restart(settings):
 # ---------------------------------------------------------------- the second read at approval (FR-33)
 
 
+CHANGED = "Changed: the AI reads it again when you continue."
+
+
+def part_checks(checks: dict[str, Any], index: int) -> list[dict[str, Any]]:
+    return [check for check in checks["checks"] if check["part"] == "body" and check["index"] == index]
+
+
+def test_fr20_an_edited_sentence_the_second_read_flagged_shows_as_changed_and_not_yet_read(client, backend):
+    start(client)
+    client.post("/api/runs/run-1/read", json=texts(body={9: SECOND_READ_SENTENCE}))  # the read flags it: amber
+
+    edited = client.post("/api/runs/run-1/check", json=texts(body={9: "Your bookings may go up a little."})).json()
+
+    sentence = part_checks(edited, 9)
+    assert [check["status"] for check in sentence if check["reason"] == CHANGED] == ["warning"]  # changed, not read
+    assert "amber" not in {check["status"] for check in sentence}  # its flag went with the old words...
+    assert {check["status"] for check in sentence} != {"green"}  # ...but it never shows as passing on code alone
+    changed = next(check for check in sentence if check["reason"] == CHANGED)
+    assert edited["changed"] == 1 and changed["blocks"] is False  # a warning blocks nothing; moving on reads it
+
+
+def test_fr33_moving_on_from_the_draft_reads_the_changed_sentences_and_their_flag_becomes_amber(client, backend):
+    start(client)
+    edited = texts(body={9: SECOND_READ_SENTENCE})
+    before = client.post("/api/runs/run-1/check", json=edited).json()
+
+    answer = client.post("/api/runs/run-1/read", json=edited)
+
+    assert before["changed"] == 1 and CHANGED in {check["reason"] for check in part_checks(before, 9)}
+    assert answer.status_code == 200 and answer.json()["read"] is True
+    read = answer.json()["checks"]
+    assert [check["status"] for check in part_checks(read, 9) if check["span"] == SECOND_READ_SENTENCE] == ["amber"]
+    assert read["changed"] == 0 and read["blocked"]  # read now, and its claim waits on its owner
+    assert backend.approvals == []  # moving on approves nothing
+    again = client.post("/api/runs/run-1/check", json=edited).json()  # the flag and the read are kept
+    assert "amber" in {check["status"] for check in part_checks(again, 9)} and again["changed"] == 0
+
+
+def test_fr33_a_read_on_moving_on_that_cannot_run_says_so_and_keeps_the_sentence_not_yet_read(client, backend):
+    start(client)
+    backend.second_read_error = LLMUnavailableError("The model did not answer, and neither did the fallback model.")
+
+    answer = client.post("/api/runs/run-1/read", json=texts(body={9: "Bookings rise."}))
+
+    assert answer.status_code == 503 and answer.json()["read"] is False
+    assert "could not read your changed sentences" in answer.json()["message"]
+    assert answer.json()["checks"]["changed"] == 1  # still not yet read: the page stays on the draft
+
+
+def test_fr33_a_sentence_read_on_another_angles_draft_is_changed_again_on_the_new_draft(client, backend):
+    start(client)
+    rewritten = "Bookings rise by a fifth in a month."
+    first = client.post("/api/runs/run-1/read", json=texts(body={3: rewritten})).json()  # read under angle A1
+    drafted = client.post("/api/runs/run-1/angle", json={"angle_id": "A2"}).json()["pack"]["draft"]
+
+    again = client.post("/api/runs/run-1/check", json=texts_of(drafted, body={3: rewritten})).json()
+
+    assert first["read"] is True and first["checks"]["changed"] == 0
+    assert again["changed"] == 1 and CHANGED in {check["reason"] for check in part_checks(again, 3)}  # not yet read
+    assert backend.packs["run-1"].claim_flags == []  # the new draft has no flags of its own: only a read can tell
+
+
+def test_fr33_a_sentence_read_on_a_draft_written_again_with_the_same_texts_is_changed_again(client, backend):
+    start(client)
+    first = client.post("/api/runs/run-1/read", json=texts(body={9: SECOND_READ_SENTENCE})).json()  # flagged: amber
+    client.post("/api/runs/run-1/angle", json={"angle_id": "A2"})
+    back = client.post("/api/runs/run-1/angle", json={"angle_id": "A1"}).json()["pack"]["draft"]
+
+    again = client.post("/api/runs/run-1/check", json=texts_of(back, body={9: SECOND_READ_SENTENCE})).json()
+
+    assert back["key"] == texts()["draft_key"]  # the same texts as the draft first read...
+    assert "amber" in {check["status"] for check in part_checks(first["checks"], 9)}
+    assert again["changed"] == 1 and CHANGED in {check["reason"] for check in part_checks(again, 9)}  # ...not read
+    assert "green" not in {check["status"] for check in part_checks(again, 9)}  # and never passing on code alone
+
+
+def test_fr33_a_state_file_with_the_earlier_table_of_reads_keyed_by_run_alone_keeps_working(settings):
+    from contextlib import closing  # noqa: PLC0415 - only this test writes the old table by hand
+
+    from app.marketing_os.store import connect  # noqa: PLC0415
+
+    with closing(connect(settings)) as connection, connection:
+        connection.execute(
+            "CREATE TABLE second_reads (run_id TEXT NOT NULL, part TEXT NOT NULL, text TEXT NOT NULL, "
+            "PRIMARY KEY (run_id, part, text))"
+        )
+        connection.execute("INSERT INTO second_reads VALUES ('run-1', 'body-3', 'Words read on some draft.')")
+
+    reads.record_read("run-1", "draft-a", {"body-3": "Words read on draft a."}, settings)
+
+    assert reads.read_texts("run-1", "draft-a", settings) == {"body-3": {"Words read on draft a."}}
+    assert reads.read_texts("run-1", "draft-b", settings) == {}  # the old rows name no draft: they count for none
+
+
+@pytest.mark.parametrize("route", ["read", "approve"])
+def test_fr33_a_read_whose_draft_another_tab_replaced_meanwhile_records_nothing(client, backend, settings, route):
+    start(client)
+    approve_all(settings)
+    edited = texts(body={3: "Bookings rise by a fifth in a month."})
+    backend.during_read = lambda: backend.choose_angle(backend.packs["run-1"], "A2", settings=settings)
+
+    response = client.post(f"/api/runs/run-1/{route}", json=edited)
+
+    assert response.status_code == 409 and response.json()["detail"].startswith("This draft changed since")
+    assert reads.read_texts("run-1", edited["draft_key"], settings) == {}  # nothing counts as read for either draft
+    assert backend.approvals == []
+
+
+def test_fr33_approval_reads_a_changed_draft_again_even_when_moving_on_read_the_same_words(client, backend, settings):
+    screen = start(client)
+    client.post("/api/runs/run-1/ask", json={"check_id": amber_id(screen["checks"]), "texts": texts()})
+    approve_all(settings)
+    edited = texts(body={9: "A short habit adds up."})
+    moved_on = client.post("/api/runs/run-1/read", json=edited).json()
+    read_so_far = len(backend.approval_drafts)
+    backend.second_read_error = LLMUnavailableError("The model did not answer, and neither did the fallback model.")
+
+    blocked = client.post("/api/runs/run-1/approve", json=edited)
+    backend.second_read_error = None
+    approved = client.post("/api/runs/run-1/approve", json=edited)
+
+    assert moved_on["read"] is True and moved_on["checks"]["changed"] == 0
+    assert blocked.status_code == 503 and blocked.json()["approved"] is False  # no read, no approval
+    assert approved.status_code == 200 and approved.json()["approved"] is True
+    assert len(backend.approval_drafts) == read_so_far + 2  # read again each time, the same words or not
+
+
+def test_fr30_a_rejection_with_a_note_shows_the_note_to_the_email_owner_with_the_sentence(client):
+    screen = start(client)
+    request = ask_owner(client, "run-1", amber_id(screen["checks"]))
+    note = "Say 'review each change' instead of 'one click'."
+
+    decided = client.post(f"/api/approvals/{request['id']}/decision", json={"status": "rejected", "note": note})
+
+    assert decided.status_code == 200 and decided.json()["request"]["note"] == note
+    claim = claim_of(client.get("/api/runs/run-1").json()["checks"], request["check_id"])
+    assert claim["request"]["status"] == "rejected" and claim["request"]["note"] == note  # beside it in the draft
+    (listed,) = inbox(client, decided="true")["requests"]
+    assert (listed["note"], listed["sentence"]) == (note, request["sentence"])  # and in the approvals step
+
+
+def test_fr30_a_note_is_one_line_and_short(client):
+    screen = start(client)
+    request = ask_owner(client, "run-1", amber_id(screen["checks"]))
+
+    too_long = client.post(f"/api/approvals/{request['id']}/decision", json={"status": "rejected", "note": "x" * 201})
+    decided = client.post(
+        f"/api/approvals/{request['id']}/decision", json={"status": "rejected", "note": "Too\n  strong."}
+    )
+
+    assert too_long.status_code == 422 and decided.json()["request"]["note"] == "Too strong."
+
+
 def test_fr33_approval_reads_the_owners_draft_and_a_new_claim_blocks_and_can_be_sent(client, backend, settings):
     screen = start(client)
     run_id = screen["pack"]["run_id"]
@@ -1141,7 +1324,7 @@ def test_fr20_a_draft_changed_by_another_tab_during_the_approval_read_is_not_app
     approve_all(settings)
     backend.during_read = lambda: backend.choose_angle(backend.packs[run_id], "A2", settings=settings)
 
-    response = client.post(f"/api/runs/{run_id}/approve", json=texts())
+    response = client.post(f"/api/runs/{run_id}/approve", json=texts(body={9: "A short habit adds up."}))
 
     assert response.status_code == 409 and response.json()["detail"].startswith("This draft changed since")
     assert backend.approvals == []
@@ -1251,28 +1434,68 @@ def test_fr23_the_preview_is_the_export_approval_gives_and_records_nothing(clien
     assert preview.json()["export"] == answer["export"]
 
 
-def test_fr23_the_emails_list_has_every_approved_email_newest_first(tmp_path):
+def test_fr23_two_approved_runs_of_one_week_and_audience_give_one_row_the_later_with_the_earlier_under_it(tmp_path):
     settings = fast_settings(data_dir=tmp_path / "data")
     moment = dt.datetime(2026, 11, 27, 10, 0, tzinfo=dt.UTC)
-    for run_id in ("run-a", "run-b", "run-c"):
+    for run_id, as_of in (
+        ("run-a", KIT_AS_OF),
+        ("run-b", KIT_AS_OF),
+        ("run-c", KIT_AS_OF),
+        ("run-old", KIT_AS_OF - dt.timedelta(days=7)),
+    ):
         pack = kit_pack()
-        runs.save_pack(pack.model_copy(update={"run": pack.run.model_copy(update={"run_id": run_id})}), settings)
+        runs.save_pack(
+            pack.model_copy(update={"run": pack.run.model_copy(update={"run_id": run_id, "as_of": as_of})}), settings
+        )
     runs.record_approval("run-a", [], moment, settings)
-    runs.record_approval("run-b", [], moment + dt.timedelta(hours=1), settings)  # run-c is not approved
+    runs.record_approval("run-b", [], moment + dt.timedelta(hours=1), settings)  # the later approval counts
+    runs.record_approval("run-old", [], moment - dt.timedelta(days=7), settings)  # run-c is never approved
 
-    listed = TestClient(create_app(settings)).get("/api/emails").json()["emails"]
+    listed = TestClient(create_app(settings)).get("/api/emails").json()
 
-    assert [email["run_id"] for email in listed] == ["run-b", "run-a"]
-    newest = listed[0]
-    assert newest == {
-        "run_id": "run-b",
-        "as_of": KIT_AS_OF.isoformat(),
-        "audience": kit_pack().audience,
-        "subject": example_draft().subject.text,
-        "approved_at": (moment + dt.timedelta(hours=1)).isoformat(),
-        "approved_by": "Demand Generation",  # the team that owns the email app
-        "link": "/#run=run-b",
+    this_week, last_week = listed["emails"]  # one row per week and audience, newest week first
+    assert (this_week["run_id"], this_week["approved"], this_week["week"]) == ("run-b", True, "2026-11-23")  # Monday
+    assert this_week["approved_by"] == "Demand Generation" and this_week["subject"] == example_draft().subject.text
+    assert {(item["run_id"], item["words"]) for item in this_week["earlier"]} == {
+        ("run-a", f"Replaced by the version approved on {approvals.when_words(moment + dt.timedelta(hours=1))}"),
+        ("run-c", "Not approved"),
     }
+    assert (last_week["run_id"], last_week["earlier"]) == ("run-old", [])
+    assert listed["this_week"]["week"] == "2026-11-23" and listed["this_week"]["approved"]["run_id"] == "run-b"
+
+
+def test_fr23_a_run_started_after_the_approved_one_of_its_week_is_in_progress_not_an_earlier_version(tmp_path):
+    settings = fast_settings(data_dir=tmp_path / "data")
+    pack = kit_pack()
+    started = pack.run.started_at
+    for run_id, minutes in (("run-a", 0), ("run-b", 30), ("run-new", 60)):
+        run = pack.run.model_copy(update={"run_id": run_id, "started_at": started + dt.timedelta(minutes=minutes)})
+        runs.save_pack(pack.model_copy(update={"run": run}), settings)
+    runs.record_approval("run-b", [], started + dt.timedelta(minutes=45), settings)  # run-a and run-new are not
+
+    (week,) = TestClient(create_app(settings)).get("/api/emails").json()["emails"]
+
+    assert week["run_id"] == "run-b"  # the approved one counts
+    assert [(item["run_id"], item["words"], item["in_progress"]) for item in week["earlier"]] == [
+        ("run-new", "In progress", True),  # newer: still being reviewed, it opens as any run
+        ("run-a", "Not approved", False),  # older and never approved
+    ]
+
+
+def test_fr23_a_week_runs_from_monday_to_sunday():
+    assert week_of(dt.date(2026, 11, 29)) == dt.date(2026, 11, 23)  # a Sunday is in the week of the Monday before
+    assert week_of(dt.date(2026, 11, 30)) == dt.date(2026, 11, 30)  # a Monday starts its own week
+
+
+def test_fr23_a_week_with_no_approved_run_shows_its_latest_run_not_approved(tmp_path):
+    settings = fast_settings(data_dir=tmp_path / "data")
+    runs.save_pack(kit_pack(), settings)
+
+    listed = TestClient(create_app(settings)).get("/api/emails").json()
+
+    (week,) = listed["emails"]
+    assert (week["run_id"], week["approved"], week["approved_at"], week["earlier"]) == ("run-1", False, None, [])
+    assert listed["this_week"]["approved"] is None  # starting a new week needs no warning
 
 
 def test_fr23_the_export_shows_every_text_as_text(settings):

@@ -15,6 +15,7 @@ import re
 import shutil
 import uuid
 from pathlib import Path, PureWindowsPath
+from typing import Any
 
 from ..config import Settings
 
@@ -31,9 +32,32 @@ class UploadTooLargeError(ValueError):
     """An upload over the limits: too many files, or a file too large."""
 
 
-def sample_folders(settings: Settings) -> list[dict[str, str]]:
-    """The configured sample folders that exist, by reference and name."""
-    return [{"ref": f"sample:{name}", "name": name} for name, _ in _samples(settings)]
+def sample_folders(settings: Settings) -> list[dict[str, Any]]:
+    """The configured sample folders that exist, by reference and name, with the names of the files a run reads in
+    each (the files directly in it), so the start form can list them."""
+    return [{"ref": f"sample:{name}", "name": name, "files": files_of(folder)} for name, folder in _samples(settings)]
+
+
+def files_of(folder: Path) -> list[str]:
+    """The names of the files a run reads in a folder: those directly in it, in name order."""
+    return sorted(path.name for path in folder.iterdir() if path.is_file())
+
+
+def compose(base: str, uploads: list[tuple[str, bytes]], leave_out: list[str], settings: Settings) -> str:
+    """A new upload folder holding the files of a base folder (a sample, or the files an earlier run read) without
+    the ones left out, and the files uploaded now (D-46), and its reference. The base stays as it is, so an earlier
+    run keeps its files. Every name left out must be one of the base's files. The files are saved as an upload is
+    (`save_upload`), with its checks of names, count and size. Raises ValueError and UploadTooLargeError as it does."""
+    folder = resolve(base, settings)
+    names = files_of(folder)
+    unknown = [name for name in leave_out if name not in names]
+    if unknown:
+        raise ValueError(
+            f'"{_short(unknown[0])}" is not one of these files, so it cannot be left out. Reload the page.'
+        )
+    kept = [name for name in names if name not in set(leave_out)]
+    check_count(len(kept) + len(uploads))  # before any file of the base is read
+    return save_upload([*((name, (folder / name).read_bytes()) for name in kept), *uploads], settings)
 
 
 def _samples(settings: Settings) -> list[tuple[str, Path]]:

@@ -20,7 +20,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..config import Settings
 from ..contracts import ApprovalRequest, CheckResult, ReviewPack
@@ -37,6 +37,7 @@ class Decision(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: Literal["approved", "rejected"]
+    note: str = Field(default="", max_length=approvals.NOTE_LIMIT)  # with a rejection: why, in one line (D-46)
 
 
 def routes(settings: Settings) -> APIRouter:
@@ -68,7 +69,7 @@ def routes(settings: Settings) -> APIRouter:
         decided what and when, and of two decisions at the same time only one is recorded. A closed request, whose
         run was approved without it, cannot be decided."""
         try:
-            decided = approvals.decide(request_id, decision.status, settings)
+            decided = approvals.decide(request_id, decision.status, settings, note=decision.note)
         except KeyError as error:
             raise HTTPException(404, UNKNOWN) from error
         except ValueError as error:
@@ -122,6 +123,7 @@ def request_view(
         "asked_at": _utc(request.created_at),
         "decided": decided,
         "decided_at": _utc(request.decided_at),
+        "note": request.note,
         "run": {
             "id": request.run_id,
             "found": pack is not None,

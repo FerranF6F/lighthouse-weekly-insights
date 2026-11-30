@@ -924,7 +924,8 @@ def test_fr22_the_email_app_is_a_wizard_of_four_steps_from_the_run_s_state(clien
     script = page_script(page)
 
     assert '<nav class="steps" id="steps" aria-label="Steps of this week\'s email" hidden>' in page
-    assert '"aria-current": step === state.step ? "step" : null, disabled: step > now' in script  # a done step opens
+    assert '"aria-current": step === state.step ? "step" : null, disabled: !reachable(step)' in script  # done ones open
+    assert "return step <= stepOfRun() || (step === 3 && sent);" in script  # and the approvals, once something is sent
     steps = ('[1, "Files", "step-files"]', '[2, "Draft & checks", "step-draft"]', '[3, "Approvals", "step-approvals"]')
     assert all(step in script for step in (*steps, '[4, "Approve & export", "step-export"]'))
     assert "for (const [step, , id] of STEPS) $(id).hidden = step !== state.step;" in script  # only the current one
@@ -933,7 +934,7 @@ def test_fr22_the_email_app_is_a_wizard_of_four_steps_from_the_run_s_state(clien
     assert "if (step === 2) return needsApprovals() ? 3 : 4;" in script  # step 3 is skipped when nothing is amber
     assert '$("step-next").disabled = !next || next > now;' in script  # Next only as far as the run has come
     assert "const locked = reading || Boolean(state.pack && state.pack.approved_at);" in script  # an approved draft
-    assert "if (!step || step > stepOfRun()) return;" in script and "writeHash({ step: String(step) });" in script
+    assert "if (!step || !reachable(step)) return;" in script and "writeHash({ step: String(step) });" in script
     assert page.index('id="step-export"') < page.index('id="approve"')  # approval belongs to the last step
 
 
@@ -950,13 +951,78 @@ def test_fr23_an_approved_email_is_seen_again_and_its_preview_never_navigates(cl
     assert "srcdoc = data.export.html" not in script  # the preview is always the inert copy
 
 
-def test_fr23_the_email_app_opens_on_its_list_of_approved_emails(client):
+def test_fr23_the_email_app_opens_on_one_email_a_week_with_its_earlier_versions(client):
     script = page_script(client.get("/").text)
 
     assert 'if (!runId) { if (params.get("new")) showStart(); else showList(); return; }' in script
-    assert '"/api/emails"' in script and '["Week", "Audience", "Subject", "Approved", ""]' in script
-    assert "withTeam(`${email.link}&step=4`)" in script  # an approved email opens on its export
-    assert '$("new-run").addEventListener("click", () => { showStart();' in script  # "Start a new week"
+    assert '"/api/emails"' in script and '["Week", "Audience", "Subject", "Status", ""]' in script
+    assert "`Earlier versions (${email.earlier.length})`" in script and "item.words" in script  # what replaced it
+    assert '${item.in_progress ? "" : "&earlier=1"}' in script and "state.reading = { why: item.words," in script
+    assert "if (!item || item.in_progress ||" in script  # read-only, unless it is a newer version still in progress
+    assert "item.words !== word ? el(" in script  # what the pill says is not said twice
+    assert '$("new-run").addEventListener("click", askNewWeek);' in script  # "Start a new week" asks first...
+    assert "data.this_week && data.this_week.approved" in script  # ...when the server says this week has one
+    assert "This week already has an approved email (approved on" in script
+
+
+def test_fr33_moving_on_from_the_draft_has_the_changed_sentences_read_first(client):
+    script = page_script(client.get("/").text)
+
+    assert '$("step-next").addEventListener("click", () => moveOn());' in script
+    assert "onclick: () => (step > state.step ? moveOn(step) : goStep(step))" in script  # the bar forward, too
+    assert "goStep(target || stepAfter(state.step));" in script
+    assert "state.step === 2 && state.checks && state.checks.changed" in script
+    assert "/api/runs/${encodeURIComponent(state.pack.run_id)}/read`, state.texts" in script
+    assert "if ([...amberIds(data.checks)].some((id) => !before.has(id))) {" in script  # only a claim the read found
+    assert "if (stepOfRun() <= 2) {" not in script  # keeps the owner on the draft: earlier ones do not stop the bar
+
+
+def test_fr30_a_rejection_s_note_shows_in_the_draft_and_the_approvals_step_and_is_asked_in_the_inbox(client):
+    script = page_script(client.get("/").text)
+    inbox = page_script(client.get("/inbox").text)
+
+    assert script.count('el("b", {}, "Their note: ")') == 2  # on the check, and on the sentence in step 3
+    assert "partWithText(group[0].sentence)" in script and '"Show in the draft", icon("arrow")' in script
+    assert 'maxlength: "200"' in inbox and "{ status, note }" in inbox  # one optional line, sent with the rejection
+
+
+def test_fr30_the_inbox_has_refresh_and_reads_again_when_its_tab_comes_back(client):
+    page = client.get("/inbox").text
+    script = page_script(page)
+
+    assert 'id="refresh"' in page and '$("refresh").addEventListener("click"' in script
+    assert 'document.visibilityState === "visible" && state.loaded) load();' in script
+
+
+def test_fr23_step_4_is_never_blank(client):
+    script = page_script(client.get("/").text)
+
+    assert 'finalFailed("The email could not be shown", error, loadPreview);' in script
+    assert 'finalFailed("The approved email could not be shown", error, loadExport);' in script
+    assert "errorState({ title, text: error.message," in script  # the reason and "Try again"
+
+
+def test_fr22_step_1_keeps_one_list_of_files_and_a_changed_list_writes_a_new_run(client):
+    page = client.get("/").text
+    script = page_script(page)
+
+    assert 'id="file-list"' in page and 'id="add-files"' in page and 'id="run-file-list"' in page
+    assert 'form.append("leave_out", JSON.stringify([...set.left]));' in script  # the base's files left out
+    assert 'for (const file of set.added) form.append("files", file);' in script  # added, not replacing the list
+    assert (
+        "Write the draft again with these files" in page and '$("rewrite").hidden = !changedSet(lists.run);' in script
+    )
+
+
+def test_nfr07_the_orange_buttons_are_a_normal_size_and_the_logo_a_little_larger(client):
+    page = client.get("/").text
+    css = (WEB / "common.css").read_text(encoding="utf-8")
+
+    for button in ('class="button button-accent" id="generate"', 'class="button button-accent" id="approve"',
+                   'class="button button-accent" id="new-run"'):  # fmt: skip
+        assert button in page
+    assert "button-wide" not in page and "button-primary" not in page
+    assert ".shell-brand img { height: 26px;" in css
 
 
 def test_fr27_the_pages_keep_today_s_links_working(client):

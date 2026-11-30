@@ -61,7 +61,8 @@
 <div class="page">
   <div id="shell-blocked" hidden></div>
   <div id="page-content" class="inbox">
-    <div class="page-head"><div><h1>Approvals</h1><p class="meta" id="summary"></p></div></div>
+    <div class="page-head"><div><h1>Approvals</h1><p class="meta" id="summary"></p></div>
+      <div class="page-head-actions"><button type="button" class="button button-outline button-small" id="refresh"><span id="refresh-icon"></span>Refresh</button></div></div>
     <div class="filters" role="group" aria-label="Which requests to show">
       <div class="field-inline"><label for="owner">For</label><span class="select"><select id="owner"></select></span></div>
       <label class="check-row" for="decided"><input type="checkbox" id="decided"><span>Show decided and closed</span></label>
@@ -200,23 +201,26 @@ function ask(box, pending, status, opener) {
   const question = status === "approved"
     ? `Approve this exact sentence? The email can then go out with it.${each} This cannot be undone.`
     : `Reject this sentence? The email's owner will have to rewrite or remove it.${each} This cannot be undone.`;
-  const yes = el("button", { type: "button", class: status === "approved" ? "button button-accent" : "button button-secondary", onclick: () => decide(pending, status) },
+  const note = status === "rejected"  // why, or the wording the owner would accept: one line, optional (D-46)
+    ? el("input", { type: "text", id: `note-${pending[0].id}`, maxlength: "200", placeholder: "Why, or the wording you would accept", "aria-label": "Why you reject it, or the wording you would accept (optional)" })
+    : null;
+  const yes = el("button", { type: "button", class: status === "approved" ? "button button-accent" : "button button-secondary", onclick: () => decide(pending, status, note ? note.value.trim() : "") },
     status === "approved" ? "Yes, approve it" : "Yes, reject it");
   const buttons = [...box.children];
   const card = box.closest(".request");
   card.classList.add("asking");  // the question takes the card's whole width
-  fill(box, el("p", { class: "question" }, question), yes,
+  fill(box, el("p", { class: "question" }, question), note, yes,
     el("button", { type: "button", class: "button button-outline", onclick: () => { card.classList.remove("asking"); fill(box, buttons); opener.focus(); } }, "Cancel"));
-  yes.focus();
+  (note || yes).focus();
 }
 
 // The sentence's decision, sent for each claim still waiting, one after the other. If one is refused (someone else
 // decided it meanwhile), the message says so and the list is read again, so it shows what was recorded.
-async function decide(pending, status) {
+async function decide(pending, status, note = "") {
   document.querySelectorAll("#requests button").forEach((button) => { button.disabled = true; });
   try {
     for (const request of pending) {
-      await api("POST", `/api/approvals/${encodeURIComponent(request.id)}/decision`, { status });
+      await api("POST", `/api/approvals/${encodeURIComponent(request.id)}/decision`, { status, note });
     }
     setStatus("status", status === "approved"
       ? "Approved. The email's owner sees the sentence green when they go back to the review."
@@ -229,6 +233,10 @@ async function decide(pending, status) {
 }
 
 startShell({ app: "approvals", title: "Approvals" });
+fill($("refresh-icon"), icon("refresh"));
+$("refresh").addEventListener("click", () => { setStatus("status", ""); load(); });
+// Back on this tab, for example from the email app: read the requests again, as its approvals step does.
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.loaded) load(); });
 $("owner").addEventListener("change", () => { state.owner = $("owner").value; writeAddress(); setStatus("status", ""); load(); });
 $("decided").addEventListener("change", () => { state.decided = $("decided").checked; writeAddress(); setStatus("status", ""); load(); });
 window.addEventListener("hashchange", () => { readAddress(); setStatus("status", ""); load(); });  // a filter link on this page
