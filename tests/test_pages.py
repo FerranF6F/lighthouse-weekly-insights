@@ -765,8 +765,8 @@ def test_fr29_signal_evidence_is_named_in_words_never_by_an_id(tmp_path):
     assert labels and not [label for label in labels if re.search(r"#t?\d|^(?:PP|KM)\d", label)]
     assert {"positioning brief: proof point 1", "positioning brief: key message 2", "call transcript 3"} <= set(labels)
     assert any(label.startswith("blog post: ") for label in labels)
-    (overdue,) = [signal for signal in signals if signal["kind"] == "source_overdue"]
-    assert overdue["evidence"][0]["label"] == "positioning brief: last updated 14 August 2026"
+    overdue = {signal["evidence"][0]["label"] for signal in signals if signal["kind"] == "source_overdue"}
+    assert "positioning brief: last updated 14 August 2026" in overdue  # the brief's, whatever else the team owns
 
 
 @pytest.mark.parametrize("path", ["/api/signals?team=", "/api/approvals?decided=true&team=", "/api/my-work?team="])
