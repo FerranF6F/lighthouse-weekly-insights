@@ -59,6 +59,7 @@ from .checks_kit import (
     COMPETITORS,
     FILES,
     PP1_INDEX,
+    PP1_SENTENCE,
     blog,
     example_draft,
     kit_knowledge,
@@ -220,7 +221,7 @@ class Backend:
 
 
 def second_read_check(part, sentence: str) -> Check:
-    reason = "This sentence states a promise the brief does not cover."
+    reason = "The AI flags this sentence: it states a promise the brief does not cover."
     next_step = f"Ask {BRIEF_OWNER} to approve this sentence, or rewrite it."
     return make_check(part, "FR-33", "second read", CheckStatus.AMBER, sentence, reason, next_step, BRIEF_OWNER)
 
@@ -1274,6 +1275,68 @@ def test_fr24_one_ask_sends_every_unsent_amber_of_its_sentence_and_owner_and_cou
     assert {request["check_id"] for request in asked["requests"]} == set(group["check_ids"])
     assert asked["checks"]["to_send"] == [] and "1 sentence waiting on" in asked["checks"]["approve_label"]
     assert {request["sentence"] for request in inbox(client)["requests"]} == {sentence}  # one card in the inbox
+
+
+def test_fr24_each_sentence_before_approval_is_one_row_with_its_findings_by_who_found_them_and_one_action(client):
+    start(client)
+    sentence = f"{example_draft().body[APPROVAL_MODE_INDEX].text} {SECOND_READ_SENTENCE}"  # a product fact, a promise
+    edited = texts(body={APPROVAL_MODE_INDEX: sentence})
+    read = client.post("/api/runs/run-1/read", json=edited).json()["checks"]
+    (row,) = read["rows"]
+
+    asked = client.post("/api/runs/run-1/ask", json={"check_id": row["check_ids"][0], "texts": edited}).json()
+
+    assert (row["part_label"], row["state"], row["action"]) == (
+        f"Sentence {APPROVAL_MODE_INDEX + 1}",
+        "needs_approval",
+        "ask",  # one action for the sentence: one Ask sends both claims
+    )
+    assert row["state_words"] == f"Needs {BRIEF_OWNER}'s approval" and len(row["check_ids"]) == 2
+    assert [line["by"] for line in row["findings"]] == ["Code", "AI"]  # who found each, in one line each
+    (waiting,) = asked["checks"]["rows"]
+    assert (waiting["state"], waiting["state_words"], waiting["action"]) == ("waiting", f"Waiting on {BRIEF_OWNER}", "")
+
+
+def test_fr24_two_numbers_of_one_proof_point_missing_the_same_element_are_one_line(client):
+    start(client)
+    kept = texts(body={PP1_INDEX: PP1_SENTENCE.replace("n=310", "a sample of 310 hotels")})
+    dropped = texts(body={PP1_INDEX: PP1_SENTENCE.replace(", n=310", "")})
+
+    other_words = client.post("/api/runs/run-1/check", json=kept).json()
+    missing = client.post("/api/runs/run-1/check", json=dropped).json()
+
+    (amber,) = [row for row in other_words["rows"] if row["index"] == PP1_INDEX]
+    (red,) = [row for row in missing["rows"] if row["index"] == PP1_INDEX]
+    (line,) = amber["findings"]
+    assert (line["by"], line["spans"]) == ("Code", ["8%", "six"]) and line["words"].startswith('"n=310" of the brief')
+    assert (amber["state"], amber["action"], len(amber["check_ids"])) == ("needs_approval", "ask", 2)
+    assert (red["state"], red["state_words"], red["action"]) == ("must_change", "Must change", "show")
+    assert [line["spans"] for line in red["findings"]] == [["8%", "six"]]  # one line for both numbers
+
+
+def test_fr22_the_used_tab_lists_what_the_draft_uses_and_where(client):
+    used = start(client)["pack"]["used"]
+
+    proof_point = next(item for item in used if item["group"] == "Proof points")
+    assert proof_point["label"] == "positioning brief: proof point 1" and proof_point["file"] == FILES[AssetRole.BRIEF]
+    assert f"Sentence {PP1_INDEX + 1}" in proof_point["used_in"] and proof_point["quote"]
+    groups = [item["group"] for item in used]
+    assert groups == sorted(
+        groups, key=["Proof points", "Key messages", "Blog sections", "Other sections", "Calls"].index
+    )
+    assert "Subject" in {where for item in used for where in item["used_in"]}  # every cited part, by its name
+
+
+def test_fr33_the_checks_view_marks_what_the_ai_found_and_what_changed_since_it_read(client):
+    start(client)
+    changed = client.post("/api/runs/run-1/check", json=texts(body={9: "Bookings rise in a month."})).json()
+    read = client.post("/api/runs/run-1/read", json=texts(body={9: SECOND_READ_SENTENCE})).json()["checks"]
+
+    assert any(check["changed"] for check in changed["checks"] if check["part"] == "body" and check["index"] == 9)
+    assert not [check for check in changed["worth_a_look"] if check["changed"]]  # the AI check's state says it
+    assert any(
+        check["by"] == "AI" and check["reason"].startswith("The AI flags this sentence: ") for check in read["checks"]
+    )
 
 
 @pytest.mark.parametrize(("refusal", "status"), [(approvals.RejectedClaimError, 200), (ValueError, 409)])

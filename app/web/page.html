@@ -96,15 +96,6 @@
   .review-card .tabs { align-items: center; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding: 0 6px; }
   .review-card .tabs [role=tab] { padding-left: 8px; padding-right: 8px; font-size: 13px; white-space: nowrap; flex: none; }
   .edit-hint { align-self: flex-end; margin: 0 0 -6px; font-size: 12.5px; color: var(--muted); text-align: right; }
-  .to-send { padding: var(--space-2) var(--space-4) var(--space-3); border-bottom: 1px solid var(--stroke); }
-  .to-send h3 { margin: 0 0 var(--space-1); font-size: 14px; }
-  .to-send h3 .num { color: var(--muted); font-weight: 400; }
-  .to-send li + li { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--stroke); }
-  .to-send-what { margin: 0 0 6px; font-size: 13.5px; }
-  .goes-with { display: flex; gap: 6px; align-items: flex-start; color: var(--ink-mid); margin: 0; }
-  .goes-with svg { width: 14px; height: 14px; flex: none; margin-top: 3px; }
-  .read-now { display: flex; gap: var(--space-1) var(--space-2); align-items: center; flex-wrap: wrap; margin-top: var(--space-2); }
-  .read-now p { margin: 0; flex: 1 1 160px; }
   .angle-line { display: flex; gap: var(--space-1) var(--space-3); align-items: baseline; flex-wrap: wrap; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--stroke); }
   .angle-line .label { margin: 0; color: var(--muted); font-weight: 400; }
   .angle-line b { color: var(--ink-strong); }
@@ -149,11 +140,42 @@
   /* an earlier version of the week's email (D-44): nothing that changes it is shown */
   .reading-note { display: flex; gap: 8px; align-items: flex-start; margin-bottom: var(--space-3); color: var(--ink-mid); }
   .reading-note svg { width: 18px; height: 18px; flex: none; margin-top: 2px; }
-  body.reading #new-run, body.reading #edit-hint, body.reading #approve-box, body.reading #approve-reasons,
-  body.reading #rerun, body.reading .angle-line details, body.reading .finding-actions .button { display: none; }
+  body.reading #new-run, body.reading #edit-hint, body.reading #approve-box,
+  body.reading #rerun, body.reading .angle-line details, body.reading .row-actions .button { display: none; }
   /* an approved run no longer changes: its steps show what it was, nothing that edits it */
-  body.approved #edit-hint, body.approved #rerun, body.approved .angle-line details, body.approved .finding-actions .button { display: none; }
-  /* the checks by group: a row that opens, with how many findings it holds (or checks, when all pass) */
+  body.approved #edit-hint, body.approved #rerun, body.approved .angle-line details, body.approved .row-actions .button { display: none; }
+  /* the checks panel in three parts (D-51): the two checks and their state; what stands before approval, one row per
+     sentence; and, folded, what is worth a look and what passed */
+  .check-state { list-style: none; display: flex; flex-direction: column; gap: 8px; margin: var(--space-2) 0 0; padding: 0; font-size: 13px; }
+  .check-state li { display: flex; gap: 8px; align-items: flex-start; }
+  .check-state li > svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
+  .check-state li.tone-green > svg { color: var(--green-ink); }
+  .check-state li.tone-warning > svg { color: var(--warning-ink); }
+  .check-state li.tone-red > svg { color: var(--red-ink); }
+  .check-state li.tone-neutral > svg { color: var(--neutral-ink); }
+  .check-state .button { margin-top: 6px; }
+  .check-state .more { margin-top: 2px; color: var(--ink-mid); }
+  .before { padding: var(--space-2) var(--space-4) var(--space-3); border-top: 1px solid var(--stroke); }
+  .before h3 { font-size: 14px; margin: 0 0 var(--space-1); }
+  .before h3 .num { color: var(--muted); font-weight: 400; }
+  .rows > li + li { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px dashed var(--stroke); }
+  .row-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 13.5px; }
+  .row-item .why { margin: 4px 0 0; color: var(--ink-strong); overflow-wrap: anywhere; }
+  .lines { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+  .lines li { display: flex; gap: 6px; align-items: baseline; overflow-wrap: anywhere; }
+  .by { flex: none; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 6px; border-radius: 4px; background: var(--card-strong); color: var(--ink-mid); }
+  .by-ai { background: var(--accent-tint); color: var(--accent-text); }
+  .row-actions { margin-top: 6px; display: flex; gap: var(--space-2); flex-wrap: wrap; }
+  .fold-lines { list-style: none; margin: 0; padding: 0 var(--space-4) var(--space-2); display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+  .fold-lines li { display: flex; gap: 6px; align-items: flex-start; overflow-wrap: anywhere; }
+  .fold-lines li > svg { width: 15px; height: 15px; flex: none; margin-top: 2px; }
+  .fold-lines .tone-warning { color: var(--warning-ink); }
+  .fold-lines .tone-green { color: var(--green-ink); }
+  .used h3 { font-size: 14px; margin: var(--space-2) 0 var(--space-1); }
+  .used h3:first-child { margin-top: 0; }
+  .used li + li { margin-top: var(--space-1); }
+  .used .quote { color: var(--ink-mid); }
+  /* the folded parts: a row that opens, with how many lines it holds */
   .check-group { border-top: 1px solid var(--stroke); }
   .check-group > summary { display: flex; align-items: center; gap: 8px; padding: 11px var(--space-4); }
   .check-group > summary:hover h3 { text-decoration: underline; text-underline-offset: 3px; }
@@ -163,21 +185,6 @@
     -webkit-mask: var(--chevron-down) center / contain no-repeat; mask: var(--chevron-down) center / contain no-repeat;
   }
   .check-group[open] > summary::after { transform: none; }
-  .group-count { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .group-count svg { width: 14px; height: 14px; }
-  .group-body { padding: 0 var(--space-4) var(--space-2); }
-  .finding { display: flex; flex-direction: column; gap: 4px; font-size: 13px; padding: var(--space-1) 0; }
-  .finding + .finding { border-top: 1px dashed var(--stroke); }
-  .finding-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-  .finding-head .where { color: var(--muted); }
-  .finding .span { font-style: italic; color: var(--ink-strong); overflow-wrap: anywhere; }
-  .finding p { margin: 0; overflow-wrap: anywhere; }
-  .finding .next { color: var(--ink-strong); }
-  .finding .request { display: flex; gap: 6px; align-items: center; font-weight: 500; }
-  .finding .request svg { width: 15px; height: 15px; }
-  .finding-actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin-top: 2px; }
-  .pass { display: flex; gap: 6px; align-items: flex-start; color: var(--ink); overflow-wrap: anywhere; font-size: 13px; padding: 3px 0; }
-  .pass svg { width: 15px; height: 15px; flex: none; margin-top: 2px; color: var(--green-ink); }
   .no-checks { padding: var(--space-2) var(--space-4); }
 
   /* the card's tabs */
@@ -325,6 +332,7 @@
               <div class="tabs" role="tablist" aria-label="This week's email">
                 <button type="button" role="tab" id="tab-draft" aria-controls="draft-tab" aria-selected="true">Draft</button>
                 <button type="button" role="tab" id="tab-why" aria-controls="why" aria-selected="false" tabindex="-1">Why this angle</button>
+                <button type="button" role="tab" id="tab-used" aria-controls="used" aria-selected="false" tabindex="-1">Used<span class="num" id="count-used"></span></button>
                 <button type="button" role="tab" id="tab-ignored" aria-controls="ignored" aria-selected="false" tabindex="-1">Left out<span class="num" id="count-ignored"></span></button>
                 <button type="button" role="tab" id="tab-manual" aria-controls="manual" aria-selected="false" tabindex="-1">To check by hand<span class="num" id="count-manual"></span></button>
                 <button type="button" role="tab" id="tab-sources" aria-controls="sources" aria-selected="false" tabindex="-1">Sources<span class="num" id="count-sources"></span></button>
@@ -334,6 +342,7 @@
               <div id="draft"></div>
               </div>
               <div class="tab-panel" role="tabpanel" id="why" aria-labelledby="tab-why" tabindex="0" hidden></div>
+              <div class="tab-panel" role="tabpanel" id="used" aria-labelledby="tab-used" tabindex="0" hidden></div>
               <div class="tab-panel" role="tabpanel" id="ignored" aria-labelledby="tab-ignored" tabindex="0" hidden></div>
               <div class="tab-panel" role="tabpanel" id="manual" aria-labelledby="tab-manual" tabindex="0" hidden></div>
               <div class="tab-panel" role="tabpanel" id="sources" aria-labelledby="tab-sources" tabindex="0" hidden></div>
@@ -344,13 +353,8 @@
             <section class="panel">
               <div class="panel-body">
                 <h2 id="checks-title">Checks</h2>
-                <p class="counts" id="counts"></p>
-                <ul class="reasons" id="approve-reasons"></ul>
+                <ul class="check-state" id="check-state" aria-label="The checks and where they stand"></ul>
                 <div class="status-line" id="checks-status" role="status" aria-live="polite"></div>
-                <div class="read-now" id="read-now" hidden>
-                  <p class="small muted" id="read-now-words"></p>
-                  <button type="button" class="button button-secondary button-small" id="read-now-button">Read my changes now</button>
-                </div>
               </div>
               <div class="findings" id="checks"></div>
             </section>
@@ -408,11 +412,12 @@
 "use strict";
 // $, el, fill, api, setStatus, icon, chip, callout, sourceList and the shell come from common.js.
 
-const state = { folder: "", pack: null, texts: null, checks: null, sequence: 0, timer: null, busy: false, reading: null, openGroups: {}, step: 1 };
+const state = { folder: "", pack: null, texts: null, checks: null, sequence: 0, timer: null, busy: false, reading: null, openGroups: {}, step: 1, aiReading: false, aiError: "", aiNote: "" };
 
 function setBusy(busy) {
   state.busy = busy;
-  for (const id of ["generate", "rerun", "read-now-button"]) $(id).disabled = busy;
+  for (const id of ["generate", "rerun"]) $(id).disabled = busy;
+  if ($("ai-check-button")) $("ai-check-button").disabled = busy;
   document.querySelectorAll("#draft textarea").forEach((input) => { input.disabled = busy; });
   const approved = Boolean(state.pack && state.pack.approved_at);  // an approved run drafts no other angle
   document.querySelectorAll(".angle input").forEach((input) => { input.disabled = busy || approved; });
@@ -657,41 +662,50 @@ function unread() {
   return Boolean(state.checks && state.checks.changed && !state.reading && state.pack && !state.pack.approved_at);
 }
 
-// The AI's read of the changed sentences (D-45), saying what it found or why it could not read them. True when the
-// owner may move on: it read them and found no new claim. A new claim keeps the owner on the draft with it in view.
+// The AI's read of the changed sentences (D-45), its state shown in the AI check's line: reading, what it found, or
+// why it could not run. True when the owner may move on: it read them and found no new claim. A new claim keeps the
+// owner on the draft, with it in view under "Before you can approve".
 async function readChanges() {
+  Object.assign(state, { aiReading: true, aiError: "", aiNote: "" });
   setBusy(true);
-  setStatus("checks-status", "The AI is reading your changed sentences…");
+  drawCheckState();
   const before = amberIds(state.checks);
   try {
     const data = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/read`, state.texts);
-    renderChecks(data.checks);
     const found = [...amberIds(data.checks)].some((id) => !before.has(id));
-    setStatus("checks-status", found ? "The AI read your changes and found something to look at: see the checks." : "The AI read your changes and found nothing new.", found ? true : "done");
+    Object.assign(state, { aiReading: false, aiNote: found ? "It found something to look at: see Before you can approve." : "It found nothing new." });
+    renderChecks(data.checks);
     return !found;
   } catch (error) {
-    if (error.data && error.data.checks) renderChecks(error.data.checks);
-    setStatus("checks-status", error.message, true);
+    Object.assign(state, { aiReading: false, aiError: error.message });
+    if (error.data && error.data.checks) renderChecks(error.data.checks); else drawCheckState();
     return false;
   } finally {
     setBusy(false);
   }
 }
 
-// "Read my changes now": the same read, asked for without moving on (D-48); it shows only while something is unread.
-function drawReadNow() {
-  const count = unread() ? state.checks.changed : 0;
-  $("read-now").hidden = !count;
-  $("read-now-words").textContent = count ? `${counted(count, "change", "changes")} the AI has not read yet.` : "";
+// The two checks and where each stands (D-51): code checks every edit as it is typed; the AI reads the changed
+// sentences only when asked ("Check my changes with AI") or on moving on, so its line says whether it is up to date.
+function drawCheckState() {
+  if (!state.checks) return;
+  const changed = unread() ? state.checks.changed : 0;
+  if (!changed && !state.aiReading) state.aiError = "";  // nothing left to read: an old failure no longer matters
+  const button = (words) => el("button", { type: "button", class: "button button-secondary button-small", id: "ai-check-button", disabled: state.busy, onclick: readChanges }, words);
+  const ai = state.aiReading ? { tone: "neutral", icon: "clock", words: "Reading…" }
+    : state.aiError ? { tone: "red", icon: "red", words: `Couldn't run: ${state.aiError}`, action: button("Try again") }
+    : changed ? { tone: "warning", icon: "warning", words: `${counted(changed, "changed sentence", "changed sentences")} not read yet`, action: button("Check my changes with AI") }
+    : { tone: "green", icon: "green", words: "Up to date", more: state.aiNote };
+  fill($("check-state"),
+    el("li", { class: "tone-green" }, icon("green"), el("div", {}, el("b", {}, "Code checks"), " · Up to date: they run as you type.")),
+    el("li", { class: `tone-${ai.tone}`, id: "ai-check" }, icon(ai.icon), el("div", {}, el("b", {}, "AI check"), ` · ${ai.words}`,
+      ai.more ? el("div", { class: "more small" }, ai.more) : null, ai.action ? el("div", {}, ai.action) : null)));
 }
 
 // Next, or a later step in the bar. From the draft, sentences the AI has not read yet are read first; the move goes
 // on, to any step the bar can open, only when that read found no new claim and could run.
 async function moveOn(target) {
-  if (state.step === 2 && unread()) {
-    if (!(await readChanges())) return;
-    setStatus("checks-status", "");
-  }
+  if (state.step === 2 && unread() && !(await readChanges())) return;
   goStep(target || stepAfter(state.step));
 }
 
@@ -735,6 +749,7 @@ function showScreen(data) {
   renderAngles(pack);
   renderDraft(pack);
   renderWhy(pack.why_angle);
+  renderUsed(pack.used || []);
   renderIgnored(pack.ignored);
   renderManual(pack.manual);
   renderSources(pack.sources);
@@ -901,23 +916,17 @@ async function recheck() {
 
 // ------------------------------------------------------------------ checks, Ask PMM and approval
 
-const STATUS_RANK = { red: 0, amber: 1, warning: 2, green: 3 };
-
-// The checks' counts, the primary action and what blocks it, then the checks by group: each group a row that opens,
-// open when it holds what blocks approval (a check that must change or needs approval), closed when it only has
-// things to look at or passes. A group's count is its findings, or its checks when all of them pass.
-const BLOCKING = new Set(["red", "amber"]);
-
+// The checks panel (D-51): the two checks and their state, then what stands before approval, one row per sentence,
+// then, folded, what is worth a look and what passed. The server groups and words every line.
 function renderChecks(checks) {
   state.checks = checks;
-  fill($("counts"), ...["red", "amber", "warning", "green"].filter((status) => checks.counts[status]).map((status) =>  // what blocks first
-    chip("check", status, `${checks.counts[status]} ${COUNT_WORDS[status][checks.counts[status] === 1 ? 0 : 1]}`)));
-  fill($("checks"), sendList(checks), checks.groups.map(checkGroup),
+  drawCheckState();
+  fill($("checks"), beforeApproval(checks),
+    folded("worth", "Worth a look", checks.worth_a_look || [], "warning"),
+    folded("passed", "Passed", checks.passed || [], "green"),
     !checks.checks.length ? el("p", { class: "no-checks muted small" }, "No checks yet.") : null);
-  markParts(checks.checks);
-  drawReadNow();
+  markParts(checks);
   drawApprove();
-  fill($("approve-reasons"), ...reasonItems(checks));
   fill($("final-reasons"), ...reasonItems(checks));
   if (state.pack && !state.pack.approved_at && !reachable(state.step)) showStep(stepOfRun());  // an edit sent it back
   else drawSteps();
@@ -947,90 +956,64 @@ function drawApprove() {
   $("approve").disabled = !enabled;
 }
 
-// The sentences to send for approval, at the top of the checks: one Ask per sentence and owner, which sends all of
-// that sentence's claims for that owner together, as the inbox shows them on one card (D-50).
-function sendList(checks) {
-  const groups = checks.to_send || [];
-  if (!groups.length || !unlockedForAsking()) return null;
-  return el("section", { class: "to-send", "aria-labelledby": "to-send-title" },
-    el("h3", { id: "to-send-title" }, "To send for approval", el("span", { class: "num" }, ` (${counted(groups.length, "sentence", "sentences")})`)),
-    el("ul", { class: "plain-list" }, groups.map((group) => el("li", {},
-      el("p", { class: "to-send-what" }, el("b", {}, group.part_label), ` · ${counted(group.claims.length, "claim", "claims")}: `,
-        group.claims.map((claim) => (claim === "the whole sentence" ? claim : `“${claim}”`)).join(" · ")),
-      el("div", { class: "finding-actions" },
-        el("button", { type: "button", class: "button button-secondary button-small", onclick: () => askOwner(group.check_ids[0]) }, `Ask ${group.owner} to approve`),
-        $(`text-${partKey(group.part, group.index)}`) ? el("button", { type: "button", class: "action", onclick: () => focusPart(group.part, group.index) }, "Show in the draft") : null)))));
+// How each state of a sentence's row looks, in the shared status table.
+const ROW_TONES = { must_change: ["check", "red"], rejected: ["request", "rejected"], no_team: ["check", "amber"], needs_approval: ["check", "amber"], waiting: ["request", "pending"] };
+
+// What stands before approval, one row per sentence (D-51): its state, each finding in one line marked AI or Code,
+// and the one action that applies: Ask, Show in the draft, or none while it waits.
+function beforeApproval(checks) {
+  const rows = checks.rows || [];
+  const title = el("h3", { id: "before-title" }, "Before you can approve", rows.length ? el("span", { class: "num" }, ` (${counted(rows.length, "sentence", "sentences")})`) : null);
+  const none = state.pack && state.pack.approved_at ? "Approved." : "Nothing stands before approval.";
+  return el("section", { class: "before", "aria-labelledby": "before-title" }, title,
+    rows.length ? el("ul", { class: "plain-list rows" }, rows.map(sentenceRow)) : el("p", { class: "muted small" }, none));
 }
 
 // Whether the owner can still send something: not an earlier version, nor an approved run.
 function unlockedForAsking() { return !state.reading && !(state.pack && state.pack.approved_at); }
 
-// The sentence group a finding goes with, when it is still to send.
-function sendGroupOf(check) {
-  return ((state.checks && state.checks.to_send) || []).find((group) => group.check_ids.includes(check.id)) || null;
+function sentenceRow(row) {
+  const [kind, key] = ROW_TONES[row.state];
+  const inDraft = row.part !== "draft" && $(`text-${partKey(row.part, row.index)}`);
+  const action = row.action === "ask" && unlockedForAsking()
+    ? el("button", { type: "button", class: "button button-secondary button-small", onclick: () => askOwner(row.check_ids[0]) }, `Ask ${row.owner} to approve`)
+    : row.action === "show" && inDraft ? el("button", { type: "button", class: "action", onclick: () => focusPart(row.part, row.index) }, "Show in the draft") : null;
+  const why = row.why ? el("p", { class: "why small" }, row.state === "rejected" ? [el("b", {}, "Their note: "), `“${row.why}”`] : row.why) : null;
+  return el("li", { class: `row-item state-${row.state}` },
+    el("div", { class: "row-head" }, el("b", {}, row.part_label), chip(kind, key, row.state_words)), why,
+    el("ul", { class: "lines" }, row.findings.map((line) => el("li", {},
+      el("span", { class: `by by-${line.by.toLowerCase()}` }, line.by),
+      el("span", {}, line.by === "Code" && line.spans.length ? `${line.spans.map((span) => `“${span}”`).join(", ")}: ` : "", line.words)))),
+    action ? el("div", { class: "row-actions" }, action) : null);
 }
 
-function checkGroup(group) {
-  const findings = group.checks.filter((check) => check.status !== "green");
-  const passing = group.checks.filter((check) => check.status === "green");
-  const count = findings.length || passing.length;
-  const words = findings.length ? (count === 1 ? "finding" : "findings") : (count === 1 ? "check passes" : "checks pass");
-  // A group the owner opened or closed against its default stays so while the checks change under it.
-  const usual = BLOCKING.has(group.status);
-  const chosen = state.openGroups[group.title];
-  const remember = (event) => {
-    if (event.target.open === usual) delete state.openGroups[group.title];
-    else state.openGroups[group.title] = event.target.open;
-  };
-  return el("details", { class: "check-group", open: chosen === undefined ? usual : chosen, ontoggle: remember },
-    el("summary", {}, el("h3", {}, group.title),
-      el("span", { class: `group-count tone-${group.status}` }, icon(group.status), String(count), el("span", { class: "visually-hidden" }, ` ${words}`))),
-    el("div", { class: "group-body" }, findings.map(finding),
-      passing.map((check) => el("p", { class: "pass" }, icon("green"), el("span", {}, check.reason)))));
+// A folded part of the panel: its lines, each with where it is and, in the draft, a way to it.
+function folded(id, title, checks, tone) {
+  if (!checks.length) return null;
+  return el("details", { class: "check-group", open: Boolean(state.openGroups[id]), ontoggle: (event) => { state.openGroups[id] = event.target.open; } },
+    el("summary", {}, el("h3", {}, `${title} (${checks.length})`)),
+    el("ul", { class: "fold-lines" }, checks.map((check) => el("li", {}, el("span", { class: `tone-${tone}` }, icon(tone)),
+      el("span", {}, check.part === "draft" ? null : el("b", {}, `${check.part_label}: `), check.reason,
+        check.part !== "draft" && $(`text-${partKey(check.part, check.index)}`) ? [" ", el("button", { type: "button", class: "action small", onclick: () => focusPart(check.part, check.index) }, "Show in the draft")] : null)))));
 }
 
-function finding(check) {
-  const where = check.part === "draft" ? "Whole draft" : check.part_label;
-  const item = el("article", { class: "finding" },
-    el("div", { class: "finding-head" }, chip("check", check.status, check.status_words), el("span", { class: "where" }, where)),
-    check.span ? el("p", { class: "span" }, `“${check.span}”`) : null,
-    el("p", {}, check.reason),
-    check.next_step ? el("p", { class: "next" }, check.next_step) : null);
-  if (check.request) {
-    const kind = check.request.status === "approved" ? "green" : check.request.status === "rejected" ? "red" : "clock";
-    item.append(el("p", { class: `request tone-${check.request.status === "approved" ? "green" : check.request.status === "rejected" ? "red" : "amber"}` }, icon(kind), el("span", {}, check.request.words)));
-    if (check.request.note) item.append(el("p", { class: "note" }, el("b", {}, "Their note: "), `“${check.request.note}”`));
-  }
-  const actions = [];
-  const send = check.can_ask ? sendGroupOf(check) : null;  // sent with its sentence, from "To send for approval"
-  if (send) {
-    const others = send.check_ids.length - 1;
-    item.append(el("p", { class: "goes-with small" }, icon("send"), el("span", {}, others
-      ? `Goes to ${send.owner} with the sentence's other ${others === 1 ? "claim" : `${others} claims`}: one Ask, under To send for approval.`
-      : `To send to ${send.owner}: the Ask is under To send for approval.`)));
-  }
-  if (check.part !== "draft" && $(`text-${partKey(check.part, check.index)}`)) {
-    actions.push(el("button", { type: "button", class: "action", onclick: () => focusPart(check.part, check.index) }, "Show in the draft"));
-  }
-  if (actions.length) item.append(el("div", { class: "finding-actions" }, actions));
-  return item;
-}
-
-// A part with a finding is marked with its most serious status; a part with none stays quiet.
+// Each part of the draft shows the state of its row (D-51), and that it changed since the AI read it; a part with
+// only something worth a look says "To check"; a part with nothing stays quiet.
 function markParts(checks) {
-  const worst = {};
-  const open = {};
-  for (const check of checks) {
-    if (check.status === "green") continue;
-    const key = partKey(check.part, check.index);
-    if (!(key in worst) || STATUS_RANK[check.status] < STATUS_RANK[worst[key]]) worst[key] = check.status;
-    open[key] = (open[key] || 0) + 1;
-  }
-  document.querySelectorAll("#draft .part").forEach((row) => {
-    const key = row.id.slice("part-".length);
-    row.className = row.className.replace(/ (red|amber|warning|green)\b/g, "") + (worst[key] ? ` ${worst[key]}` : "");
+  const rows = new Map((checks.rows || []).map((row) => [partKey(row.part, row.index), row]));
+  const changed = new Set(checks.checks.filter((check) => check.changed).map((check) => partKey(check.part, check.index)));
+  const looks = new Set((checks.worth_a_look || []).map((check) => partKey(check.part, check.index)));
+  document.querySelectorAll("#draft .part").forEach((part) => {
+    const key = part.id.slice("part-".length);
+    const row = rows.get(key);
+    const tone = row ? (row.state === "must_change" || row.state === "rejected" ? "red" : "amber") : changed.has(key) || looks.has(key) ? "warning" : "";
+    part.className = part.className.replace(/ (red|amber|warning|green)\b/g, "") + (tone ? ` ${tone}` : "");
     const marks = $(`marks-${key}`);
-    if (marks) fill(marks, worst[key] ? chip("check", worst[key], open[key] > 1 ? `${open[key]} findings` : "") : null);
+    if (!marks) return;
+    const [kind, status] = row ? ROW_TONES[row.state] : [];
+    fill(marks, row ? chip(kind, status, row.state_words) : null,
+      changed.has(key) ? chip("check", "warning", "Changed · not read by the AI yet") : null,
+      !row && !changed.has(key) && looks.has(key) ? chip("check", "warning") : null);
   });
 }
 
@@ -1185,6 +1168,18 @@ function renderWhy(why) {
     why.quotes.length ? el("ul", { class: "quotes" }, why.quotes.map((quote) => el("li", {}, el("blockquote", {},
       el("span", { class: "said" }, `“${quote.text}”`), quote.english ? ["\n", `In English: “${quote.english}”`] : null, "\n", el("span", { class: "small muted" }, quote.call))))) : null,
     why.calls.length ? el("p", { class: "small muted", style: "margin-top: var(--space-2)" }, `Calls behind this theme: ${why.calls.join(", ")}`) : null);
+}
+
+// What the draft uses and where (D-51): each item a part cites, by group, with its source and the parts that cite it.
+function renderUsed(used) {
+  $("count-used").textContent = used.length ? `(${used.length})` : "";
+  if (!used.length) { fill($("used"), el("p", { class: "muted" }, "The draft cites nothing.")); return; }
+  const groups = [...new Set(used.map((item) => item.group))];
+  fill($("used"), el("div", { class: "used" }, groups.map((group) => [el("h3", {}, group),
+    el("ul", { class: "plain-list" }, used.filter((item) => item.group === group).map((item) => el("li", {},
+      el("b", {}, capitalised(item.label)), item.file ? el("span", { class: "small muted" }, ` · ${item.file}`) : null,
+      item.quote ? el("div", { class: "quote small" }, `“${item.quote}”`) : null,
+      el("div", { class: "small" }, `Used in: ${item.used_in.join(", ")}`))))])));
 }
 
 function renderIgnored(ignored) {
@@ -1408,7 +1403,6 @@ $("rewrite").addEventListener("click", rewrite);
 $("run-files-input").addEventListener("change", () => { addFiles(lists.run, $("run-files-input")); drawRunFiles(state.pack); });
 $("step-back").addEventListener("click", () => goStep(stepBefore(state.step)));
 $("step-next").addEventListener("click", () => moveOn());
-$("read-now-button").addEventListener("click", readChanges);
 $("approvals-refresh").addEventListener("click", () => { if (state.texts && !state.reading) recheck(); loadApprovals(); });
 fill($("refresh-icon"), icon("refresh"));
 $("start-form").addEventListener("submit", startRun);

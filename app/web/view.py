@@ -155,6 +155,7 @@ def pack_view(pack: ReviewPack) -> dict[str, Any]:
         "angles": [_angle(angle, pack) for angle in pack.angles],
         "why_angle": _why_angle(pack),
         "draft": _draft(pack.draft, pack.source_texts, claim_places(pack)) if pack.draft else None,
+        "used": used(pack),
         "limits": {
             "subject": rules.subject_max_chars if rules else None,
             "preview": rules.preview_max_chars if rules else None,
@@ -249,6 +250,52 @@ def _draft(draft: Draft, source_texts: list[SourceText], places: dict[str, str])
         "cta_url": draft.cta_url,
         "sign_off": draft.sign_off,
     }
+
+
+USED_GROUPS = ["Proof points", "Key messages", "Blog sections", "Other sections", "Calls"]
+
+
+def used(pack: ReviewPack) -> list[dict[str, Any]]:
+    """What the draft uses and where (D-51): each item a part cites, once, by group (`USED_GROUPS`), with its label,
+    the start of its text, the file it comes from and the parts that cite it ("Subject", "Sentence 2"), in the order
+    the draft first cites it. Built from each part's sources as the run wrote them."""
+    if pack.draft is None:
+        return []
+    texts = {text.id: text for text in pack.source_texts}
+    places = claim_places(pack)
+    claims = pack.knowledge.claims if pack.knowledge else None
+    key_messages = {item.id for item in claims.key_messages} if claims else set()
+    files = {asset.role: asset.file_name for asset in reversed(pack.assets)}  # the first file of each role
+    draft = pack.draft
+    parts = [("subject", None, draft.subject), ("preview", None, draft.preview)]
+    parts += [("body", index, sentence) for index, sentence in enumerate(draft.body)] + [("cta", None, draft.cta)]
+    items: dict[str, dict[str, Any]] = {}
+    for name, index, part in parts:
+        for source_id in dict.fromkeys([*part.source_ids, *part.proof_point_ids]):
+            text = texts.get(source_id)
+            if source_id not in items:
+                view = source_view(source_id, text, places)
+                if source_id in key_messages:
+                    group, role = "Key messages", AssetRole.BRIEF
+                elif text is not None and text.kind == "proof_point":
+                    group, role = "Proof points", AssetRole.BRIEF
+                elif text is not None and text.kind == "call":
+                    group, role = "Calls", text.role
+                elif text is not None and text.role is AssetRole.BLOG_POST:
+                    group, role = "Blog sections", text.role
+                else:
+                    group, role = "Other sections", text.role if text else None
+                items[source_id] = {
+                    "group": group,
+                    "label": view["label"],
+                    "quote": _cut(" ".join(view["text"].split()), 140),
+                    "file": files.get(role, "") if role else "",
+                    "used_in": [],
+                }
+            where = part_label(name, index)
+            if where not in items[source_id]["used_in"]:
+                items[source_id]["used_in"].append(where)
+    return sorted(items.values(), key=lambda item: USED_GROUPS.index(item["group"]))
 
 
 def claim_places(pack: ReviewPack | None) -> dict[str, str]:
@@ -369,7 +416,9 @@ def checks_view(
     configuration (`config`), a claim whose owner matches no team, or is the team that owns the `app`, is marked
     (`no_team`, D-49): it can be neither sent nor decided, and a request for it stored before then waits on no one.
     `to_send` holds the sentences to send for approval: the amber claims of one sentence that share an owner, not
-    sent yet, go with one Ask (D-50). `counts` counts the checks by colour, except amber, counted in sentences."""
+    sent yet, go with one Ask (D-50). `counts` counts the checks by colour, except amber, counted in sentences.
+    The checks panel reads `rows`, what stands before approval by sentence, `worth_a_look`, the warnings, and
+    `passed` (D-51)."""
     by_check = _requests_of(result, requests, draft)
     blocking = result.blocking(approved)
     blocking_ids = {check.id for check in blocking}
@@ -398,9 +447,86 @@ def checks_view(
         "counts": {status.value: counts[status.value] for status in CheckStatus},
         "blocked": bool(blocking),
         "to_send": to_send(blocking, by_check, frozenset(no_team), draft),
+        "rows": rows(shown),
+        "worth_a_look": [view for view in shown if view["status"] == "warning" and not view["changed"]],  # the AI
+        # check's state says what changed (D-51)
+        "passed": [view for view in shown if view["status"] == "green"],
         "approve_label": approve_label(blocking, by_check, frozenset(no_team)),
         "blocking_reasons": blocking_reasons(blocking, by_check, frozenset(no_team)),
     }
+
+
+# A row's state, in the order one wins over another: what must change, then a rejection, then a claim no team can
+# approve, then one to send, then one waiting (D-51). Each with the action the row offers.
+ROW_STATES = {
+    "must_change": "show",
+    "rejected": "show",
+    "no_team": "show",
+    "needs_approval": "ask",
+    "waiting": "",
+}
+
+
+def rows(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What stands before approval, one row per sentence in reading order (D-51): its state in plain words, its
+    findings each in one line marked "AI" or "Code" (the same words found for several numbers of one proof point are
+    one line, with their spans), and the one action that applies: "ask" with the claims one Ask sends, "show" to
+    rewrite it, or none while it waits."""
+    by_part: dict[tuple[str, int], list[dict[str, Any]]] = {}
+    for view in views:
+        if view["blocks"]:
+            by_part.setdefault((view["part"], view["index"] or 0), []).append(view)
+    entries = []
+    for (part, _index), found in sorted(by_part.items(), key=lambda item: (PART_ORDER.index(item[0][0]), item[0][1])):
+        ambers = [view for view in found if view["status"] == "amber"]
+        requests = [view["request"] for view in ambers if view["request"]]
+        rejected = next((request for request in requests if request["status"] == "rejected"), None)
+        stuck = next((view for view in ambers if view["no_team"]), None)
+        askable = [view["id"] for view in ambers if view["can_ask"]]
+        owner = next((request["owner"] for request in requests), "") or next(
+            (view["approver"] for view in ambers if view["approver"]), "the brief's owner"
+        )
+        if any(view["status"] == "red" for view in found):
+            state, words, why = "must_change", "Must change", ""
+        elif rejected:
+            state, words, why = "rejected", f"Rejected by {rejected['owner']}", rejected["note"]
+        elif stuck:
+            state, words, why = "no_team", "No team can approve this", stuck["next_step"]
+        elif askable:
+            state, words, why = "needs_approval", f"Needs {owner}'s approval", ""
+        else:
+            state, words, why = "waiting", f"Waiting on {owner}", ""
+        entries.append(
+            {
+                "part": part,
+                "index": found[0]["index"],
+                "part_label": found[0]["part_label"],
+                "state": state,
+                "state_words": words,
+                "why": why,
+                "owner": owner,
+                "action": ROW_STATES[state],
+                "check_ids": askable,
+                "findings": _lines(found),
+            }
+        )
+    return entries
+
+
+def _lines(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A row's findings, one line each, marked by who found it: "AI" for the second read's claims, "Code" for every
+    other check. Findings with the same words are one line, with every span they were found on."""
+    lines: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for view in views:
+        by = view["by"]
+        line = lines.setdefault(
+            (by, view["status"], view["reason"]),
+            {"by": by, "status": view["status"], "words": view["reason"], "spans": [], "check_ids": []},
+        )
+        if view["span"] and view["span"] not in line["spans"]:
+            line["spans"].append(view["span"])
+        line["check_ids"].append(view["id"])
+    return list(lines.values())
 
 
 def to_send(
@@ -581,6 +707,9 @@ def _check(check: Check, request: ApprovalRequest | None, blocks: bool, no_team:
         "blocks": blocks,
         "can_ask": check.status is CheckStatus.AMBER and request is None and not no_team,
         "no_team": bool(no_team),
+        # who found it, "AI" (the second read) or "Code", and whether it only says the part changed since (D-45, D-51)
+        "by": "AI" if check.requirement == "FR-33" and check.status is CheckStatus.AMBER else "Code",
+        "changed": check.requirement == "FR-33" and check.status is CheckStatus.WARNING,
         "request": (_request(request) | ({"words": NO_TEAM_WORDS} if no_team else {})) if request else None,
     }
 
