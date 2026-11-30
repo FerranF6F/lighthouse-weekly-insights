@@ -377,7 +377,7 @@ from the internet at run time. Acceptance: no requirement id appears on a render
 | FR-08 | W0 (data wrapper), W1.2 (code layer), W2.2 (model flag), W3.1 (removal before drafting), W3.5b (code layer in every document), W3.5c (knowledge step flag) | built (W0, W1.2, W2.2, W3.1, W3.5b, W3.5c) |
 | FR-09, FR-10, FR-11, FR-32 | W2.2 (every reply visible in W3.5c; routing in W4.2) | built (W2.2, W3.5c: every reply visible, W4.2: routing) |
 | FR-12, FR-13, FR-14, FR-33 | W2.3 (FR-13's reference check in W1.3; angle choice and the second read at approval in W3.2; the read on moving on in W4.0, D-45, D-47) | built (W1.3, W2.3, W3.1, W3.2, W4.0) |
-| FR-15, FR-16, FR-17, FR-18, FR-19, FR-21 | W1.3 (FR-17 roadmap phrases in W3.5a) | built (W1.3, W3.5a: FR-17 roadmap phrasings) |
+| FR-15, FR-16, FR-17, FR-18, FR-19, FR-21 | W1.3 (FR-17 roadmap phrases in W3.5a; FR-15 warnings and FR-16 limits in other words in W4.0, D-50) | built (W1.3, W3.5a: FR-17 roadmap phrasings, W4.0: D-50) |
 | FR-20 | W1.3 (re-check), W3.2 (blocking), W3.5a (overdue source warning), W4.0 (a changed sentence not yet read, D-45) | built (W1.3, W3.1, W3.2, W3.5a: overdue source warning, W4.0: changed sentences) |
 | FR-22, FR-23 | W3.2, W4.0 (the steps and the Emails list of D-43, D-44, D-46) | built (W3.2, W4.0: a wizard of four steps, one email a week, files added and removed) |
 | FR-24 | W3.2 (request), W4.3 (inbox), W4.0 (no team approves its own claims, D-49) | built (W3.2, W4.3, W4.0) |
