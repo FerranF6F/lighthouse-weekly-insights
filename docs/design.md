@@ -325,8 +325,9 @@ ISO 8601. Every list is ordered as the page shows it.
   out that is not in the base is a 400. `GET /api/setup` lists each sample's `files`.
 - `POST /api/runs/{run_id}/read` (W4.0, D-45): takes the draft's texts and has the model read them against the
   brief, as at approval, storing its flags; it approves nothing. `{"read": true, "checks"}`, or 503 with `{"read":
-  false, "message", "checks"}` when the model cannot run. What was read is recorded by run, draft and part
-  (`second_reads`), so another angle starts unread, and approval reads again only the parts changed since.
+  false, "message", "checks"}` when the model cannot run. What was read is recorded per draft written and part, so
+  a new draft starts unread, even with the same texts; approval reads again any draft that differs from the generated
+  one (D-47).
 - Every checks view gives `changed`, the number of parts the second read has not read, and each such part a
   warning that never shows as passing and blocks nothing.
 - `POST /api/approvals/{id}/decision` (W4.3, D-46): `{"status": "approved" | "rejected", "note"}`. The note is
