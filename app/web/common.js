@@ -381,7 +381,7 @@ function drawApps(team) {
   };
   fill($("shell-apps"), ...shown.map((app) => el("li", {},
     el("a", { href: href(app), "aria-current": app.id === shell.app ? "page" : null, id: `nav-${app.id}`, title: appName(app.id) },
-      icon(app.icon), el("span", { class: "nav-label" }, appName(app.id)), el("span", { class: "nav-count", id: `count-${app.id}`, hidden: true })))));
+      icon(app.icon), el("span", { class: "nav-label" }, appName(app.id)), el("span", { class: "nav-count", id: `nav-count-${app.id}`, hidden: true })))));
   $("shell-home").href = team ? withTeam("/my-work") : "/my-work";
   if (team) refreshCounts();
 }
@@ -399,7 +399,7 @@ async function refreshCounts() {
   const waiting = work ? work.for_you.length + (own ? 1 : 0) : 0;
   const counts = { approvals, signals: own, my_work: waiting };
   for (const [id, words] of [["approvals", "claim to approve|claims to approve"], ["signals", "signal|signals"], ["my_work", "thing waiting|things waiting"]]) {
-    const badge = $(`count-${id}`);
+    const badge = $(`nav-count-${id}`);  // "nav-": a page's own counts are named count-…
     if (!badge) continue;
     const [one, more] = words.split("|");
     fill(badge, counts[id] ? [el("span", { class: "visually-hidden" }, ", "), String(counts[id]), el("span", { class: "visually-hidden" }, ` ${counts[id] === 1 ? one : more}`)] : null);
