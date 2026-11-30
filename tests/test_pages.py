@@ -964,15 +964,20 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
             side_by_side = (
                 "(() => { const draft = document.getElementById('draft-panel').getBoundingClientRect();"
                 " const side = document.querySelector('.side').getBoundingClientRect();"
-                " return [side.left >= draft.right, document.documentElement.scrollWidth <= innerWidth]; })()"
+                " const tabs = document.querySelector('.review-card .tabs');"
+                " return [side.left >= draft.right, document.documentElement.scrollWidth <= innerWidth,"
+                " tabs.scrollWidth <= tabs.clientWidth]; })()"
             )
-            for width in (1280, 1440):  # with the sidebar open, the draft and its checks stay side by side
+            for width in (
+                1280,
+                1440,
+            ):  # with the sidebar open: the draft and its checks side by side, its tabs on one line
                 call("Emulation.setDeviceMetricsOverride", width=width, height=1000, deviceScaleFactor=1, mobile=False)
                 call("Page.navigate", url="about:blank")
                 call("Page.navigate", url=f"{base}/#run={run_id}&folder=sample:kit&team=demand_generation")
                 rendered(call)
                 result = call("Runtime.evaluate", expression=side_by_side, returnByValue=True)["result"]["value"]
-                assert result == [True, True], width
+                assert result == [True, True, True], width
     finally:
         browser.terminate()
         browser.wait(10)

@@ -35,14 +35,16 @@
   #start, #progress, #banners:not(:empty), #needs-you:not(:empty), #export { margin-bottom: var(--space-3); }
 
   /* the review: the draft, and the checks beside it */
-  .review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); gap: var(--space-4); align-items: start; }
+  .review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 340px); gap: var(--space-4); align-items: start; }
   .review > .side { position: sticky; top: var(--space-3); max-height: calc(100vh - 2 * var(--space-3)); overflow: auto; }
   @media (max-width: 1199px) {  /* below this, with the sidebar open, the draft and the checks no longer fit side by side */
     .review { grid-template-columns: minmax(0, 1fr); }
     .review > .side { position: static; max-height: none; overflow: visible; order: -1; }
   }
   .review-card { overflow: hidden; }
-  .review-card .tabs { align-items: center; }
+  /* the card's tabs stay on one line: a narrow window scrolls them sideways, and the arrow keys move between them */
+  .review-card .tabs { align-items: center; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding: 0 6px; }
+  .review-card .tabs [role=tab] { padding-left: 8px; padding-right: 8px; font-size: 13px; white-space: nowrap; flex: none; }
   .edit-hint { align-self: flex-end; margin: 0 0 -6px; font-size: 12.5px; color: var(--muted); }
   .angle-line { display: flex; gap: var(--space-1) var(--space-3); align-items: baseline; flex-wrap: wrap; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--stroke); }
   .angle-line .label { margin: 0; color: var(--muted); font-weight: 400; }
