@@ -423,8 +423,8 @@ def test_fr28_the_sources_page_lists_every_source_of_the_latest_run(kit, page):
 def test_fr28_every_source_has_the_fields_agreed_with_the_page(page):
     agreed = {
         "role", "file_name", "title", "version", "last_updated", "owner", "owner_team", "owner_team_name",
-        "owner_from", "review_rhythm", "status", "status_words", "next_review", "notes", "used_by", "run_id",
-        "apps", "own", "own_words",  # which apps by id, and whether it is the team's (D-48)
+        "owner_from", "review_rhythm", "status", "status_words", "next_review", "notes", "run_id",
+        "apps", "own", "own_words",  # the apps that use it, and whether it is the team's (D-48)
     }  # fmt: skip
 
     assert set(page) == {"as_of", "sources"}
@@ -436,7 +436,7 @@ def test_fr28_the_brief_is_overdue_and_used_by_weekly_insights(page):
 
     assert (brief["status"], brief["next_review"], brief["last_updated"]) == ("overdue", "2026-11-14", "2026-08-14")
     assert brief["status_words"] == "Overdue: its quarterly review was due on 14 November 2026."
-    assert brief["used_by"] == ["Weekly Insights"]
+    assert brief["apps"] == [{"id": "weekly_email", "name": "Weekly Insights"}]
     assert (brief["owner"], brief["owner_from"], brief["version"]) == ("PMM Independents", "asset", "2.3")
     assert (brief["owner_team"], brief["owner_team_name"]) == ("product_marketing", "Product Marketing")
 
@@ -561,7 +561,9 @@ def test_fr28_the_list_holds_the_latest_run_of_each_app_and_every_app_that_reads
 
     page = listed_after(two_apps_settings(tmp_path), runs)
 
-    listed = {source["file_name"]: (source["used_by"], source["run_id"]) for source in page["sources"]}
+    listed = {
+        source["file_name"]: ([app["name"] for app in source["apps"]], source["run_id"]) for source in page["sources"]
+    }
     assert listed == {
         "guide.docx": (["handbook (an app the teams configuration does not name)"], "handbook"),
         "brief.docx": (["Newsletter", "Weekly Insights"], "newsletter"),  # one entry, as the newest run saw it

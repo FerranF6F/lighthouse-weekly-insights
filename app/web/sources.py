@@ -121,8 +121,8 @@ def routes(settings: Settings) -> APIRouter:
 
 def source_view(entry: LatestSource, config: TeamsConfig, viewer: Team | None = None) -> dict[str, Any]:
     """One source as the sources page shows it: its owner and the owner's team ("" when it matches none), its
-    status in plain words, and the apps that read it, by name (`used_by`) and with their ids (`apps`); an app the
-    teams configuration does not name is shown by its id, with a note. `own` says whether it is the viewing team's,
+    status in plain words, and the apps that read it (`apps`, each with its id and name); an app the teams
+    configuration does not name is shown by its id, with a note. `own` says whether it is the viewing team's,
     and `own_words` why, when the source names no owner of a team."""
     source = entry.source
     team = teams.team_for_owner(source.owner, config)
@@ -145,7 +145,6 @@ def source_view(entry: LatestSource, config: TeamsConfig, viewer: Team | None = 
         "status_words": status_words(source, review),
         "next_review": review.isoformat() if review else None,
         "notes": source.notes,
-        "used_by": names,
         "apps": [{"id": app, "name": name} for app, name in zip(source.used_by, names, strict=True)],
         "own": own,
         "own_words": own_words,

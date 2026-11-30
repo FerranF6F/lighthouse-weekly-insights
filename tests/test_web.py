@@ -836,8 +836,7 @@ def test_fr30_the_inbox_says_who_asked_for_which_run_and_when(client):
         "note": "",
         "as_of": KIT_AS_OF.isoformat(),
         "subject": example_draft().subject.text,
-        "link": "/#run=run-1",
-    }
+    }  # no link: the team that decides here does not use the email app (D-48)
     assert re.fullmatch(r"\d{1,2} [A-Z][a-z]+ \d{4} at \d\d:\d\d UTC", item["asked"])
     assert listed["owners"] == [BRIEF_OWNER]
 

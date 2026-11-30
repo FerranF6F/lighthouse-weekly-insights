@@ -17,7 +17,6 @@ from __future__ import annotations
 import datetime as dt
 from pathlib import Path
 from typing import Annotated, Any, Literal
-from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
@@ -139,7 +138,6 @@ def request_view(
             else "The run that asked for this approval was not found, so its sources cannot be shown.",
             "as_of": pack.run.as_of.isoformat() if pack else "",
             "subject": pack.draft.subject.text if pack and pack.draft else "",
-            "link": f"/#run={quote(request.run_id, safe='')}",
         },
     }
 
