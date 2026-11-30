@@ -140,7 +140,8 @@ def _words(count: int) -> str:
 def _proof_points(draft: Draft, required: int | None, proof_points: list[ProofPoint]) -> list[Check]:
     """The register's proof points whose approved wording the draft keeps verbatim, its final period aside (the same
     test FR-16 uses for green), counted once each. Declaring an id does not count: a part can cite a proof point
-    without using it, or use one without citing it."""
+    without using it, or use one without citing it. The check quotes nothing from the draft: it names the proof points
+    it counted in its reason, so its span stays empty."""
     if required is None:
         return []
     parts = cited_parts(draft)
@@ -149,15 +150,15 @@ def _proof_points(draft: Draft, required: int | None, proof_points: list[ProofPo
         for place, pp in enumerate(proof_points, 1)
         if any(is_verbatim(pp.wording.strip().removesuffix("."), part.text) for part in parts)
     ]
-    count, span = len(used), ", ".join(used)
+    count, names = len(used), ", ".join(used)
     whole = whole_draft(draft)
     plural = "proof point" if count == 1 else "proof points"
     if count == required:
-        reason = f"{count} {plural}, as the rules ask: {span}." if span else "No proof point, as the rules ask."
-        return [make_check(whole, "FR-15", "proof points", GREEN, span, reason)]
-    reason = f"The draft uses {count} {plural}" + (f": {span}" if span else "") + f"; the rules ask for {required}."
+        reason = f"{count} {plural}, as the rules ask: {names}." if names else "No proof point, as the rules ask."
+        return [make_check(whole, "FR-15", "proof points", GREEN, "", reason)]
+    reason = f"The draft uses {count} {plural}" + (f": {names}" if names else "") + f"; the rules ask for {required}."
     next_step = "Keep only the strongest proof point." if count > required else "Add an approved proof point."
-    return [make_check(whole, "FR-15", "proof points", RED, span, reason, next_step)]
+    return [make_check(whole, "FR-15", "proof points", RED, "", reason, next_step)]
 
 
 def _button(button: Part, starts_with_verb: bool) -> list[Check]:
