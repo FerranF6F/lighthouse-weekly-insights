@@ -535,7 +535,8 @@ function stepOfRun() {
   if (pack.approved_at) return 4;
   const checks = (state.checks && state.checks.checks) || [];
   const amber = checks.filter((check) => check.status === "amber");
-  if (checks.some((check) => check.status === "red") || amber.some((check) => !check.request || check.request.status !== "pending")) return 2;
+  // A claim no team can approve (D-49) waits on no one: only a rewrite, in the draft, clears it.
+  if (checks.some((check) => check.status === "red") || amber.some((check) => !check.request || check.request.status !== "pending" || check.no_team)) return 2;
   return amber.length ? 3 : 4;
 }
 
@@ -1200,27 +1201,34 @@ async function loadApprovals() {
   }
 }
 
+// Where a sentence stands: waiting while one of its claims waits on a team; "no_team" when what is left waits on no
+// one, because its owner matches no team (D-49); otherwise rejected, approved or closed.
 function standingOf(group) {
   const statuses = group.map((request) => request.status);
-  if (statuses.includes("pending")) return "pending";
+  if (group.some((request) => request.status === "pending" && !request.no_team)) return "pending";
+  if (statuses.includes("pending")) return "no_team";
   return statuses.includes("rejected") ? "rejected" : statuses.includes("approved") ? "approved" : "closed";
 }
 
 function drawApprovals(groups) {
   const count = (status) => groups.filter((group) => standingOf(group) === status).length;
   const waiting = count("pending");
+  const stuck = count("no_team");
   const rejected = count("rejected");
+  const back = () => el("button", { type: "button", class: "action", onclick: () => goStep(2) }, "Back to the draft", icon("arrow"));
   fill($("approvals-summary"), !groups.length ? el("p", { class: "muted" }, "No sentence of this draft was sent for approval.")
     : waiting ? callout("amber", `${counted(waiting, "sentence waits", "sentences wait")} for a decision.`, "This page checks again when you come back to it.")
-    : rejected ? callout("red", `${counted(rejected, "sentence was", "sentences were")} rejected.`, "Rewrite or remove it in the draft, then send it again.",
-      el("button", { type: "button", class: "action", onclick: () => goStep(2) }, "Back to the draft", icon("arrow")))
+    : stuck ? callout("amber", `${counted(stuck, "sentence", "sentences")} no team can approve.`, "Rewrite it in the draft so that it claims only what the brief approves.", back())
+    : rejected ? callout("red", `${counted(rejected, "sentence was", "sentences were")} rejected.`, "Rewrite or remove it in the draft, then send it again.", back())
     : callout("green", "Every sentence is approved.", "Next: approve and export."));
   fill($("approvals-list"), groups.map((group) => {
     const note = (group.find((request) => request.status === "rejected" && request.note) || {}).note;
-    const place = standingOf(group) === "rejected" ? partWithText(group[0].sentence) : null;
-    return el("li", {}, chip("request", standingOf(group)),
+    const standing = standingOf(group);
+    const place = standing === "rejected" || standing === "no_team" ? partWithText(group[0].sentence) : null;
+    return el("li", {}, standing === "no_team" ? chip("check", "amber", "No team") : chip("request", standing),
       el("div", { class: "what" }, el("p", { class: "said" }, group[0].sentence),
         el("p", { class: "small muted" }, `For ${group[0].owner} · asked on ${group[0].asked}`, group[0].decided ? ` · ${group[0].decided}` : ""),
+        standing === "no_team" ? el("p", { class: "small" }, "No team can approve this; rewrite it.") : null,
         note ? el("p", { class: "note small" }, el("b", {}, "Their note: "), `“${note}”`) : null,
         place ? el("button", { type: "button", class: "action small", onclick: () => { goStep(2); focusPart(place[0], place[1]); } }, "Show in the draft", icon("arrow")) : null));
   }));

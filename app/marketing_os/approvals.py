@@ -11,7 +11,8 @@ id changes with any edit to its sentence, so an approved claim opens again as so
 even from another place in the draft; a rewritten sentence is a new claim. A rewrite leaves the request for the old
 sentence pending: nothing withdraws it until its run is approved, which closes it (`is_closed`). A rejection can say
 why, or the wording its owner would accept, in one line (`note`, D-46); a table written before notes existed gets
-the column added the first time it is opened, so its rows keep working.
+the column added the first time it is opened, so its rows keep working. A claim whose owner matches no team cannot
+be sent: the team that writes the email would approve its own claim (D-49, `no_team_reason`).
 """
 
 from __future__ import annotations
@@ -25,8 +26,8 @@ from contextlib import closing
 from typing import Literal
 
 from ..config import Settings
-from ..contracts import ApprovalRequest, Check, CheckStatus, RunRecord
-from . import runs
+from ..contracts import ApprovalRequest, Check, CheckStatus, RunRecord, TeamsConfig
+from . import runs, teams
 from .store import connect
 
 TABLE = "approval_requests"
@@ -35,18 +36,56 @@ _COLUMNS = (
 )
 NOTE_LIMIT = 200  # characters: a rejection's note is one line
 CLOSED_WORDS = "Closed: the run was approved without this sentence, so nothing waits on this decision."
+NO_TEAM_WORDS = "No team can approve this; rewrite it."  # a request stored before D-49 whose owner is no team
+TEAMS_UNREADABLE = (
+    "The teams configuration could not be read, so no team can be asked to approve this claim now. Ask whoever runs "
+    "the app."
+)
+
+
+def no_team_reason(owner: str, config: TeamsConfig) -> str:
+    """Why a claim whose owner (the brief's) is `owner` cannot be sent for approval, in plain words with what to do,
+    or "" when a team approves it (D-49). An owner that matches no team would leave the approval to the team that
+    writes the email, which would approve its own claim. The brief's own owner wins over the sources configuration
+    (FR-04), so a brief that names one is fixed in the teams configuration, and one that names none in the sources
+    configuration."""
+    if teams.team_for_owner(owner, config) is not None:
+        return ""
+    rewrite = "Rewrite the sentence so that it claims only what the brief approves"
+    if owner.strip():
+        return (
+            f"No team can approve this: the brief's owner, {owner.strip()}, matches no team. {rewrite}, or add "
+            f"{owner.strip()} to a team's owner names in config/teams.toml."
+        )
+    return f"No team can approve this: the brief names no owner. {rewrite}, or name its owner in config/sources.toml."
 
 
 def request_approval(
-    run_id: str, check: Check, sentence: str, source_ids: list[str], *, requested_by: str, settings: Settings
+    run_id: str,
+    check: Check,
+    sentence: str,
+    source_ids: list[str],
+    *,
+    requested_by: str,
+    settings: Settings,
+    config: TeamsConfig | None = None,
 ) -> ApprovalRequest:
     """Store a request to the check's approver to approve one exact sentence, and return it. The claim is the check's
     span. Asking again for the same claim of the same run returns the request already made, pending or approved.
-    Raises ValueError for a check that is not an amber claim, because only an amber claim waits on its owner, and when
-    the owner already rejected the same claim in the same sentence in this run, wherever the sentence now stands in
-    the draft: asking again never reopens a rejection; a rewritten sentence is a new claim."""
+    Raises ValueError for a check that is not an amber claim, because only an amber claim waits on its owner; for a
+    claim whose owner matches no team, which no team may approve (D-49, `no_team_reason`; `config` is the teams
+    configuration, read from `settings` when not given); and when the owner already rejected the same claim in the
+    same sentence in this run, wherever the sentence now stands in the draft: asking again never reopens a rejection;
+    a rewritten sentence is a new claim."""
     if check.status is not CheckStatus.AMBER:
         raise ValueError("Only a claim waiting on its owner (amber) can be sent for approval.")
+    try:
+        config = config or teams.load_teams(settings)
+    except (OSError, ValueError) as error:  # a missing or unreadable file, bad TOML, or no team in it
+        raise ValueError(TEAMS_UNREADABLE) from error
+    reason = no_team_reason(check.approver, config)
+    if reason:
+        raise ValueError(reason)
     request = ApprovalRequest(
         id=hashlib.sha256(f"{run_id}\x1f{check.id}".encode()).hexdigest()[:16],
         run_id=run_id,

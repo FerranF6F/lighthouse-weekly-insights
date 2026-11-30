@@ -66,6 +66,7 @@ from .checks_kit import (
     transcript_id,
 )
 from .conftest import KIT_AS_OF, KIT_DIR, fast_settings
+from .os_helpers import stored_before_d49, teams_without_the_brief_owner
 
 DRAFT_READY = dt.datetime(2026, 11, 27, 9, 0, tzinfo=dt.UTC)
 SECOND_READ_SENTENCE = "Your bookings will go up."
@@ -1243,6 +1244,53 @@ def test_fr33_approval_reads_a_changed_draft_again_even_when_moving_on_read_the_
     assert blocked.status_code == 503 and blocked.json()["approved"] is False  # no read, no approval
     assert approved.status_code == 200 and approved.json()["approved"] is True
     assert len(backend.approval_drafts) == read_so_far + 2  # read again each time, the same words or not
+
+
+@pytest.fixture
+def unowned(backend, tmp_path) -> tuple[TestClient, Any]:
+    """The review screen on teams in which the brief's owner matches no team (D-49), and its settings."""
+    week = tmp_path / "week"
+    week.mkdir()
+    teams = teams_without_the_brief_owner(tmp_path)
+    settings = fast_settings(data_dir=tmp_path / "data", sample_folders=(week,), cta_url=LINK, teams_config=teams)
+    return TestClient(create_app(settings)), settings
+
+
+def test_fr24_a_claim_whose_owner_matches_no_team_stays_amber_offers_no_ask_and_cannot_be_sent(unowned):
+    client, settings = unowned
+    screen = start(client)
+    claim = next(check for check in screen["checks"]["checks"] if check["status"] == "amber" and check["blocks"])
+
+    asked = client.post("/api/runs/run-1/ask", json={"check_id": claim["id"], "texts": texts()})
+    after = client.post("/api/runs/run-1/check", json=texts()).json()
+
+    reason = f"No team can approve this: the brief's owner, {BRIEF_OWNER}, matches no team. Rewrite the sentence"
+    assert claim["approver"] == BRIEF_OWNER and (claim["can_ask"], claim["no_team"]) == (False, True)  # no Ask
+    assert claim["next_step"].startswith(reason)  # rewrite it, or name the owner
+    assert asked.status_code == 409 and asked.json()["detail"].startswith(reason)  # the server refuses one
+    still = next(check for check in after["checks"] if check["id"] == claim["id"])
+    assert (still["status"], still["can_ask"], still["request"]) == ("amber", False, None)  # it stays amber
+    assert after["blocked"] and any("no team can approve: rewrite" in why for why in after["blocking_reasons"])
+    assert approvals.inbox(settings) == []
+
+
+def test_fr24_a_request_stored_before_d49_whose_owner_is_no_team_asks_for_a_rewrite(unowned, monkeypatch):
+    client, _settings = unowned
+    screen = start(client)
+    claim_id = amber_id(screen["checks"])
+    with stored_before_d49(monkeypatch):  # what an older state file may hold
+        ask_owner(client, "run-1", claim_id)
+
+    checks = client.get("/api/runs/run-1").json()["checks"]
+    (request,) = inbox(client, decided="true")["requests"]
+
+    claim = next(check for check in checks["checks"] if check["id"] == claim_id)
+    assert (claim["status"], claim["no_team"], claim["request"]["words"]) == (
+        "amber",
+        True,
+        "No team can approve this; rewrite it.",
+    )
+    assert request["no_team"] is True  # the approvals step shows it as one to rewrite, waiting on no one
 
 
 def test_fr30_a_rejection_with_a_note_shows_the_note_to_the_email_owner_with_the_sentence(client):

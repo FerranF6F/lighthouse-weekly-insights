@@ -34,7 +34,7 @@ from app.weekly_email.pipeline import run_week
 
 from .checks_kit import BRIEF_OWNER
 from .conftest import KIT_AS_OF, KIT_DIR, fast_settings
-from .os_helpers import with_outside_team
+from .os_helpers import stored_before_d49, with_outside_team
 
 STARTED = dt.datetime(2026, 11, 27, 9, 0, tzinfo=dt.UTC)
 KIT_OWNERS = {  # the owner of each source of the kit, as its brief and config/sources.toml name them
@@ -540,13 +540,17 @@ def test_fr27_each_for_you_count_is_what_its_link_opens_in_the_inbox(client, set
     assert sum(entry["count"] for entry in for_you) == 5  # no sentence counted twice
 
 
-def test_fr27_an_unmatched_owner_waits_on_the_email_owner_team_not_on_pmm(client, settings):
+def test_fr27_a_request_whose_owner_is_no_team_waits_on_no_one(client, settings, monkeypatch):
     store_run(settings)
-    ask(settings, "Lifecycle Marketing", claim="Approval mode")
-    ask(settings, "", claim="Rate alerts")
+    with stored_before_d49(monkeypatch):  # such a claim can no longer be sent (D-49); an older file may hold one
+        ask(settings, "Lifecycle Marketing", claim="Approval mode")
+        ask(settings, "", claim="Rate alerts")
 
-    assert my_work(client, "product_marketing")["for_you"] == []
-    assert [entry["count"] for entry in my_work(client, "demand_generation")["for_you"]] == [1, 1]
+    demand, pmm = my_work(client, "demand_generation"), my_work(client, "product_marketing")
+
+    assert demand["for_you"] == [] and pmm["for_you"] == []  # no link to an inbox Demand Generation does not use
+    (item,) = demand["items"]
+    assert (item["status"], item["waiting_on"]) == ("draft_ready", [])  # the run's approvals step asks for a rewrite
 
 
 def test_fr27_requests_of_every_run_wait_on_the_owner(client, settings):
@@ -561,60 +565,6 @@ def test_fr27_requests_of_every_run_wait_on_the_owner(client, settings):
         2,
         "2 sentences to approve for PMM Independents",
     )  # one sentence, two runs
-
-
-def test_fr27_an_owner_that_matches_no_team_goes_to_the_email_owner_team_with_a_note(client, settings):
-    store_run(settings)
-    ask(settings, "Lifecycle Marketing", claim="Approval mode")
-    ask(settings, "", claim="Rate alerts")  # a brief that names no owner
-
-    work = my_work(client, "demand_generation")
-    (item,) = work["items"]
-
-    assert item["waiting_on"] == [
-        {
-            "team": "demand_generation",
-            "team_name": "Demand Generation",
-            "what": "1 approval for Lifecycle Marketing (no team matches this owner)",
-            "count": 1,
-        },
-        {
-            "team": "demand_generation",
-            "team_name": "Demand Generation",
-            "what": "1 approval (no owner is named)",
-            "count": 1,
-        },
-    ]
-    unmatched, unnamed = work["for_you"]
-    assert unmatched == {
-        "kind": "approval",
-        "count": 1,
-        "words": "1 sentence to approve for Lifecycle Marketing (no team matches this owner)",
-        "link": "/inbox#owner=Lifecycle%20Marketing",
-    }
-    assert [request["claim"] for request in opened_by(client, unmatched["link"])] == ["Approval mode"]
-    assert unnamed == {
-        "kind": "approval",
-        "count": 1,
-        "words": "1 sentence to approve (no owner is named): the inbox shows it among every owner's requests",
-        "link": "/inbox",
-    }
-    assert "Rate alerts" in [request["claim"] for request in opened_by(client, unnamed["link"])]
-
-
-def test_fr27_the_same_unmatched_owner_in_other_case_waits_once(client, settings):
-    store_run(settings)
-    ask(settings, "Lifecycle Marketing", claim="Approval mode")
-    ask(settings, " lifecycle marketing", claim="Rate alerts")
-
-    work = my_work(client)
-    (item,) = work["items"]
-    (entry,) = work["for_you"]
-
-    assert [(wait["what"], wait["count"]) for wait in item["waiting_on"]] == [
-        ("2 approvals for Lifecycle Marketing (no team matches this owner)", 2)
-    ]
-    assert (entry["count"], cards(opened_by(client, entry["link"]))) == (2, 2)
 
 
 # ---------------------------------------------------------------- the selected team

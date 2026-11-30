@@ -1,14 +1,19 @@
 """Helpers shared by the tests of the Marketing OS teams, My work, sources and signals (FR-27, FR-28, FR-29): a teams
-configuration with two apps, the shipped one with a team outside the email, sources read by one app, and the plain
-words of an unreadable teams configuration."""
+configuration with two apps, the shipped one with a team outside the email or with no team for the brief's owner,
+requests stored as before D-49, sources read by one app, and the plain words of an unreadable teams configuration."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
 from app.config import Settings
 from app.contracts import AssetRole, SourceInfo
+from app.marketing_os import approvals
 
 from .conftest import REPO_ROOT, fast_settings
 
@@ -69,6 +74,28 @@ def with_outside_team(settings: Settings, folder: Path) -> Settings:
     teams = folder / "teams-with-outside.toml"
     teams.write_text(shipped + OUTSIDE, encoding="utf-8")
     return replace(settings, teams_config=teams)
+
+
+def teams_without_the_brief_owner(folder: Path) -> Path:
+    """A teams file like the shipped one, in which no team has the brief's owner's name ("PMM"), so the kit's brief
+    owner, "PMM Independents", matches no team (D-49). Written to `folder`, never to `config/teams.toml`."""
+    shipped = (REPO_ROOT / "config" / "teams.toml").read_text(encoding="utf-8")
+    named = 'owner_names = ["PMM", "Product Marketing", "Sales enablement"]'
+    assert named in shipped, "the shipped teams changed: this helper must follow"
+    teams = folder / "teams-without-the-brief-owner.toml"
+    teams.write_text(
+        shipped.replace(named, 'owner_names = ["Product Marketing", "Sales enablement"]'), encoding="utf-8"
+    )
+    return teams
+
+
+@contextmanager
+def stored_before_d49(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Requests asked inside are stored as they were before D-49, when a claim whose owner is no team could still be
+    sent: what an older state file may hold."""
+    with monkeypatch.context() as patch:
+        patch.setattr(approvals, "no_team_reason", lambda owner, config: "")
+        yield
 
 
 def read_by(file_name: str, *apps: str) -> SourceInfo:

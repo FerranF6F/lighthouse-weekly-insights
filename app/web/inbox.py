@@ -8,7 +8,8 @@ rejection it stays blocked and asks for a rewrite. A request whose run was appro
 shown closed and cannot be decided. The page shows every text of a request as text, never as HTML, because a claim
 and its sentence come from the week's files. Each request carries the reason its claim was found, as the run's own
 checks of its draft give it ("" when the owner had edited the sentence), so the page can show the requests of one
-sentence together, each with its reason (NFR-07).
+sentence together, each with its reason (NFR-07). A pending request whose owner matches no team, stored before such a
+claim could no longer be sent (D-49), says so (`no_team`), so the email's approvals step can ask for a rewrite.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from ..contracts import ApprovalRequest, CheckResult, ReviewPack
 from ..marketing_os import approvals, runs
 from ..weekly_email import pipeline
 from .view import claim_places, source_view
+from .view_as import readable_teams
 
 PAGE = Path(__file__).with_name("inbox.html")
 APP_NAMES = {"weekly_email": "Weekly Insights"}  # the apps that ask for approval, by their id
@@ -57,7 +59,12 @@ def routes(settings: Settings) -> APIRouter:
         listed = mine if decided else approvals.waiting(mine, settings)
         packs = {run_id: runs.load_pack(run_id, settings) for run_id in {request.run_id for request in listed}}
         reasons = {run_id: reasons_of(pack) for run_id, pack in packs.items()}
-        views = [request_view(request, packs[request.run_id], reasons[request.run_id]) for request in listed]
+        config = readable_teams(settings)
+        views = [
+            request_view(request, packs[request.run_id], reasons[request.run_id])
+            | {"no_team": bool(config and approvals.no_team_reason(request.owner_team, config))}
+            for request in listed
+        ]
         return {  # what waits on a decision first, then the closed and decided ones, each in the order asked
             "requests": sorted(views, key=lambda view: view["status"] != "pending"),
             "owners": sorted({request.owner_team for request in everyone if request.owner_team}),
