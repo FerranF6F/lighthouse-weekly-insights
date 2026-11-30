@@ -71,6 +71,18 @@ def owner_draft(generated: Draft, texts: DraftTexts) -> Draft:
     )
 
 
+def approved_draft(generated: Draft, edits: list[OwnerEdit]) -> Draft:
+    """The draft as it was approved: the generated one with each part the owner changed, as the run record keeps
+    the changes (`owner_edits`). Its export is the one approval gave (D-43)."""
+    texts = draft_texts(generated).model_dump()
+    for edit in edits:
+        if edit.part == "body" and edit.index is not None:
+            texts["body"][edit.index] = edit.after
+        else:
+            texts[edit.part] = edit.after
+    return owner_draft(generated, DraftTexts(**texts))
+
+
 def draft_texts(draft: Draft) -> DraftTexts:
     """The texts of a draft, as the screen shows them."""
     return DraftTexts(

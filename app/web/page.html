@@ -7,10 +7,15 @@
   HTML, because the week's files are untrusted data. The approvals inbox opens in another tab; back on this one, the
   draft is checked again so the owners' decisions show, and unsent edits are kept in the tab so a reload does not
   lose them.
-  The first screen of a run is the draft and what to do: one card on the left whose tabs hold the draft (each part in
-  its own field, checked and exported part by part), why this angle, what was left out, what to check by hand, the
-  sources and the files, with their counts; and a fixed panel on the right with the checks' counts, the one primary
-  action, what blocks it, and the checks by group, each a row that opens, the groups that block approval open.
+  The email app is a wizard of four steps (D-43), with a bar that names them, marks each one done and opens a done
+  one again: 1 Files (the start form, then which file is which), 2 Draft & checks (one card whose tabs hold the
+  draft, each part its own field, why this angle, what was left out, what to check by hand and the sources, beside
+  a fixed panel with the checks by group and what blocks; amber claims are sent to their owner from here), 3
+  Approvals (this run's sentences sent for approval and where each stands; skipped when nothing is amber) and 4
+  Approve & export (the email as it will look, then, once approved, its subject, preview and HTML to copy and what
+  stays with people). Only the current step shows. The step comes from the run's state, and Next opens the next one
+  only when the run has reached it; the server still decides at approval. Without a run, the page lists the approved
+  emails; opening one shows its step 4 again, rebuilt as at approval. The email's preview never navigates.
 -->
 <html lang="en">
 <head>
@@ -32,7 +37,40 @@
   .form-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-3); }
   .how ol { padding-left: 20px; display: flex; flex-direction: column; gap: 6px; color: var(--ink); }
   .how p { margin-top: var(--space-2); }
-  #start, #progress, #banners:not(:empty), #needs-you:not(:empty), #export { margin-bottom: var(--space-3); }
+  #start, #progress, #banners:not(:empty), #needs-you:not(:empty) { margin-bottom: var(--space-3); }
+
+  /* the steps: a bar that names them, marks each one done and opens a done one again; Back and Next beside it */
+  .steps { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); flex-wrap: wrap; margin-bottom: var(--space-1); }
+  .steps ol { list-style: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: var(--surface); border: 1px solid var(--stroke); border-radius: var(--radius-pill); box-shadow: var(--shadow-card); }
+  .step-button { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; border: 0; border-radius: var(--radius-pill); background: none; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--ink-mid); }
+  .step-button:hover:not(:disabled) { background: var(--card-strong); color: var(--ink-strong); }
+  .step-button:disabled { cursor: default; color: var(--muted); }
+  .step-button[aria-current="step"] { background: var(--accent-tint); color: var(--ink-strong); font-weight: 600; }
+  .step-mark { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); font-size: 12px; font-weight: 700; color: var(--ink-mid); flex: none; }
+  .step-mark svg { width: 14px; height: 14px; }
+  .step-done .step-mark { border-color: var(--green-ink); background: var(--green-bg); color: var(--green-ink); }
+  .step-button[aria-current="step"] .step-mark { border-color: var(--accent-text); color: var(--accent-text); }
+  .step-moves { display: flex; gap: var(--space-1); }
+  .step-moves .button svg { width: 15px; height: 15px; }
+  .step-why { margin: 0 0 var(--space-3); min-height: 1px; font-size: 13px; color: var(--muted); text-align: right; }
+  .step-why:empty { margin-bottom: var(--space-2); }
+
+  /* step 3: this run's sentences sent for approval */
+  .approvals-list { list-style: none; display: flex; flex-direction: column; }
+  .approvals-list > li { display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-2) 0; border-top: 1px solid var(--stroke); }
+  .approvals-list > li:first-child { border-top: 0; padding-top: 0; }
+  .approvals-list .what { flex: 1 1 auto; min-width: 0; }
+  .approvals-list .said { font-weight: 600; color: var(--ink-strong); overflow-wrap: anywhere; }
+
+  /* step 4: the email large, the action or the export beside it */
+  .final { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); gap: var(--space-4); align-items: start; }
+  @media (max-width: 1199px) { .final { grid-template-columns: minmax(0, 1fr); } }
+  .final .stack > .panel + .panel { margin-top: 0; }
+  .final iframe { display: block; width: 100%; height: 760px; border: 0; border-radius: 0 0 var(--radius-panel) var(--radius-panel); background: #fff; }
+
+  /* the Emails list */
+  .emails-table td.when { white-space: nowrap; }
+  #in-progress:not(:empty) { margin-bottom: var(--space-3); }
 
   /* the review: the draft, and the checks beside it */
   .review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 340px); gap: var(--space-4); align-items: start; }
@@ -91,8 +129,10 @@
   /* a run read by a team that approves its claims or owns a source it reads: nothing that changes it is shown */
   .reading-note { display: flex; gap: 8px; align-items: flex-start; margin-bottom: var(--space-3); color: var(--ink-mid); }
   .reading-note svg { width: 18px; height: 18px; flex: none; margin-top: 2px; }
-  body.reading #new-run, body.reading #edit-hint, body.reading #approve, body.reading #approve-reasons,
+  body.reading #new-run, body.reading #edit-hint, body.reading #approve-box, body.reading #approve-reasons,
   body.reading #rerun, body.reading .angle-line details, body.reading .finding-actions .button { display: none; }
+  /* an approved run no longer changes: its steps show what it was, nothing that edits it */
+  body.approved #edit-hint, body.approved #rerun, body.approved .angle-line details, body.approved .finding-actions .button { display: none; }
   .inbox-link svg { width: 14px; height: 14px; }
   /* the checks by group: a row that opens, with how many findings it holds (or checks, when all pass) */
   .check-group { border-top: 1px solid var(--stroke); }
@@ -144,7 +184,6 @@
   .copy-field { display: flex; gap: var(--space-1); align-items: flex-start; }
   .copy-field > input { flex: 1 1 auto; min-width: 0; }
   #export-html { font: 13px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; resize: vertical; }
-  iframe { width: 100%; height: 640px; border: 1px solid var(--stroke); border-radius: 10px; background: #fff; }
   .before-send ul { list-style: none; display: flex; flex-direction: column; gap: 6px; }
   .before-send h3 { margin-bottom: var(--space-1); }
   .start > .panel + .panel { margin-top: 0; }
@@ -159,10 +198,39 @@
   <div id="page-content">
     <div class="page-head">
       <div><h1 id="page-title">Weekly Insights</h1><p class="meta" id="run-meta"></p></div>
-      <div class="page-head-actions"><button type="button" class="button button-ghost button-small" id="new-run" hidden>New run</button></div>
+      <div class="page-head-actions">
+        <a class="action" id="all-emails" href="/" hidden>All emails</a>
+        <button type="button" class="button button-accent button-small" id="new-run" hidden>Start a new week</button>
+      </div>
     </div>
 
-    <section id="start" class="start" aria-labelledby="start-title">
+    <p class="reading-note" id="reading" role="status" hidden></p>
+
+    <section id="emails-view" aria-labelledby="emails-title" hidden>
+      <h2 id="emails-title" class="visually-hidden">Approved emails</h2>
+      <div id="in-progress"></div>
+      <div id="emails"></div>
+    </section>
+
+    <nav class="steps" id="steps" aria-label="Steps of this week's email" hidden>
+      <ol id="step-list"></ol>
+      <div class="step-moves">
+        <button type="button" class="button button-outline button-small" id="step-back">Back</button>
+        <button type="button" class="button button-accent button-small" id="step-next" aria-describedby="step-why">Next</button>
+      </div>
+    </nav>
+    <p class="step-why" id="step-why"></p>
+
+    <section id="progress" class="panel" hidden aria-labelledby="progress-title">
+      <div class="state" role="status"><div class="spinner" aria-hidden="true"></div><h2 id="progress-title">Writing this week's draft</h2><p>Up to a minute with the live model.</p></div>
+    </section>
+
+    <div id="banners" role="region" aria-label="Messages about this run"></div>
+    <div id="needs-you"></div>
+
+    <section id="step-files" class="step" aria-labelledby="step-files-title" hidden>
+      <h2 id="step-files-title" class="visually-hidden">Files</h2>
+      <section id="start" class="start" aria-labelledby="start-title">
       <form id="start-form" class="panel panel-body" novalidate>
         <h2 id="start-title" class="visually-hidden">Start a run</h2>
         <fieldset>
@@ -212,83 +280,97 @@
         </div>
       </details>
     </section>
-
-    <section id="progress" class="panel" hidden aria-labelledby="progress-title">
-      <div class="state" role="status"><div class="spinner" aria-hidden="true"></div><h2 id="progress-title">Writing this week's draft</h2><p>Up to a minute with the live model.</p></div>
-    </section>
-
-    <p class="reading-note" id="reading" role="status" hidden></p>
-    <div id="banners" role="region" aria-label="Messages about this run"></div>
-    <div id="needs-you"></div>
-
-    <section id="export" class="panel" hidden aria-labelledby="export-title" tabindex="-1">
-      <div class="panel-head"><h2 id="export-title" class="done-title"><span id="export-icon"></span>Approved · ready for HubSpot</h2></div>
-      <div class="panel-body stack">
-        <div class="export-grid">
-          <div class="stack">
-            <div><label for="export-subject">Subject</label><div class="copy-field"><input type="text" id="export-subject" readonly><button type="button" class="button button-ghost button-small" id="copy-subject" data-copy="export-subject" data-what="The subject">Copy</button></div></div>
-            <div><label for="export-preview">Preview text</label><div class="copy-field"><input type="text" id="export-preview" readonly><button type="button" class="button button-ghost button-small" id="copy-preview" data-copy="export-preview" data-what="The preview text">Copy</button></div></div>
-            <div><label for="export-html">HTML body</label><textarea id="export-html" readonly rows="9"></textarea></div>
-            <div class="row"><button type="button" class="button button-secondary button-small" id="copy-html" data-copy="export-html" data-what="The HTML body">Copy the HTML</button><a class="action" id="download" download="weekly-insights.html">Download the HTML</a></div>
-            <div class="status-line" id="copy-status" role="status" aria-live="polite"></div>
-            <p id="export-record" class="muted small"></p>
-            <div class="before-send"><h3>Before you send</h3><ul id="export-still"></ul></div>
-          </div>
-          <div>
-            <h3 class="label">Preview</h3>
-            <iframe id="export-preview-frame" sandbox="" title="How the email body looks"></iframe>
-          </div>
+      <section id="run-files" class="panel panel-body" aria-labelledby="run-files-title" hidden>
+        <h3 id="run-files-title">The week's files</h3>
+        <div id="roles-note"></div>
+        <table><thead><tr><th scope="col">File</th><th scope="col">Role</th><th scope="col">Why</th></tr></thead><tbody id="assets"></tbody></table>
+        <p id="cta-note" class="muted small"></p>
+        <div id="audience-again" class="audience-again" hidden>
+          <div><label for="rerun-audience">Audience</label><input type="text" id="rerun-audience" placeholder="The segment the email is for"></div>
         </div>
-      </div>
+        <div class="form-actions"><button type="button" class="button button-secondary button-small" id="rerun" hidden>Run again with these roles and this audience</button></div>
+      </section>
     </section>
 
-    <div id="pack" hidden>
-      <div class="review">
-        <div>
-          <section class="panel review-card" id="draft-panel" aria-label="This week's email">
-            <div class="tabs" role="tablist" aria-label="This week's email">
-              <button type="button" role="tab" id="tab-draft" aria-controls="draft-tab" aria-selected="true">Draft</button>
-              <button type="button" role="tab" id="tab-why" aria-controls="why" aria-selected="false" tabindex="-1">Why this angle</button>
-              <button type="button" role="tab" id="tab-ignored" aria-controls="ignored" aria-selected="false" tabindex="-1">Left out<span class="num" id="count-ignored"></span></button>
-              <button type="button" role="tab" id="tab-manual" aria-controls="manual" aria-selected="false" tabindex="-1">To check by hand<span class="num" id="count-manual"></span></button>
-              <button type="button" role="tab" id="tab-sources" aria-controls="sources" aria-selected="false" tabindex="-1">Sources<span class="num" id="count-sources"></span></button>
-              <button type="button" role="tab" id="tab-files" aria-controls="files-panel" aria-selected="false" tabindex="-1">Files<span class="num" id="count-files"></span></button>
-            </div>
-            <div class="tab-panel draft-tab" role="tabpanel" id="draft-tab" aria-labelledby="tab-draft">
+    <section id="step-draft" class="step" aria-labelledby="step-draft-title" hidden>
+      <h2 id="step-draft-title" class="visually-hidden">Draft and checks</h2>
+      <div id="pack" hidden>
+        <div class="review">
+          <div>
+            <section class="panel review-card" id="draft-panel" aria-label="This week's email">
+              <div class="tabs" role="tablist" aria-label="This week's email">
+                <button type="button" role="tab" id="tab-draft" aria-controls="draft-tab" aria-selected="true">Draft</button>
+                <button type="button" role="tab" id="tab-why" aria-controls="why" aria-selected="false" tabindex="-1">Why this angle</button>
+                <button type="button" role="tab" id="tab-ignored" aria-controls="ignored" aria-selected="false" tabindex="-1">Left out<span class="num" id="count-ignored"></span></button>
+                <button type="button" role="tab" id="tab-manual" aria-controls="manual" aria-selected="false" tabindex="-1">To check by hand<span class="num" id="count-manual"></span></button>
+                <button type="button" role="tab" id="tab-sources" aria-controls="sources" aria-selected="false" tabindex="-1">Sources<span class="num" id="count-sources"></span></button>
+              </div>
+              <div class="tab-panel draft-tab" role="tabpanel" id="draft-tab" aria-labelledby="tab-draft">
               <div class="angle-line" id="angles"></div>
               <div id="draft"></div>
-            </div>
-            <div class="tab-panel" role="tabpanel" id="why" aria-labelledby="tab-why" tabindex="0" hidden></div>
-            <div class="tab-panel" role="tabpanel" id="ignored" aria-labelledby="tab-ignored" tabindex="0" hidden></div>
-            <div class="tab-panel" role="tabpanel" id="manual" aria-labelledby="tab-manual" tabindex="0" hidden></div>
-            <div class="tab-panel" role="tabpanel" id="sources" aria-labelledby="tab-sources" tabindex="0" hidden></div>
-            <div class="tab-panel" role="tabpanel" id="files-panel" aria-labelledby="tab-files" tabindex="0" hidden>
-              <div id="roles-note"></div>
-              <table><thead><tr><th scope="col">File</th><th scope="col">Role</th><th scope="col">Why</th></tr></thead><tbody id="assets"></tbody></table>
-              <p id="cta-note" class="muted small"></p>
-              <div id="audience-again" class="audience-again" hidden>
-                <div><label for="rerun-audience">Audience</label><input type="text" id="rerun-audience" placeholder="The segment the email is for"></div>
               </div>
-              <div class="form-actions"><button type="button" class="button button-secondary button-small" id="rerun" hidden>Run again with these roles and this audience</button></div>
+              <div class="tab-panel" role="tabpanel" id="why" aria-labelledby="tab-why" tabindex="0" hidden></div>
+              <div class="tab-panel" role="tabpanel" id="ignored" aria-labelledby="tab-ignored" tabindex="0" hidden></div>
+              <div class="tab-panel" role="tabpanel" id="manual" aria-labelledby="tab-manual" tabindex="0" hidden></div>
+              <div class="tab-panel" role="tabpanel" id="sources" aria-labelledby="tab-sources" tabindex="0" hidden></div>
+            </section>
+          </div>
+
+          <aside class="side" aria-labelledby="checks-title">
+            <section class="panel">
+              <div class="panel-body">
+                <h2 id="checks-title">Checks</h2>
+                <p class="counts" id="counts"></p>
+                <ul class="reasons" id="approve-reasons"></ul>
+                <div class="status-line" id="checks-status" role="status" aria-live="polite"></div>
+              </div>
+              <div class="findings" id="checks"></div>
+              <p class="inbox-link"><span id="inbox-icon"></span><a href="/inbox" target="_blank" rel="noopener">Approvals inbox</a>&nbsp;(new tab)</p>
+            </section>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section id="step-approvals" class="step" aria-labelledby="step-approvals-title" hidden>
+      <div class="panel">
+        <div class="panel-head"><h2 id="step-approvals-title">Approvals</h2>
+          <button type="button" class="button button-outline button-small" id="approvals-refresh"><span id="refresh-icon"></span>Refresh</button></div>
+        <div class="panel-body stack">
+          <div id="approvals-summary"></div>
+          <ul class="approvals-list" id="approvals-list" aria-label="Sentences sent for approval"></ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="step-export" class="step" aria-labelledby="step-export-title" hidden>
+      <div class="final">
+        <section class="panel" aria-labelledby="preview-title">
+          <div class="panel-head"><h2 id="preview-title">The email</h2><span class="muted small">Its links show their address here; they open only in the sent email.</span></div>
+          <iframe id="export-preview-frame" sandbox="" title="How the email looks"></iframe>
+        </section>
+        <div class="stack">
+          <section class="panel panel-body stack" id="approve-box" aria-labelledby="step-export-title">
+            <h2 id="step-export-title">Approve and export</h2>
+            <ul class="reasons" id="final-reasons"></ul>
+            <button type="button" class="button button-primary button-wide" id="approve" disabled aria-describedby="final-reasons">Approve and export</button>
+            <div class="status-line" id="approve-status" role="status" aria-live="polite"></div>
+          </section>
+          <section id="export" class="panel" hidden aria-labelledby="export-title" tabindex="-1">
+            <div class="panel-head"><h2 id="export-title" class="done-title"><span id="export-icon"></span>Approved · ready for HubSpot</h2></div>
+            <div class="panel-body stack">
+              <div><label for="export-subject">Subject</label><div class="copy-field"><input type="text" id="export-subject" readonly><button type="button" class="button button-ghost button-small" id="copy-subject" data-copy="export-subject" data-what="The subject">Copy</button></div></div>
+              <div><label for="export-preview">Preview text</label><div class="copy-field"><input type="text" id="export-preview" readonly><button type="button" class="button button-ghost button-small" id="copy-preview" data-copy="export-preview" data-what="The preview text">Copy</button></div></div>
+              <div><label for="export-html">HTML body</label><textarea id="export-html" readonly rows="9"></textarea></div>
+              <div class="row"><button type="button" class="button button-secondary button-small" id="copy-html" data-copy="export-html" data-what="The HTML body">Copy the HTML</button><a class="action" id="download" download="weekly-insights.html">Download the HTML</a></div>
+              <div class="status-line" id="copy-status" role="status" aria-live="polite"></div>
+              <p id="export-record" class="muted small"></p>
+              <div class="before-send"><h3>Before you send</h3><ul id="export-still"></ul></div>
             </div>
           </section>
         </div>
-
-        <aside class="side" aria-labelledby="checks-title">
-          <section class="panel">
-            <div class="panel-body">
-              <h2 id="checks-title">Checks</h2>
-              <p class="counts" id="counts"></p>
-              <button type="button" class="button button-primary button-wide" id="approve" disabled aria-describedby="approve-reasons">Approve and export</button>
-              <ul class="reasons" id="approve-reasons"></ul>
-              <div class="status-line" id="approve-status" role="status" aria-live="polite"></div>
-            </div>
-            <div class="findings" id="checks"></div>
-            <p class="inbox-link"><span id="inbox-icon"></span><a href="/inbox" target="_blank" rel="noopener">Approvals inbox</a>&nbsp;(new tab)</p>
-          </section>
-        </aside>
       </div>
-    </div>
+    </section>
   </div>
 </div>
 </main>
@@ -298,7 +380,7 @@
 "use strict";
 // $, el, fill, api, setStatus, icon, chip, callout, sourceList and the shell come from common.js.
 
-const state = { folder: "", pack: null, texts: null, checks: null, sequence: 0, timer: null, busy: false, reading: null, openGroups: {} };
+const state = { folder: "", pack: null, texts: null, checks: null, sequence: 0, timer: null, busy: false, reading: null, openGroups: {}, step: 1 };
 
 function setBusy(busy) {
   state.busy = busy;
@@ -347,15 +429,12 @@ async function run(form) {
   setBusy(true);
   setStatus("status", "Reading the files and writing the draft…");
   $("progress").hidden = false;
-  $("pack").hidden = true;
   try {
     const data = await api("POST", "/api/runs", form);
     state.folder = data.folder;
     showScreen(data);
     setStatus("status", "");
   } catch (error) {
-    showStart(true);
-    $("pack").hidden = !state.pack;  // the run shown before stays
     setStatus("status", error.message, true);
   } finally {
     $("progress").hidden = true;
@@ -363,28 +442,148 @@ async function run(form) {
   }
 }
 
-// The start form, open before any run and on "New run"; once a run exists, "How it works" stays folded.
-function showStart(open) {
-  $("start").hidden = !open;
-  $("new-run").hidden = open || !state.pack;
-  if (state.pack) $("how").open = false;
+// ------------------------------------------------------------------ the views: the Emails list, and the steps
+
+const STEPS = [[1, "Files", "step-files"], [2, "Draft & checks", "step-draft"], [3, "Approvals", "step-approvals"], [4, "Approve & export", "step-export"]];
+
+// Where the run stands: no run, or one with no draft, is at its files; an approved one at its export; a draft with
+// something to fix or to send at its draft; one whose only blockers wait on their owner at its approvals; and one
+// that nothing blocks at its approval.
+function stepOfRun() {
+  const pack = state.pack;
+  if (!pack || !pack.draft) return 1;
+  if (pack.approved_at) return 4;
+  const checks = (state.checks && state.checks.checks) || [];
+  const amber = checks.filter((check) => check.status === "amber");
+  if (checks.some((check) => check.status === "red") || amber.some((check) => !check.request || check.request.status !== "pending")) return 2;
+  return amber.length ? 3 : 4;
+}
+
+// The approvals step is needed when a claim was amber: it is waiting, or it was sent and decided.
+function needsApprovals() {
+  const checks = (state.checks && state.checks.checks) || [];
+  return checks.some((check) => check.status === "amber" || check.request);
+}
+
+function stepAfter(step) {
+  if (step === 1) return state.pack && state.pack.draft ? 2 : 0;
+  if (step === 2) return needsApprovals() ? 3 : 4;
+  return step === 3 ? 4 : 0;
+}
+
+function stepBefore(step) {
+  if (step === 4) return needsApprovals() ? 3 : 2;
+  return step > 1 ? step - 1 : 0;
+}
+
+// Why Next is off: what the run must do before the next step.
+function notYet(step) {
+  if (step === 1) return state.pack ? "This run wrote no draft: pick the roles or give the audience, and run again." : "";
+  const reasons = (state.checks && state.checks.blocking_reasons) || [];
+  if (step === 2) return reasons.length ? `First: ${reasons.join("; ")}.` : "";
+  return step === 3 ? "Next opens once every sentence is approved." : "";
+}
+
+function showList() {
+  state.pack = null;
+  state.checks = null;
+  state.texts = null;
+  document.body.classList.remove("approved");
+  $("emails-view").hidden = false;
+  $("steps").hidden = true;
+  $("step-why").textContent = "";
+  for (const [, , id] of STEPS) $(id).hidden = true;
+  fill($("banners"));
+  fill($("needs-you"));
+  $("page-title").textContent = "Weekly Insights";
+  fill($("run-meta"));
+  $("new-run").hidden = false;
+  $("all-emails").hidden = true;
+  loadEmails();
+}
+
+// A new week: step 1, the start form.
+function showStart() {
+  state.pack = null;
+  state.checks = null;
+  state.texts = null;
+  document.body.classList.remove("approved");
+  writeHash({ run: null, folder: null, step: null, new: "1" });
+  $("emails-view").hidden = true;
+  fill($("banners"));
+  fill($("needs-you"));
+  $("page-title").textContent = "Weekly Insights";
+  fill($("run-meta"), el("span", {}, "A new week"));
+  $("start").hidden = false;
+  $("run-files").hidden = true;
+  $("new-run").hidden = true;
+  $("all-emails").hidden = false;
+  $("all-emails").href = withTeam("/");
+  showStep(1);
+}
+
+// The step bar, Back and Next, and the current step's content only.
+function drawSteps() {
+  const now = stepOfRun();
+  const approved = Boolean(state.pack && state.pack.approved_at);
+  $("steps").hidden = false;
+  fill($("step-list"), STEPS.map(([step, name]) => {
+    const done = step < now || (step === 4 && approved);
+    const skipped = step === 3 && Boolean(state.pack && state.pack.draft) && !needsApprovals();
+    return el("li", { class: done || skipped ? "step-done" : null },
+      el("button", { type: "button", class: "step-button", "aria-current": step === state.step ? "step" : null, disabled: step > now, onclick: () => goStep(step) },
+        el("span", { class: "step-mark", "aria-hidden": "true" }, done || skipped ? icon("check") : String(step)), el("span", {}, name),
+        done ? el("span", { class: "visually-hidden" }, ", done") : skipped ? el("span", { class: "visually-hidden" }, ", not needed") : null));
+  }));
+  for (const [step, , id] of STEPS) $(id).hidden = step !== state.step;
+  const back = stepBefore(state.step);
+  const next = stepAfter(state.step);
+  $("step-back").hidden = !back;
+  $("step-next").hidden = !next;
+  $("step-next").disabled = !next || next > now;
+  fill($("step-next"), next ? [`Next: ${STEPS[next - 1][1]}`, icon("arrow")] : "Next");
+  $("step-why").textContent = next && next > now ? notYet(state.step) : "";
+}
+
+function showStep(step) {
+  state.step = step;
+  drawSteps();
+  if (step === 3) loadApprovals();
+  if (step === 4) drawFinal();
+}
+
+// A move the bar or Back and Next ask for, kept in the address so a reload opens the same step.
+function goStep(step) {
+  if (!step || step > stepOfRun()) return;
+  writeHash({ step: String(step) });
+  showStep(step);
+  window.scrollTo({ top: 0 });
 }
 
 // ------------------------------------------------------------------ the pack
 
 function showScreen(data) {
   const pack = data.pack;
+  if (!state.pack || state.pack.run_id !== pack.run_id) state.openGroups = {};
   clearTimeout(state.timer);
   state.sequence++;  // a re-check still on its way belongs to the draft being replaced: it is not shown
-  if (!state.pack || state.pack.run_id !== pack.run_id) state.openGroups = {};
   state.pack = pack;
   const kept = pack.draft && !pack.approved_at && !state.reading ? keptEdits(pack) : null;
   state.texts = kept || (pack.draft ? draftTexts(pack.draft) : null);
-  writeHash({ run: pack.run_id, folder: state.folder });
+  writeHash({ run: pack.run_id, folder: state.folder, new: null });
   rememberRun(pack.run_id, state.folder);  // so that "Weekly Insights" in the navigation comes back here
   $("export").hidden = true;
+  $("export-subject").value = "";  // another run's export never shows: this one's is read again
+  setStatus("checks-status", "");
   setStatus("approve-status", "");
-  showStart(false);
+  $("emails-view").hidden = true;
+  $("start").hidden = true;
+  $("run-files").hidden = false;
+  $("how").open = false;
+  $("new-run").hidden = false;
+  $("all-emails").hidden = false;
+  $("all-emails").href = withTeam("/");
+  document.body.classList.toggle("approved", Boolean(pack.approved_at));
   renderMeta(pack);
   renderAssets(pack);
   renderBanners(pack);
@@ -396,18 +595,22 @@ function showScreen(data) {
   renderManual(pack.manual);
   renderSources(pack.sources);
   renderChecks(data.checks);
-  selectTab(pack.draft ? $("tab-draft") : $("tab-files"));  // a run with no draft opens on what it read
+  selectTab($("tab-draft"));
   applyReading();
+  const asked = Number(hashParams().get("step"));
+  showStep(asked >= 1 && asked <= stepOfRun() ? asked : stepOfRun());  // the step the address names, if the run is there
+  if (pack.approved_at) loadExport();
   if (kept) {  // the checks above are the generated draft's: check the owner's edits instead
-    setStatus("approve-status", "Your unsent edits to this draft were kept.");
+    setStatus("checks-status", "Your unsent edits to this draft were kept.");
     recheck();
   }
 }
 
 function renderMeta(pack) {
   $("page-title").textContent = pack.audience ? `Weekly Insights · ${pack.audience}` : "Weekly Insights";
-  const source = state.folder.startsWith("sample:") ? `Sample week ${state.folder.slice("sample:".length)}` : "Your upload";
-  fill($("run-meta"), metaItem("calendar", `As of ${formatDate(pack.as_of)}`), metaItem("file", `${source}, ${counted(pack.assets.length, "file", "files")}`),
+  // where the files came from, when the address says it (a run opened from the Emails list does not)
+  const source = state.folder.startsWith("sample:") ? `Sample week ${state.folder.slice("sample:".length)}, ` : state.folder ? "Your upload, " : "";
+  fill($("run-meta"), metaItem("calendar", `As of ${formatDate(pack.as_of)}`), metaItem("file", `${source}${counted(pack.assets.length, "file", "files")}`),
     metaItem("link", pack.cta_url ? `Button opens ${pack.cta_url}` : "No button link"));
 }
 
@@ -469,10 +672,9 @@ function renderAssets(pack) {
   $("audience-again").hidden = Boolean(pack.audience);
   $("cta-note").textContent = pack.cta_url ? `The button opens ${pack.cta_url}` : "No link was given for the button.";
   $("rerun").hidden = !notes.length;
-  $("count-files").textContent = `(${pack.assets.length})`;
   const mustAct = Boolean(toPick || !pack.audience);
   fill($("needs-you"), mustAct ? callout("amber", toPick ? `Pick the role of ${files(toPick)} and run again.` : "Give the audience and run again.", "",
-    el("button", { type: "button", class: "action", onclick: () => { selectTab($("tab-files"), true); $("draft-panel").scrollIntoView({ behavior: "smooth", block: "start" }); } }, "Open the files", icon("arrow"))) : null);
+    el("button", { type: "button", class: "action", onclick: () => goStep(1) }, "Open the files", icon("arrow"))) : null);
 }
 
 function renderBanners(pack) {
@@ -548,7 +750,7 @@ async function recheck() {
     const checks = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/check`, state.texts);
     if (sequence === state.sequence) renderChecks(checks);
   } catch (error) {
-    if (sequence === state.sequence) setStatus("approve-status", error.message, true);
+    if (sequence === state.sequence) setStatus("checks-status", error.message, true);
   }
 }
 
@@ -568,13 +770,21 @@ function renderChecks(checks) {
   fill($("checks"), checks.groups.map(checkGroup),
     !checks.checks.length ? el("p", { class: "no-checks muted small" }, "No checks yet.") : null);
   markParts(checks.checks);
-  const approved = Boolean(state.pack.approved_at);
   drawApprove();
-  fill($("approve-reasons"), ...(approved
+  fill($("approve-reasons"), ...reasonItems(checks));
+  fill($("final-reasons"), ...reasonItems(checks));
+  if (state.pack && !state.pack.approved_at && state.step > stepOfRun()) showStep(stepOfRun());  // an edit sent it back
+  else drawSteps();
+}
+
+// What blocks approval, or that nothing does, or that the run is approved.
+function reasonItems(checks) {
+  const approved = Boolean(state.pack.approved_at);
+  return (approved
     ? [el("li", { class: "ok" }, icon("green"), el("span", {}, "Approved. Start a new run to send a new version."))]
     : !state.pack.draft ? [el("li", {}, icon("red"), el("span", {}, "There is no draft to approve."))]
     : checks.blocked ? checks.blocking_reasons.map((reason) => el("li", {}, icon("red"), el("span", {}, capitalised(reason))))
-    : [el("li", { class: "ok" }, icon("green"), el("span", {}, "Nothing blocks approval."))]));
+    : [el("li", { class: "ok" }, icon("green"), el("span", {}, "Nothing blocks approval."))]);
 }
 
 // Approve and export can be pressed only on a draft that is not approved yet, that nothing blocks, when nothing is
@@ -667,7 +877,7 @@ async function askOwner(checkId) {
     const data = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/ask`, { check_id: checkId, texts: state.texts });
     renderChecks(data.checks);
     refreshCounts();  // the sidebar's counts follow
-    setStatus("approve-status", `Sent to ${data.request.owner_team || "the brief's owner"}. Their decision shows here when you come back to this tab.`, "done");
+    setStatus("checks-status", `Sent to ${data.request.owner_team || "the brief's owner"}. Their decision shows here when you come back to this tab.`, "done");
   } catch (error) {
     setStatus("approve-status", error.message, true);
   }
@@ -680,9 +890,13 @@ async function approve() {
     const data = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/approve`, state.texts);
     state.pack.approved_at = new Date().toISOString();
     forgetEdits();  // approved: the record holds them now
+    document.body.classList.add("approved");
+    applyReading();  // its draft no longer changes
     renderAngles(state.pack);
+    renderBanners(state.pack);
     renderChecks(data.checks);
     showExport(data);
+    goStep(4);
     setStatus("approve-status", "");
   } catch (error) {
     if (error.data && error.data.checks) renderChecks(error.data.checks);
@@ -692,13 +906,52 @@ async function approve() {
   }
 }
 
-function showExport(data) {
+// Step 4 before approval: the email as approval would export it, and the action; after it: the export.
+function drawFinal() {
+  const approved = Boolean(state.pack && state.pack.approved_at);
+  $("approve-box").hidden = approved;
+  $("export").hidden = !approved || !$("export-subject").value;
+  if (!approved && state.texts) loadPreview();
+}
+
+async function loadPreview() {
+  const runId = state.pack.run_id;
+  try {
+    const data = await api("POST", `/api/runs/${encodeURIComponent(runId)}/preview`, state.texts);
+    if (state.pack && state.pack.run_id === runId && !state.pack.approved_at) setPreview(data.preview_html);
+  } catch (error) {
+    setStatus("approve-status", error.message, true);
+  }
+}
+
+// An approved run's export, as approval gave it, rebuilt by the server from the run's record.
+async function loadExport() {
+  const runId = state.pack.run_id;
+  try {
+    const data = await api("GET", `/api/runs/${encodeURIComponent(runId)}/export`);
+    if (state.pack && state.pack.run_id === runId) showExport(data, false);
+  } catch (error) {
+    setStatus("approve-status", error.message, true);
+  }
+}
+
+// The email in the preview never navigates: the server sends its body with each link's address as a tooltip and no
+// href (`preview_html`), and the frame is sandboxed with no permission at all, so neither a script nor a click can
+// take it anywhere. The copy and the download keep the real links.
+const PREVIEW_STYLE = "<style>body { margin: 24px; font-family: Arial, sans-serif; } a { cursor: default; }</style>";
+
+function setPreview(html) {
+  $("export-preview-frame").srcdoc = `<!doctype html><meta charset="utf-8">${PREVIEW_STYLE}${html}`;
+}
+
+function showExport(data, focus = true) {
+  $("approve-box").hidden = true;
   $("export").hidden = false;
   fill($("export-icon"), icon("green"));
   $("export-subject").value = data.export.subject;
   $("export-preview").value = data.export.preview;
   $("export-html").value = data.export.html;
-  $("export-preview-frame").srcdoc = data.export.html;
+  setPreview(data.preview_html);
   const file = `<!doctype html>\n<meta charset="utf-8">\n${data.export.html}`;  // a file opened alone needs its encoding
   $("download").href = URL.createObjectURL(new Blob([file], { type: "text/html;charset=utf-8" }));
   const edits = data.edits.length === 1 ? "1 part edited" : `${data.edits.length} parts edited`;
@@ -708,8 +961,7 @@ function showExport(data) {
   const tick = (words) => el("li", {}, el("label", { class: "check-row" }, el("input", { type: "checkbox" }), el("span", {}, words)));
   fill($("export-still"), ...manual.checklist.map(tick), tick("Add the visuals"), tick("Translate, if this week's list needs it"),
     tick("Choose the audience in HubSpot" + (manual.audience_rules.length ? `: ${manual.audience_rules.join(" ")}` : "")));
-  $("export").scrollIntoView({ behavior: "smooth" });
-  $("export").focus({ preventScroll: true });
+  if (focus) $("export").focus({ preventScroll: true });
 }
 
 async function copyField(button) {
@@ -728,13 +980,13 @@ async function chooseAngle(angleId) {
   const changed = state.pack.draft && JSON.stringify(state.texts) !== JSON.stringify(draftTexts(state.pack.draft));
   if (changed && !confirm("Drafting another angle leaves your edits to this draft behind. Go on?")) { renderAngles(state.pack); return; }
   setBusy(true);
-  setStatus("approve-status", "Writing the draft for this angle…");
+  setStatus("checks-status", "Writing the draft for this angle…");
   try {
     showScreen(await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/angle`, { angle_id: angleId }));
-    setStatus("approve-status", "");
+    setStatus("checks-status", "");
   } catch (error) {
     renderAngles(state.pack);
-    setStatus("approve-status", error.message, true);
+    setStatus("checks-status", error.message, true);
   } finally {
     setBusy(false);
   }
@@ -781,12 +1033,86 @@ function renderSources(sources) {
       el("td", {}, chip("freshness", source.status), source.note ? el("div", { class: "small muted" }, source.note) : null))))));
 }
 
+
+// ------------------------------------------------------------------ step 3: this run's sentences sent for approval
+
+// Where each sentence stands, one line a sentence as the inbox groups its cards: waiting while any of its claims
+// waits; otherwise rejected if one was, approved when its claims were.
+async function loadApprovals() {
+  const runId = state.pack && state.pack.run_id;
+  if (!runId) return;
+  try {
+    const data = await api("GET", "/api/approvals?decided=true");
+    if (!state.pack || state.pack.run_id !== runId) return;
+    drawApprovals(bySentence(data.requests.filter((request) => request.run.id === runId)));
+  } catch (error) {
+    fill($("approvals-list"));
+    fill($("approvals-summary"), errorState({ title: "The approvals could not be loaded", text: error.message, retry: loadApprovals, heading: "h3" }));
+  }
+}
+
+function standingOf(group) {
+  const statuses = group.map((request) => request.status);
+  if (statuses.includes("pending")) return "pending";
+  return statuses.includes("rejected") ? "rejected" : statuses.includes("approved") ? "approved" : "closed";
+}
+
+function drawApprovals(groups) {
+  const count = (status) => groups.filter((group) => standingOf(group) === status).length;
+  const waiting = count("pending");
+  const rejected = count("rejected");
+  fill($("approvals-summary"), !groups.length ? el("p", { class: "muted" }, "No sentence of this draft was sent for approval.")
+    : waiting ? callout("amber", `${counted(waiting, "sentence waits", "sentences wait")} for a decision.`, "This page checks again when you come back to it.")
+    : rejected ? callout("red", `${counted(rejected, "sentence was", "sentences were")} rejected.`, "Rewrite or remove it in the draft, then send it again.",
+      el("button", { type: "button", class: "action", onclick: () => goStep(2) }, "Back to the draft", icon("arrow")))
+    : callout("green", "Every sentence is approved.", "Next: approve and export."));
+  fill($("approvals-list"), groups.map((group) => el("li", {}, chip("request", standingOf(group)),
+    el("div", { class: "what" }, el("p", { class: "said" }, group[0].sentence),
+      el("p", { class: "small muted" }, `For ${group[0].owner} · asked on ${group[0].asked}`, group[0].decided ? ` · ${group[0].decided}` : "")))));
+}
+
+// ------------------------------------------------------------------ the Emails list
+
+async function loadEmails() {
+  fill($("emails"), skeleton(4, "Loading the emails…"));
+  fill($("in-progress"));
+  const work = api("GET", `/api/my-work${teamQuery()}`).catch(() => null);  // optional: this week's email in progress
+  try {
+    const data = await api("GET", "/api/emails");
+    drawEmails(data.emails || []);
+  } catch (error) {
+    fill($("emails"), errorState({ title: "The emails could not be loaded", text: error.message, retry: loadEmails }));
+  }
+  const open = ((await work) || { items: [] }).items.find((item) => !readOnlyItem(item) && item.status !== "approved");
+  if (open && !$("emails-view").hidden) {
+    fill($("in-progress"), callout("warning", `${open.title} is in progress:`, open.status_words,
+      el("a", { class: "action", href: withTeam(open.link) }, "Continue", icon("arrow"))));
+  }
+}
+
+function drawEmails(emails) {
+  fill($("run-meta"), el("span", {}, emails.length ? counted(emails.length, "approved email", "approved emails") : "No email approved yet"));
+  if (!emails.length) {
+    fill($("emails"), emptyState({ iconName: "mail", title: "No email approved yet", text: "An email shows here once it is approved.", heading: "h3" }));
+    return;
+  }
+  fill($("emails"), el("div", { class: "table-panel" }, el("table", { class: "emails-table" },
+    el("caption", { class: "visually-hidden" }, "Approved emails, newest first"),
+    el("thead", {}, el("tr", {}, ["Week", "Audience", "Subject", "Approved", ""].map((name) => el("th", { scope: "col" }, name || el("span", { class: "visually-hidden" }, "Open"))))),
+    el("tbody", {}, emails.map((email) => el("tr", {},
+      el("td", {}, el("time", { datetime: email.as_of }, formatDate(email.as_of, true))),
+      el("td", {}, email.audience || el("span", { class: "muted" }, "Not named")),
+      el("td", {}, email.subject),
+      el("td", { class: "when" }, el("time", { datetime: email.approved_at }, formatTime(email.approved_at)), email.approved_by ? el("div", { class: "small muted" }, `by ${email.approved_by}`) : null),
+      el("td", {}, el("a", { class: "action", href: withTeam(`${email.link}&step=4`) }, "Open", el("span", { class: "visually-hidden" }, ` the email of ${formatDate(email.as_of)}`), icon("arrow")))))))));
+}
+
 // ------------------------------------------------------------------ start
 
 async function reopen() {
   const params = hashParams();
   const runId = params.get("run");
-  if (!runId) return;
+  if (!runId) { if (params.get("new")) showStart(); else showList(); return; }
   state.folder = params.get("folder") || "";
   $("start").hidden = true;
   $("progress").hidden = false;
@@ -794,7 +1120,7 @@ async function reopen() {
   try {
     showScreen(await api("GET", `/api/runs/${encodeURIComponent(runId)}`));
   } catch (error) {
-    showStart(true);
+    showStart();
     setStatus("status", error.message, true);
   } finally {
     $("progress").hidden = true;
@@ -825,8 +1151,10 @@ function applyReading() {
   fill($("reading"), reading ? [icon("lock"), el("span", {}, el("b", {}, "Read-only"), state.reading.why ? ` · ${state.reading.why}` : "",
     state.reading.writers ? el("span", { class: "muted" }, ` · ${state.reading.writers}`) : null)] : null);
   $("reading").hidden = !reading;
-  document.querySelectorAll("#draft textarea").forEach((input) => { input.readOnly = reading; });
-  if (reading) document.querySelectorAll("#assets select, .angle input").forEach((input) => { input.disabled = true; });
+  // A team that only reads, and an approved run, whose draft no longer changes: nothing in the draft can be edited.
+  const locked = reading || Boolean(state.pack && state.pack.approved_at);
+  document.querySelectorAll("#draft textarea").forEach((input) => { input.readOnly = locked; });
+  if (locked) document.querySelectorAll("#assets select, .angle input").forEach((input) => { input.disabled = true; });
   // The draft may have been drawn while the page was hidden, waiting to know whether the team may read it: fit each
   // part to its text once the page shows, which is just after this.
   requestAnimationFrame(() => document.querySelectorAll("#draft textarea").forEach(fit));
@@ -840,7 +1168,11 @@ function writesRun(team) {
 startShell({ app: "weekly_email", title: "Weekly Insights", reads: readsRun, onTeam: writesRun });
 fill($("inbox-icon"), icon("external"));
 setUpTabs(document.querySelector(".tabs"));
-$("new-run").addEventListener("click", () => { showStart(true); $("cta-url").focus(); });
+$("new-run").addEventListener("click", () => { showStart(); $("cta-url").focus(); });
+$("step-back").addEventListener("click", () => goStep(stepBefore(state.step)));
+$("step-next").addEventListener("click", () => goStep(stepAfter(state.step)));
+$("approvals-refresh").addEventListener("click", () => { if (state.texts && !state.reading) recheck(); loadApprovals(); });
+fill($("refresh-icon"), icon("refresh"));
 $("start-form").addEventListener("submit", startRun);
 $("rerun").addEventListener("click", rerun);
 $("approve").addEventListener("click", approve);
@@ -853,12 +1185,19 @@ $("sample").addEventListener("change", () => { $("source-sample").checked = true
 // Back on this tab, for example from the approvals inbox: check the owner's draft again, so the decisions of the
 // claims' owners show without typing (FR-30).
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && state.texts && !state.busy && !state.reading) recheck();
+  if (document.visibilityState === "visible" && state.texts && !state.busy && !state.reading && !state.pack.approved_at) recheck();
+  if (document.visibilityState === "visible" && state.pack && state.step === 3) loadApprovals();
 });
 // Another run named in the address (a link to it, or the address typed): open it, as a page load would.
 window.addEventListener("hashchange", () => {
-  const runId = hashParams().get("run");
-  if (!runId || (state.pack && runId === state.pack.run_id)) return;
+  const params = hashParams();
+  const runId = params.get("run");
+  if (!runId) { if (params.get("new")) { if (state.pack || $("start").hidden) showStart(); } else showList(); return; }
+  if (state.pack && runId === state.pack.run_id) {  // the same run: the step the address names, if the run is there
+    const asked = Number(params.get("step"));
+    if (asked && asked !== state.step && asked <= stepOfRun()) showStep(asked);
+    return;
+  }
   if (state.reading) { state.reading = null; applyReading(); }  // whether the team may read the new run is asked again
   if (shell.team) guard();
   reopen();

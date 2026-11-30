@@ -1203,6 +1203,78 @@ def test_fr23_the_export_holds_subject_preview_and_an_html_body_with_tracked_lin
     assert "<p>Hi {{first_name}},</p>" in export["html"] and "Warm regards,<br>The Lighthouse team" in export["html"]
 
 
+def test_fr23_an_approved_email_s_export_is_given_again_byte_for_byte(client, settings):
+    answer = approved_answer(client, settings, texts(subject="A Monday habit for your rates", body={9: "Try it."}))
+
+    again = client.get("/api/runs/run-1/export")
+
+    assert again.status_code == 200
+    assert again.json()["export"] == answer["export"]  # the same subject, preview and HTML, to the byte
+    assert again.json()["export"]["html"].encode("utf-8") == answer["export"]["html"].encode("utf-8")
+    assert (
+        again.json()["edits"] == answer["edits"]
+        and again.json()["minutes_to_approval"] == answer["minutes_to_approval"]
+    )
+    assert dt.datetime.fromisoformat(again.json()["approved_at"]).utcoffset() == dt.timedelta(0)
+
+
+def test_fr23_the_preview_of_an_email_shows_its_links_but_never_opens_them(client, settings):
+    answer = approved_answer(client, settings, texts())
+
+    again = client.get("/api/runs/run-1/export").json()
+
+    assert '<a href="https://' in answer["export"]["html"]  # what is copied and downloaded keeps its links
+    for preview in (answer["preview_html"], again["preview_html"]):
+        assert "href=" not in preview and '<a title="Opens https://' in preview
+    assert answer["preview_html"].replace('<a title="Opens ', '<a href="') == answer["export"]["html"]  # else the same
+
+
+def test_fr23_a_run_not_approved_has_no_export(client):
+    start(client)
+
+    assert client.get("/api/runs/run-1/export").status_code == 409
+    assert "not approved yet" in client.get("/api/runs/run-1/export").json()["detail"]
+    assert client.get("/api/runs/no-such-run/export").status_code == 404
+
+
+def test_fr23_the_preview_is_the_export_approval_gives_and_records_nothing(client, backend, settings):
+    screen = start(client)
+    client.post("/api/runs/run-1/ask", json={"check_id": amber_id(screen["checks"]), "texts": texts()})
+    approve_all(settings)
+    edited = texts(body={9: "Try it."})
+
+    preview = client.post("/api/runs/run-1/preview", json=edited)
+    recorded = list(backend.approvals)
+    answer = client.post("/api/runs/run-1/approve", json=edited).json()
+
+    assert preview.status_code == 200 and recorded == []  # a preview approves and records nothing
+    assert preview.json()["export"] == answer["export"]
+
+
+def test_fr23_the_emails_list_has_every_approved_email_newest_first(tmp_path):
+    settings = fast_settings(data_dir=tmp_path / "data")
+    moment = dt.datetime(2026, 11, 27, 10, 0, tzinfo=dt.UTC)
+    for run_id in ("run-a", "run-b", "run-c"):
+        pack = kit_pack()
+        runs.save_pack(pack.model_copy(update={"run": pack.run.model_copy(update={"run_id": run_id})}), settings)
+    runs.record_approval("run-a", [], moment, settings)
+    runs.record_approval("run-b", [], moment + dt.timedelta(hours=1), settings)  # run-c is not approved
+
+    listed = TestClient(create_app(settings)).get("/api/emails").json()["emails"]
+
+    assert [email["run_id"] for email in listed] == ["run-b", "run-a"]
+    newest = listed[0]
+    assert newest == {
+        "run_id": "run-b",
+        "as_of": KIT_AS_OF.isoformat(),
+        "audience": kit_pack().audience,
+        "subject": example_draft().subject.text,
+        "approved_at": (moment + dt.timedelta(hours=1)).isoformat(),
+        "approved_by": "Demand Generation",  # the team that owns the email app
+        "link": "/#run=run-b",
+    }
+
+
 def test_fr23_the_export_shows_every_text_as_text(settings):
     draft = example_draft()
     draft.body[0] = draft.body[0].model_copy(update={"text": 'Prices <script>alert("x")</script> move.'})

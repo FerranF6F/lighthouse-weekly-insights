@@ -108,6 +108,18 @@ function icon(name, label = "") {
 // My work and the review screen tell such items apart the same way.
 function readOnlyItem(item) { return Boolean(item.role) && item.role !== "owner"; }
 
+// Approval requests by sentence, one group per run, sentence and owner, as the inbox groups its cards: a sentence can
+// carry two claims, and its owner decides them together. My work and the email app count and list them so.
+function bySentence(requests) {
+  const groups = new Map();
+  for (const request of requests) {
+    const key = `${request.run.id}\u0000${request.sentence}\u0000${request.owner}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(request);
+  }
+  return [...groups.values()];
+}
+
 // How every status a page shows looks: its tone, its word and its icon. Written as data (a test reads it), so each
 // status the server can send has all three; the "check" words are view.py's STATUS_WORDS, which a test keeps in
 // step. An overdue source is a warning: it never blocks anything.

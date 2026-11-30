@@ -207,16 +207,6 @@ function emptyWeek() {
 // a sentence's from the approvals API (`asked_at`, `decided_at`), all four in UTC. A sentence is counted once, as the
 // inbox groups its cards (by run, sentence and owner), though each of its claims is a request of its own: it was
 // sent when its first claim was, and decided when its last one was.
-function bySentence(requests) {
-  const groups = new Map();
-  for (const request of requests) {
-    const key = `${request.run.id}\u0000${request.sentence}\u0000${request.owner}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(request);
-  }
-  return [...groups.values()];
-}
-
 function activity(items, requests) {
   const shown = new Map(items.map((item) => [item.run_id, item]));
   const events = [];
