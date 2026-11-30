@@ -207,7 +207,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @api.post("/api/runs/{run_id}/ask")
     def ask_owner(run_id: str, ask: AskOwner) -> dict[str, Any]:
         """Send an amber claim of the current draft to its owner, with the claim, the exact sentence and its sources
-        (FR-24). The claim is looked up in the server's own checks of that draft, never taken from the browser."""
+        (FR-24), and with it every other amber claim of the same sentence for the same owner not sent yet: one Ask
+        per sentence and owner, as the inbox shows one card (D-50). The claims are looked up in the server's own
+        checks of that draft, never taken from the browser. `requests` holds every request this Ask made or found."""
         pack = stored_pack(run_id)
         draft = owners_draft(pack, ask.texts)
         result = pipeline.recheck(pack, draft)
@@ -221,7 +223,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
-        return {"request": request.model_dump(mode="json"), "checks": checks_for(run_id, result, draft)}
+        sent = [request]
+        approved = approvals.approved_ids(approvals.requests_for_run(run_id, settings))
+        for other in result.blocking(approved):
+            same = (other.part, other.index, other.approver) == (check.part, check.index, check.approver)
+            if other.id != check.id and same and other.status is CheckStatus.AMBER:
+                try:
+                    other_sentence, other_sources = sentence_of(draft, other)
+                    sent.append(
+                        approvals.request_approval(
+                            run_id, other, other_sentence, other_sources, requested_by=APP_ID, settings=settings
+                        )
+                    )
+                except ValueError:  # already rejected in this sentence: that claim stays for a rewrite
+                    continue
+        return {
+            "request": request.model_dump(mode="json"),
+            "requests": [made.model_dump(mode="json") for made in sent],
+            "checks": checks_for(run_id, result, draft),
+        }
 
     @api.post("/api/runs/{run_id}/preview")
     def preview(run_id: str, texts: DraftTexts) -> Any:

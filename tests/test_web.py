@@ -667,7 +667,7 @@ def test_fr20_an_amber_claim_its_owner_has_not_approved_blocks_approval(client, 
     response = client.post(f"/api/runs/{screen['pack']['run_id']}/approve", json=texts())
 
     assert response.status_code == 409
-    assert response.json()["message"] == "Approve and export: blocked, 1 claim to send for approval or rewrite"
+    assert response.json()["message"] == "Approve and export: blocked, 1 sentence to send for approval or rewrite"
     assert backend.approvals == []
 
 
@@ -1253,6 +1253,26 @@ def unowned(backend, tmp_path) -> tuple[TestClient, Any]:
     teams = teams_without_the_brief_owner(tmp_path)
     settings = fast_settings(data_dir=tmp_path / "data", sample_folders=(week,), cta_url=LINK, teams_config=teams)
     return TestClient(create_app(settings)), settings
+
+
+def test_fr24_one_ask_sends_every_unsent_amber_of_its_sentence_and_owner_and_counts_in_sentences(client, backend):
+    start(client)
+    sentence = f"{example_draft().body[APPROVAL_MODE_INDEX].text} {SECOND_READ_SENTENCE}"  # a product fact, a promise
+    edited = texts(body={APPROVAL_MODE_INDEX: sentence})
+    read = client.post("/api/runs/run-1/read", json=edited).json()["checks"]
+    (group,) = read["to_send"]
+
+    asked = client.post("/api/runs/run-1/ask", json={"check_id": group["check_ids"][0], "texts": edited}).json()
+
+    assert (group["part_label"], group["owner"], len(group["check_ids"])) == (
+        f"Sentence {APPROVAL_MODE_INDEX + 1}",
+        BRIEF_OWNER,
+        2,  # two claims, one sentence, one owner: one Ask
+    )
+    assert "1 sentence to send for approval or rewrite" in read["blocking_reasons"]  # counted in sentences
+    assert {request["check_id"] for request in asked["requests"]} == set(group["check_ids"])
+    assert asked["checks"]["to_send"] == [] and "1 sentence waiting on" in asked["checks"]["approve_label"]
+    assert {request["sentence"] for request in inbox(client)["requests"]} == {sentence}  # one card in the inbox
 
 
 def test_fr24_a_claim_whose_owner_matches_no_team_stays_amber_offers_no_ask_and_cannot_be_sent(unowned):

@@ -18,8 +18,11 @@ as in the table of docs/design.md, "Step 6":
 
 - a result number is checked against the numbers of each proof point's approved wording (not its qualifier). It is
   green only when it lies inside that wording, kept verbatim, and the sentence holds every limiting element; red,
-  naming what is missing, when a limiting element is missing; amber for the brief's owner when the wording was
-  changed. Another number of the same kind and value elsewhere in that sentence is not covered by the proof point.
+  naming what is missing, when a limiting element is missing with its numbers, or has none; amber for the brief's
+  owner when the wording was changed, or when an element's words are missing but every number in it is in the
+  sentence: other words may keep the same limit, or may not, and that is a judgement code cannot make (D-50). Only
+  the register's limiting elements and the numbers in them are compared. Another number of the same kind and value
+  elsewhere in that sentence is not covered by the proof point.
   A result no proof point covers is an amber claim when a source the sentence cites holds it, and red otherwise;
 - any other number is green when a cited section of the blog post or the brief, or a cited proof point, holds it; a
   warning when it comes from a cited call or another cited document, or only from a source the sentence does not cite;
@@ -117,7 +120,7 @@ _VERB_AFTER = re.compile(
 )
 _FREQUENCY = re.compile(r"\s+(?:a|an|per|each|every)\b", re.IGNORECASE)  # "three times a week" is a count
 # A comparative right after the number, or after one word that is not a link word: "five more nights", "two hours
-# less a week"; not "two or more nights", and not "more than 40 rooms", where the comparative comes first.
+# less a week"; not "two or more nights", and not "more than 40 items", where the comparative comes first.
 _COMPARATIVE = re.compile(
     r"(?:\s+(?!(?:or|and|to|of|than|the|a|an)\b)[^\W\d_]+)?\s+(?:more|less|fewer|extra|faster|higher|lower)\b",
     re.IGNORECASE,
@@ -389,6 +392,25 @@ def _missing(proof_point: ProofPoint, text: str) -> list[str]:
     return [element for element in proof_point.limiting_elements if not is_verbatim(element, text)]
 
 
+def _restated(missing: list[str], text: str) -> tuple[list[str], list[Number]]:
+    """The missing limiting elements the sentence may keep in other words, because it holds every number of each,
+    and those numbers as the sentence writes them (D-50). An element with no number ("average"), or with a number the
+    sentence does not hold, is not among them: it is missing."""
+    found = find_numbers(text)
+    elements: list[str] = []
+    numbers: list[Number] = []
+    for element in missing:
+        own = [next((n for n in found if n.key == number.key), None) for number in find_numbers(element)]
+        if own and all(own):
+            elements.append(element)
+            numbers += [n for n in own if n is not None and n not in numbers]
+    return elements, numbers
+
+
+def _quoted(texts: Iterable[str]) -> str:
+    return ", ".join(f'"{text}"' for text in texts)
+
+
 def _against_proof_point(
     part: Part, number: Number, matches: list[_Match], sources: Sources, owner: str, rule: str
 ) -> Check:
@@ -404,6 +426,8 @@ def _against_proof_point(
     if kept_at and not any(start <= number.start and number.end <= end for start, end in kept_at):
         return _unapproved(part, number, sources, owner, rule, outside=proof_point.id)
     missing = _missing(proof_point, part.text)
+    restated, kept_numbers = _restated(missing, part.text)  # maybe kept in other words: a person judges (D-50)
+    missing = [element for element in missing if element not in restated]
     wording, approver = f'"{proof_point.wording}"', owner or "the owner of the brief"
     if kept_at:
         claim, rephrase = f'"{span}" is {sources.name(proof_point.id)}', ""
@@ -413,7 +437,7 @@ def _against_proof_point(
         claim = f'"{span}" reads like the "{match.phrase}" of {sources.name(proof_point.id)}'
         rephrase = "If this is not that result, rephrase it; if it is, "
     if missing:
-        listed = ", ".join(f'"{element}"' for element in missing)
+        listed = _quoted(missing)
         reason = f"{claim}, but the sentence leaves out {listed}."
         if kept_at:
             next_step = "Add what is missing, or remove the number."
@@ -422,6 +446,15 @@ def _against_proof_point(
         else:
             next_step = f"Use the approved wording, {wording}, with what is missing, or remove the number."
         return make_check(part, "FR-16", rule, RED, span, reason, next_step)
+    if restated:
+        listed = _quoted(restated)
+        reason = (
+            f"{claim}{'' if kept_at else ', in other wording'}. The sentence may keep {listed} in other words: it has "
+            f"{_quoted(n.span for n in kept_numbers)}, but not the brief's words."
+        )
+        words = f"the brief's words, {listed}" if kept_at else f"the approved wording, {wording}, with {listed}"
+        next_step = f"{rephrase or ''}ask {approver} to approve this wording, or use {words}."
+        return make_check(part, "FR-16", rule, AMBER, span, reason, next_step[0].upper() + next_step[1:], owner)
     if not kept_at:
         reason = f"{claim}, in other wording: the brief's owner approves the new wording."
         next_step = f"{rephrase or ''}ask {approver} to approve this sentence, or use the approved wording, {wording}."

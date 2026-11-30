@@ -367,7 +367,9 @@ def checks_view(
     where its approval request stands; and whether approval is blocked, in plain words (FR-20, FR-22, FR-24, FR-30).
     `draft` is the draft the checks are about, so a rejected sentence moved in it shows as rejected. With the teams
     configuration (`config`), a claim whose owner matches no team, or is the team that owns the `app`, is marked
-    (`no_team`, D-49): it can be neither sent nor decided, and a request for it stored before then waits on no one."""
+    (`no_team`, D-49): it can be neither sent nor decided, and a request for it stored before then waits on no one.
+    `to_send` holds the sentences to send for approval: the amber claims of one sentence that share an owner, not
+    sent yet, go with one Ask (D-50)."""
     by_check = _requests_of(result, requests, draft)
     blocking = result.blocking(approved)
     blocking_ids = {check.id for check in blocking}
@@ -391,9 +393,49 @@ def checks_view(
         "groups": _groups(shown),
         "counts": {status.value: counts[status.value] for status in CheckStatus},
         "blocked": bool(blocking),
+        "to_send": to_send(blocking, by_check, frozenset(no_team), draft),
         "approve_label": approve_label(blocking, by_check, frozenset(no_team)),
         "blocking_reasons": blocking_reasons(blocking, by_check, frozenset(no_team)),
     }
+
+
+def to_send(
+    blocking: list[Check], requests: dict[str, ApprovalRequest], no_team: frozenset[str], draft: Draft | None
+) -> list[dict[str, Any]]:
+    """The sentences whose amber claims are still to send, one entry per sentence and owner, in reading order: what
+    one Ask sends together (D-50), with the claims it carries. A claim no team can approve is not among them."""
+    groups: dict[tuple[str, int, str], list[Check]] = {}
+    for check in blocking:
+        if check.status is CheckStatus.AMBER and check.id not in requests and check.id not in no_team:
+            groups.setdefault((check.part, check.index or 0, check.approver), []).append(check)
+    entries = []
+    for (part, _index, approver), checks in sorted(
+        groups.items(), key=lambda item: (PART_ORDER.index(item[0][0]), item[0][1])
+    ):
+        whole = sentence_of(draft, checks[0])[0] if draft else ""
+        entries.append(
+            {
+                "part": part,
+                "index": checks[0].index,
+                "part_label": part_label(part, checks[0].index),
+                "owner": approver or "the brief's owner",
+                "check_ids": [check.id for check in checks],
+                "claims": [
+                    "the whole sentence" if _bare(check.span) == _bare(whole) else check.span for check in checks
+                ],
+            }
+        )
+    return entries
+
+
+def _bare(text: str) -> str:
+    """A sentence or a claim without the spaces and the end mark around it, to tell a claim on the whole sentence."""
+    return text.strip().rstrip(".!?").strip()
+
+
+def _sentence_count(checks: list[Check]) -> int:
+    """How many sentences these claims are in, counted as one Ask sends them: by sentence and owner (D-50)."""
+    return len({(check.part, check.index, check.approver) for check in checks})
 
 
 def _open(request: ApprovalRequest | None) -> bool:
@@ -468,16 +510,16 @@ def blocking_reasons(
     """Why approval is blocked, one plain reason per kind of blocker ("1 red check to fix", "1 sentence waiting on
     PMM"); empty when nothing blocks. What waits on an owner, or was rejected by one, is counted in sentences, as the
     inbox groups its cards (one per sentence and owner): a sentence can carry two claims, decided together. The
-    claims still to send are counted as claims, since each one is sent on its own; so are the claims no team can
-    approve (`no_team`, D-49), which only a rewrite clears."""
+    claims still to send are counted in sentences too, since one Ask sends a sentence's claims for one owner (D-50),
+    and so are the claims no team can approve (`no_team`, D-49), which only a rewrite clears."""
     reasons: list[str] = []
     reds = sum(check.status is CheckStatus.RED for check in blocking)
     if reds:
         reasons.append(f"{_count(reds, 'red check', 'red checks')} to fix")
-    stuck = sum(check.id in no_team for check in blocking)
+    stuck = _sentence_count([check for check in blocking if check.id in no_team])
     if stuck:
         reasons.append(
-            f"{_count(stuck, 'claim', 'claims')} no team can approve: rewrite {'it' if stuck == 1 else 'them'}"
+            f"{_count(stuck, 'sentence', 'sentences')} no team can approve: rewrite {'it' if stuck == 1 else 'them'}"
         )
     ambers = [check for check in blocking if check.status is CheckStatus.AMBER and check.id not in no_team]
     unsent = [check for check in ambers if check.id not in requests]
@@ -489,7 +531,7 @@ def blocking_reasons(
             f"{_count(_sentences(pending, requests), 'sentence', 'sentences')} waiting on {', '.join(owners)}"
         )
     if unsent:
-        reasons.append(f"{_count(len(unsent), 'claim', 'claims')} to send for approval or rewrite")
+        reasons.append(f"{_count(_sentence_count(unsent), 'sentence', 'sentences')} to send for approval or rewrite")
     if rejected:
         owners = sorted({requests[check.id].owner_team or "the brief's owner" for check in rejected})
         count = _sentences(rejected, requests)
