@@ -104,7 +104,7 @@ def claim_check(part: Part, flag: ClaimFlag, knowledge: Knowledge) -> Check:
     """The amber claim a flag makes on the part that holds its sentence, for the brief's owner to approve (FR-20,
     FR-33). Its id follows the part's text, so an edit anywhere in the part asks for the approval again."""
     owner = brief_name_and_owner(knowledge)[1]
-    reason = f"This sentence states a {KIND_NAMES[flag.kind]} the brief does not cover: {flag.reason}"
+    reason = f"The AI flags this sentence: {flag.reason}"  # its kind stays in the flag: the model may misname it
     next_step = (
         f"Ask {owner or 'the owner of the brief'} to approve this sentence, or rewrite it so that it claims only what "
         "the brief approves."

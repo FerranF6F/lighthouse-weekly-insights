@@ -83,9 +83,11 @@ def test_fr16_a_limiting_element_kept_in_other_words_with_its_numbers_is_amber_f
     results = [check for check in checks if check.span in ("8%", "six")]  # the proof point's two numbers
     assert [check.status for check in results] == [AMBER, AMBER] and {c.approver for c in results} == {BRIEF_OWNER}
     eight = results[0]
-    assert (
-        '"8%" is the brief\'s proof point 1. The sentence may keep "n=310" in other words: it has "310"' in eight.reason
+    assert eight.reason == (
+        '"n=310" of the brief\'s proof point 1 may be written in other words: the sentence has "310", but not the '
+        "brief's words."
     )
+    assert results[1].reason == eight.reason  # the same words for both numbers: the screen shows one line (D-51)
     assert eight.next_step == f'Ask {BRIEF_OWNER} to approve this wording, or use the brief\'s words, "n=310".'
     assert "2025 customer study" not in eight.reason  # only the element in other words is named
 
@@ -96,7 +98,8 @@ def test_fr16_more_than_40_rooms_for_40_plus_rooms_is_amber_since_40_is_there():
     )
 
     [eight] = [check for check in checks if check.span == "8%"]
-    assert eight.status is AMBER and '"hotels with 40+ rooms" in other words: it has "40"' in eight.reason
+    assert eight.status is AMBER and '"hotels with 40+ rooms" of the brief' in eight.reason
+    assert 'may be written in other words: the sentence has "40"' in eight.reason
 
 
 def test_fr16_a_qualifier_left_out_entirely_stays_red():
@@ -161,7 +164,8 @@ def test_fr16_on_another_companys_brief_a_numeric_limit_in_other_words_is_amber_
         for name, checks in (("kept", kept), ("other", other_words), ("dropped", dropped))
     }
     assert nine["kept"].status is GREEN  # every element in the brief's words
-    assert nine["other"].status is AMBER and 'may keep "n=412" in other words: it has "412"' in nine["other"].reason
+    assert nine["other"].status is AMBER and nine["other"].reason.startswith('"n=412" of the brief')
+    assert 'may be written in other words: the sentence has "412"' in nine["other"].reason
     assert nine["dropped"].status is RED and '"n=412"' in nine["dropped"].reason
 
 
