@@ -15,7 +15,7 @@ table at the end; the lead updates it at merge time.
 - **US-2 · PMM Independents (owner of the brief).** "Ask me before a claim that is not in my brief goes out, and tell
   me when customers contradict my brief."
 - **US-3 · Any marketer.** "Show me only my team's apps, and the current state of the sources we all use."
-- **US-4 · Sales enablement.** "Tell me when reps say things to customers that we are not allowed to say."
+- **US-4 · Product Marketing, which runs sales enablement.** "Tell me when reps say things to customers that we are not allowed to say."
 
 ## Assumptions
 
@@ -125,12 +125,12 @@ has 11 calls, 6 of them in Dutch (kit).
 
 **FR-10 · Outdated rep answers are flagged.** The model marks rep answers that say a feature is not available; code
 flags as outdated those dated before that feature was introduced (FR-31). Outdated answers are shown as evidence in
-the review pack and become one signal to Sales enablement (FR-29). Acceptance: the seven pre-October "not available
+the review pack and become one signal to Product Marketing, which runs enablement (FR-29). Acceptance: the seven pre-October "not available
 today" answers are flagged with their dates (kit).
 
 **FR-11 · Rep statements that are not allowed, or wrong, become signals, never copy.** Guarantees, roadmap
 statements and answers that contradict a product fact. Every quote is checked against the source text; the signals
-go to Sales enablement (FR-29). Acceptance: the guarantees in `call_012`, `call_028` and transcript 2, the roadmap
+go to Product Marketing, which runs enablement (FR-29). Acceptance: the guarantees in `call_012`, `call_028` and transcript 2, the roadmap
 statement in transcript 1 and the guardrails mix-up in `call_052` each produce a signal; none of them appears in a
 draft (kit).
 
@@ -284,8 +284,8 @@ fallback appears in it.
 **FR-27 · View as a team, and My work.** A selector switches team; which apps each team sees comes from a
 configuration file. My work shows the selected team's items in progress and what waits on whom. It also shows,
 read-only, the week's runs of an app to the teams that approve its claims or own a source it reads, so they hear
-about the work while it is planned, not when it is sent (D-41). Acceptance: Field
-Marketing does not see the email app; after an Ask PMM, Demand Generation sees the Weekly Insights draft with "1
+about the work while it is planned, not when it is sent (D-41). Acceptance: a team the
+configuration does not give the email app does not see it; after an Ask PMM, Demand Generation sees the Weekly Insights draft with "1
 approval waiting on Product Marketing" (the team's configured name).
 
 **FR-28 · Sources page.** Every source with owner, version, last update, review status and the apps that use it.
@@ -299,8 +299,8 @@ evidence. Routing comes from the teams configuration, which follows this table:
 | A source overdue for review | FR-04 | the source's owner |
 | A product fact not in the brief | FR-31 | the brief's owner |
 | Field evidence that contradicts a proof point or key message | FR-32 | the brief's owner |
-| A rep statement that is not allowed or wrong | FR-11 | Sales enablement |
-| Rep answers made outdated by a product fact | FR-10 | Sales enablement |
+| A rep statement that is not allowed or wrong | FR-11 | Product Marketing (enablement) |
+| Rep answers made outdated by a product fact | FR-10 | Product Marketing (enablement) |
 | A reply to the previous email that asks for an action | FR-32 | the email's owner |
 | A source that names no owner, in its document or the sources configuration (D-41) | FR-04 | the email's owner |
 
@@ -310,7 +310,7 @@ A team also sees, for information, the signals about the sources its apps use. E
 what its owner should do next (D-41). Signals are stored: a signal seen again
 in a later run updates its count and last-seen date instead of being duplicated. Acceptance (kit): PMM gets the
 contradicted PMS claim, the contested "only … local event demand data" message, approval mode missing from the brief and
-the overdue brief; Sales enablement gets the rep guarantees, the roadmap statement, the guardrails mix-up and the
+the overdue brief, and also the rep guarantees, the roadmap statement, the guardrails mix-up and the
 outdated answers; Demand Generation gets the unprocessed removal request; a second run on the same assets raises counts,
 not new signals.
 

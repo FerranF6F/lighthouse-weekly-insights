@@ -86,7 +86,8 @@ uvicorn app.web.server:create_app --factory
 
 **Assumptions.** The audience is the segment the brief names; product facts come from the week's blog post;
 competitors are the ones the brief and the calls name. Owners for documents that name none are set in
-`config/sources.toml`: the call files belong to Sales enablement, the blog post to Content and the previous email to
+`config/sources.toml`: the call files belong to Sales enablement, which the teams configuration counts as part of Product Marketing (the
+case puts enablement there), the blog post to Content and the previous email to
 Demand Generation. The rules document is left without an owner on purpose, so the app shows a source with no owner.
 The full list is in `docs/spec.md`, under "Assumptions".
 

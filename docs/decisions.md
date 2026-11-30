@@ -336,3 +336,15 @@ its audit found "static copies of briefs and style guides", which is what the ki
 every signal says what to do next, as every check of the draft already does; the case's fourth function is "flags
 what needs action". Signal titles and source labels also use the brief's own words ("key message 2", "proof point
 1"), never the ids code gives them (NFR-07).
+
+## Demo review with the user (2026-11-30)
+
+**D-42 · Two teams, not six, asked for by the user.** The teams configuration keeps Demand Generation, which owns
+the email, and Product Marketing, which approves its claims and owns the brief. Sales enablement, Brand and Content,
+Hospitality Research and Field Marketing are removed. The case itself puts enablement inside Product Marketing
+("positioning, messaging, enablement"), so rep signals and the call files go to Product Marketing, and the owner name
+"Sales enablement" maps to it. The blog post keeps "Content" as its owner, which now matches no team and goes to the
+email's owner with a note, as FR-29 already says. FR-27's acceptance no longer names Field Marketing: a team the
+configuration does not give the email app does not see it, tested with a test configuration. Why: only two teams
+take part in the demo, and four more made the selector long and the story harder to follow. The "View as" selector
+is restyled at the same time.
