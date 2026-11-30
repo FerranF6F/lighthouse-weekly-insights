@@ -129,17 +129,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         cta_url: Annotated[str, Form()] = "",
         audience: Annotated[str, Form()] = "",
         roles: Annotated[str, Form()] = "",
+        leave_out: Annotated[str, Form()] = "",
     ) -> dict[str, Any]:
-        """A run on uploaded files or on a folder: a sample, or the files of an earlier run, with the roles and the
-        audience the owner gave (FR-01, FR-05, FR-22)."""
-        if files and folder:
-            raise HTTPException(400, "Upload the week's files or pick a sample folder, not both.")
+        """A run on uploaded files, on a folder (a sample, or the files of an earlier run), or on a folder changed by
+        the owner: its files without the names `leave_out` lists (a JSON list), and the files uploaded now, saved as a
+        new folder so the earlier run keeps its own (D-46); with the roles and the audience the owner gave (FR-01,
+        FR-05, FR-22)."""
         try:
-            link, owner_roles = _link(cta_url), _roles(roles)  # checked before any file is written
+            link, owner_roles, left_out = _link(cta_url), _roles(roles), _names(leave_out)  # before any file is written
+            uploaded: list[tuple[str, bytes]] = []
             if files:
                 folders.check_count(len(files))  # before any file is read
                 # one byte over the limit is enough to know a file is too large
                 uploaded = [(upload.filename or "", upload.file.read(folders.MAX_FILE_BYTES + 1)) for upload in files]
+            if folder and (uploaded or left_out):
+                folder = folders.compose(folder, uploaded, left_out, settings)
+            elif uploaded:
                 folder = folders.save_upload(uploaded, settings)
             if not folder:
                 raise ValueError("Upload the week's files or pick a sample folder.")
@@ -289,6 +294,19 @@ def changed_parts(pack: ReviewPack | None, draft: Draft | None, settings: Settin
         for part, (key, text) in zip(reading_order(draft), part_texts(draft).items(), strict=True)
         if text.strip() and text != generated.get(key) and text not in read.get(key, set())
     ]
+
+
+def _names(given: str) -> list[str]:
+    """The file names the owner left out, sent as a JSON list of strings; "" is none."""
+    if not given.strip():
+        return []
+    try:
+        names = json.loads(given)
+    except json.JSONDecodeError as error:
+        raise ValueError("The files to leave out could not be read. Reload the page and try again.") from error
+    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+        raise ValueError("The files to leave out could not be read. Reload the page and try again.")
+    return names
 
 
 async def _plain_validation_error(_request: Request, error: RequestValidationError) -> JSONResponse:

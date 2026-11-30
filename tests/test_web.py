@@ -10,6 +10,7 @@ on a pack stored by hand (a restart), or on the kit with the recorded model answ
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
@@ -274,6 +275,28 @@ def test_fr22_a_transcript_source_is_named_by_its_number_not_its_id(client, back
     (source,) = start(client)["pack"]["draft"]["body"][6]["sources"]
 
     assert (source["id"], source["label"]) == (transcript_id(2), "call transcript 2") and source["text"]
+
+
+def test_fr22_changing_the_files_starts_a_new_run_on_a_new_folder_and_the_earlier_one_keeps_its_own(
+    client, backend, settings
+):
+    week = settings.sample_folders[0]
+    (week / "brief.docx").write_bytes(b"brief")
+    (week / "calls.xlsx").write_bytes(b"calls")
+    changed = {"folder": "sample:week", "leave_out": json.dumps(["calls.xlsx"]), "cta_url": LINK}
+
+    answer = client.post("/api/runs", data=changed, files=[("files", ("more-calls.xlsx", b"more"))])
+
+    assert answer.status_code == 200 and answer.json()["folder"].startswith("upload:")
+    used = backend.run_calls[-1]["folder"]
+    assert sorted(path.name for path in used.iterdir()) == ["brief.docx", "more-calls.xlsx"]
+    assert sorted(path.name for path in week.iterdir()) == ["brief.docx", "calls.xlsx"]  # the base is untouched
+    unknown = client.post("/api/runs", data={**changed, "leave_out": json.dumps(["nothing.docx"])})
+    assert unknown.status_code == 400 and "not one of these files" in unknown.json()["detail"]
+    many = [("files", (f"f{n}.docx", b"x")) for n in range(folders.MAX_FILES)]  # with the base's one file: too many
+    assert client.post("/api/runs", data=changed, files=many).status_code == 413
+    setup = client.get("/api/setup").json()["samples"]
+    assert setup[0]["files"] == ["brief.docx", "calls.xlsx"]  # the start form lists them
 
 
 def test_fr22_the_page_holds_every_part_of_the_review_screen(client):
