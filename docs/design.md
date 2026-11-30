@@ -286,6 +286,9 @@ ISO 8601. Every list is ordered as the page shows it.
   `source_owner` (it owns a source the run reads); `role_words` says why in plain words, for example "You approve
   its claims" or "It reads your call export", and is "" for `owner` (D-41). Approvals waiting on a team are counted with
   `approvals.waiting()`.
+- **What waits on a team is counted in sentences, not claims.** One sentence can carry two claims (a product fact
+  code found and the second read's flag on the whole sentence), and its owner decides them together. My work, the
+  sidebar and the inbox count one per run, sentence and owner, the way the inbox groups its cards.
 - `GET /api/approvals` (W4.3, W4.0): each request also gives `asked_at` and `decided_at` (ISO UTC or null), from which
   My work lists recent activity together with each run's `draft_ready_at` and `approved_at`.
 - `GET /api/sources?team=` (W4.2): `{"as_of", "sources": [{"role", "file_name", "title", "version",
