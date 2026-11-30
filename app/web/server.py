@@ -24,11 +24,12 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict
 
+from ..checks import make_check, reading_order
 from ..config import Settings
-from ..contracts import AssetRole, CheckResult, Draft, ReviewPack
+from ..contracts import AssetRole, Check, CheckResult, CheckStatus, Draft, ReviewPack
 from ..llm import LLMError
 from ..llm.errors import LLMUnavailableError
-from ..marketing_os import approvals, runs
+from ..marketing_os import approvals, reads, runs
 from ..weekly_email import pipeline
 from . import emails, folders, inbox, pages, sources, work
 from .edits import DraftTexts, StaleDraftError, owner_draft, owner_edits, sentence_of
@@ -36,6 +37,8 @@ from .export import hubspot_export, preview_html
 from .view import checks_view, pack_view
 
 APP_ID = "weekly_email"  # this app's id in the teams configuration: who asks for approval
+CHANGED = "Changed: the AI reads it again when you continue."  # a part the second read has not read (D-45)
+CHANGED_NEXT = "Moving on from the draft runs the AI's read of the changed sentences; approval reads them too."
 PAGE = Path(__file__).with_name("page.html")
 ASSETS = {"common.js": "text/javascript", "common.css": "text/css"}  # what every page shares; nothing else is served
 
@@ -89,9 +92,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
 
     def checks_for(run_id: str, result: CheckResult | None, draft: Draft | None) -> dict[str, Any]:
-        """The screen's checks of `draft`, with where each claim's approval request stands."""
+        """The screen's checks of `draft`, with where each claim's approval request stands, and a warning on each
+        part the second read has not read yet (`changed`, D-45): such a part is never shown as passing on code
+        alone. `changed` says how many there are, so moving on knows to have them read."""
         requests = approvals.requests_for_run(run_id, settings)  # read once, for the checks and their requests
-        return checks_view(result or CheckResult(), requests, approvals.approved_ids(requests), draft)
+        changed = changed_parts(runs.load_pack(run_id, settings), draft, settings)
+        checked = CheckResult(checks=[*(result or CheckResult()).checks, *changed])
+        return checks_view(checked, requests, approvals.approved_ids(requests), draft) | {"changed": len(changed)}
 
     def screen(pack: ReviewPack) -> dict[str, Any]:
         """The whole screen for a stored pack. Its draft is checked again rather than shown with the checks it was
@@ -202,6 +209,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         export = hubspot_export(owners_draft(stored_pack(run_id), texts), settings)
         return {"export": export.model_dump(), "preview_html": preview_html(export.html)}
 
+    @api.post("/api/runs/{run_id}/read")
+    def read(run_id: str, texts: DraftTexts) -> Any:
+        """The second read of the owner's changed sentences, when the owner moves on from the draft (FR-33, D-45):
+        it reads the current texts, adds its flags to the run as approval does (`read_for_approval`), and approves
+        nothing. What it read is recorded, so those sentences no longer show as not yet read. When the model cannot
+        run, the screen says so, the sentences stay not yet read, and approval stays blocked as before (FR-25)."""
+        pack = stored_pack(run_id)
+        refuse_if_approved(pack)
+        draft = owners_draft(pack, texts)
+        try:
+            result, _flags = pipeline.read_for_approval(pack, draft, settings=settings)
+        except LLMError as error:
+            message = f"The AI model could not read your changed sentences, so they stay not yet read. {error.message}"
+            if isinstance(error, LLMUnavailableError):  # the model was busy or slow: it may answer later
+                message += " Try again in a minute."
+            checks = checks_for(run_id, pipeline.recheck(stored_pack(run_id), draft), draft)
+            return JSONResponse({"read": False, "message": message, "checks": checks}, status_code=503)
+        reads.record_read(run_id, part_texts(draft), settings)
+        return {"read": True, "checks": checks_for(run_id, result, draft)}
+
     @api.post("/api/runs/{run_id}/approve")
     def approve(run_id: str, texts: DraftTexts) -> Any:
         """Approve the owner's draft: the code checks and, when the text changed, the second read again (FR-33).
@@ -221,6 +248,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 message += " Try again in a minute."
             checks = checks_for(run_id, pipeline.recheck(stored_pack(run_id), draft), draft)
             return JSONResponse({"approved": False, "message": message, "checks": checks}, status_code=503)
+        reads.record_read(run_id, part_texts(draft), settings)  # the model has read these words now
         current = stored_pack(run_id)  # another tab may have drafted another angle, or approved, during the read
         refuse_if_approved(current)
         owners_draft(current, texts)  # the texts must still belong to the stored draft
@@ -241,6 +269,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     return api
+
+
+def part_texts(draft: Draft) -> dict[str, str]:
+    """Each part's text, named as the screen names a part: "subject", "body-0", "sign_off"."""
+    return {
+        part.name if part.index is None else f"{part.name}-{part.index}": part.text for part in reading_order(draft)
+    }
+
+
+def changed_parts(pack: ReviewPack | None, draft: Draft | None, settings: Settings) -> list[Check]:
+    """A warning for each part of `draft` the second read has not read: its text is neither the one the run wrote,
+    which the run's own second read read, nor one a later read was given (`reads`). An approved run changes no more."""
+    if pack is None or pack.draft is None or draft is None or pack.run.approved_at is not None:
+        return []
+    generated, read = part_texts(pack.draft), reads.read_texts(pack.run.run_id, settings)
+    return [
+        make_check(part, "FR-33", "changed", CheckStatus.WARNING, part.text, CHANGED, CHANGED_NEXT)
+        for part, (key, text) in zip(reading_order(draft), part_texts(draft).items(), strict=True)
+        if text.strip() and text != generated.get(key) and text not in read.get(key, set())
+    ]
 
 
 async def _plain_validation_error(_request: Request, error: RequestValidationError) -> JSONResponse:

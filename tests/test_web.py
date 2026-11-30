@@ -1089,6 +1089,81 @@ def test_fr30_a_request_and_its_decision_survive_a_restart(settings):
 # ---------------------------------------------------------------- the second read at approval (FR-33)
 
 
+CHANGED = "Changed: the AI reads it again when you continue."
+
+
+def part_checks(checks: dict[str, Any], index: int) -> list[dict[str, Any]]:
+    return [check for check in checks["checks"] if check["part"] == "body" and check["index"] == index]
+
+
+def test_fr20_an_edited_sentence_the_second_read_flagged_shows_as_changed_and_not_yet_read(client, backend):
+    start(client)
+    client.post("/api/runs/run-1/read", json=texts(body={9: SECOND_READ_SENTENCE}))  # the read flags it: amber
+
+    edited = client.post("/api/runs/run-1/check", json=texts(body={9: "Your bookings may go up a little."})).json()
+
+    sentence = part_checks(edited, 9)
+    assert [check["status"] for check in sentence if check["reason"] == CHANGED] == ["warning"]  # changed, not read
+    assert "amber" not in {check["status"] for check in sentence}  # its flag went with the old words...
+    assert {check["status"] for check in sentence} != {"green"}  # ...but it never shows as passing on code alone
+    changed = next(check for check in sentence if check["reason"] == CHANGED)
+    assert edited["changed"] == 1 and changed["blocks"] is False  # a warning blocks nothing; moving on reads it
+
+
+def test_fr33_moving_on_from_the_draft_reads_the_changed_sentences_and_their_flag_becomes_amber(client, backend):
+    start(client)
+    edited = texts(body={9: SECOND_READ_SENTENCE})
+    before = client.post("/api/runs/run-1/check", json=edited).json()
+
+    answer = client.post("/api/runs/run-1/read", json=edited)
+
+    assert before["changed"] == 1 and CHANGED in {check["reason"] for check in part_checks(before, 9)}
+    assert answer.status_code == 200 and answer.json()["read"] is True
+    read = answer.json()["checks"]
+    assert [check["status"] for check in part_checks(read, 9) if check["span"] == SECOND_READ_SENTENCE] == ["amber"]
+    assert read["changed"] == 0 and read["blocked"]  # read now, and its claim waits on its owner
+    assert backend.approvals == []  # moving on approves nothing
+    again = client.post("/api/runs/run-1/check", json=edited).json()  # the flag and the read are kept
+    assert "amber" in {check["status"] for check in part_checks(again, 9)} and again["changed"] == 0
+
+
+def test_fr33_a_read_on_moving_on_that_cannot_run_says_so_and_keeps_the_sentence_not_yet_read(client, backend):
+    start(client)
+    backend.second_read_error = LLMUnavailableError("The model did not answer, and neither did the fallback model.")
+
+    answer = client.post("/api/runs/run-1/read", json=texts(body={9: "Bookings rise."}))
+
+    assert answer.status_code == 503 and answer.json()["read"] is False
+    assert "could not read your changed sentences" in answer.json()["message"]
+    assert answer.json()["checks"]["changed"] == 1  # still not yet read: the page stays on the draft
+
+
+def test_fr30_a_rejection_with_a_note_shows_the_note_to_the_email_owner_with_the_sentence(client):
+    screen = start(client)
+    request = ask_owner(client, "run-1", amber_id(screen["checks"]))
+    note = "Say 'review each change' instead of 'one click'."
+
+    decided = client.post(f"/api/approvals/{request['id']}/decision", json={"status": "rejected", "note": note})
+
+    assert decided.status_code == 200 and decided.json()["request"]["note"] == note
+    claim = claim_of(client.get("/api/runs/run-1").json()["checks"], request["check_id"])
+    assert claim["request"]["status"] == "rejected" and claim["request"]["note"] == note  # beside it in the draft
+    (listed,) = inbox(client, decided="true")["requests"]
+    assert (listed["note"], listed["sentence"]) == (note, request["sentence"])  # and in the approvals step
+
+
+def test_fr30_a_note_is_one_line_and_short(client):
+    screen = start(client)
+    request = ask_owner(client, "run-1", amber_id(screen["checks"]))
+
+    too_long = client.post(f"/api/approvals/{request['id']}/decision", json={"status": "rejected", "note": "x" * 201})
+    decided = client.post(
+        f"/api/approvals/{request['id']}/decision", json={"status": "rejected", "note": "Too\n  strong."}
+    )
+
+    assert too_long.status_code == 422 and decided.json()["request"]["note"] == "Too strong."
+
+
 def test_fr33_approval_reads_the_owners_draft_and_a_new_claim_blocks_and_can_be_sent(client, backend, settings):
     screen = start(client)
     run_id = screen["pack"]["run_id"]
