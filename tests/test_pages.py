@@ -840,6 +840,8 @@ def test_fr22_the_review_screen_puts_the_draft_beside_what_blocks(client):
     assert "open: chosen === undefined ? usual : chosen" in script  # a group the owner opened or closed stays so
     assert 'el("div", { class: "editor" }, body)' in script  # the body's parts, each its own field, in one box
     assert 'enabled ? [icon("send"), "Approve and export"]' in script  # the send icon when it can be pressed
+    assert "state.pack && state.pack.draft && !state.pack.approved_at && state.checks" in script  # never with no draft
+    assert script.count("drawApprove();") == 2  # after the checks, and after anything that was on its way
     assert 'if (check.status === "green") continue;' in script  # a part with no finding stays quiet
     assert 'metaItem("calendar", `As of ${formatDate(pack.as_of)}`)' in script  # icons in front of the meta
     assert "rememberRun(pack.run_id, state.folder)" in script  # the navigation brings the owner back here

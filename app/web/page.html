@@ -304,8 +304,7 @@ function setBusy(busy) {
   document.querySelectorAll("#draft textarea").forEach((input) => { input.disabled = busy; });
   const approved = Boolean(state.pack && state.pack.approved_at);  // an approved run drafts no other angle
   document.querySelectorAll(".angle input").forEach((input) => { input.disabled = busy || approved; });
-  if (busy) $("approve").disabled = true;
-  else if (state.checks) $("approve").disabled = state.checks.blocked || Boolean(state.pack && state.pack.approved_at);
+  drawApprove();
 }
 
 // ------------------------------------------------------------------ start a run
@@ -568,14 +567,26 @@ function renderChecks(checks) {
     !checks.checks.length ? el("p", { class: "no-checks muted small" }, "No checks yet.") : null);
   markParts(checks.checks);
   const approved = Boolean(state.pack.approved_at);
-  const enabled = !(approved || checks.blocked || state.busy || !state.pack.draft);
-  fill($("approve"), approved ? [icon("check"), "Approved"] : enabled ? [icon("send"), "Approve and export"] : "Approve and export");
-  $("approve").disabled = !enabled;
+  drawApprove();
   fill($("approve-reasons"), ...(approved
     ? [el("li", { class: "ok" }, icon("green"), el("span", {}, "Approved. Start a new run to send a new version."))]
     : !state.pack.draft ? [el("li", {}, icon("red"), el("span", {}, "There is no draft to approve."))]
     : checks.blocked ? checks.blocking_reasons.map((reason) => el("li", {}, icon("red"), el("span", {}, capitalised(reason))))
     : [el("li", { class: "ok" }, icon("green"), el("span", {}, "Nothing blocks approval."))]));
+}
+
+// Approve and export can be pressed only on a draft that is not approved yet, that nothing blocks, when nothing is
+// on its way: the server decides again when it is pressed.
+function canApprove() {
+  return Boolean(state.pack && state.pack.draft && !state.pack.approved_at && state.checks && !state.checks.blocked && !state.busy);
+}
+
+// The button itself: the send icon only when it can be pressed, a tick once the run is approved.
+function drawApprove() {
+  const enabled = canApprove();
+  const approved = Boolean(state.pack && state.pack.approved_at);
+  fill($("approve"), approved ? [icon("check"), "Approved"] : enabled ? [icon("send"), "Approve and export"] : "Approve and export");
+  $("approve").disabled = !enabled;
 }
 
 function checkGroup(group) {
