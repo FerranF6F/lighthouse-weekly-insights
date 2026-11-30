@@ -262,7 +262,10 @@ deleted (D-44). Acceptance: two approved runs of one week and audience show as o
 earlier under it.
 
 **FR-24 · Ask PMM.** An amber claim can be sent to its owner as an approval request with the claim, the sentence and
-its source. Acceptance: the request appears in the owner's inbox (FR-30) with those three parts.
+its source. When the claim's owner matches no team, it cannot be sent, since the email's own team would approve its own
+claim: the check says to rewrite the sentence or to name the brief's owner in the sources configuration (D-49).
+Acceptance: the request appears in the owner's inbox (FR-30) with those three parts; with a brief whose owner matches
+no team, the claim stays amber and offers no Ask, and the server refuses one.
 
 ## Failure and operation
 
