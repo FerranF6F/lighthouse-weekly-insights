@@ -363,6 +363,27 @@ def test_fr04_a_source_without_owner_is_the_same_signal_next_week_until_someone_
     assert source_signals(owned) == []
 
 
+def test_fr04_a_call_file_with_no_owner_keeps_its_signal_when_renamed_every_week():  # D-41, FR-29
+    this_week = SourceInfo(role=AssetRole.CALL_EXPORT, file_name="calls 2027-03-08.xlsx")
+    next_week = SourceInfo(role=AssetRole.CALL_EXPORT, file_name="calls 2027-03-15.xlsx")
+
+    [first], [again] = source_signals(this_week), source_signals(next_week)
+
+    assert first.key == again.key  # the owner is configured per role: counted again, not duplicated
+    assert (first.source_file, again.source_file) == ("calls 2027-03-08.xlsx", "calls 2027-03-15.xlsx")
+    assert [evidence.ref for evidence in first.evidence] == ["call_export"]
+
+
+def test_fr04_two_call_files_of_one_role_that_name_no_owner_are_one_signal(tmp_path):  # D-41
+    files = [calls_file(name="calls a.xlsx"), calls_file(name="calls b.xlsx")]
+
+    knowledge = with_every_source(EMPTY, [], files, None, "weekly_email", sources_settings(tmp_path, ""))
+
+    [unowned] = knowledge.signals
+    assert (unowned.kind, unowned.source_file) == (SignalKind.SOURCE_WITHOUT_OWNER, "calls a.xlsx")
+    assert [source.owner_from for source in knowledge.sources] == ["none", "none"]  # each file still shows it
+
+
 def test_fr04_a_source_with_an_owner_and_no_review_rhythm_is_unknown_and_raises_no_signal():  # D-41: a blog post
     updated = DAY - dt.timedelta(days=400)
     blog = SourceInfo(

@@ -127,7 +127,8 @@ def with_every_source(
 
     `calls` are the calls code read from the call files, whatever their segment: a source is shared by every app
     (D-05), so its freshness cannot depend on one email's audience. A call file was last updated on its newest call;
-    the previous email on the date it was sent, read from its top only. Without a date the freshness is unknown."""
+    the previous email on the date it was sent, read from its top only. Without a date the freshness is unknown.
+    Two call files of one role that name no owner are one signal: the owner is configured per role."""
     config = read_sources_config(settings.sources_config)
     added = [_from_file(asset, _newest_call(asset, calls), config, settings.as_of) for asset in call_assets]
     if previous_email is not None:
@@ -136,8 +137,10 @@ def with_every_source(
         source.model_copy(update={"used_by": list(dict.fromkeys([*source.used_by, app]))})
         for source in [*knowledge.sources, *added]
     ]
-    signals = [signal for source in added for signal in source_signals(source)]
-    return knowledge.model_copy(update={"sources": sources, "signals": [*knowledge.signals, *signals]})
+    signals: dict[str, Signal] = {}  # by key: a signal raised twice in one run is kept once, as first raised
+    for signal in (signal for source in added for signal in source_signals(source)):
+        signals.setdefault(signal.key, signal)
+    return knowledge.model_copy(update={"sources": sources, "signals": [*knowledge.signals, *signals.values()]})
 
 
 def _newest_call(asset: Asset, calls: list[Call]) -> date | None:
@@ -224,17 +227,18 @@ def _overdue_signal(info: SourceInfo) -> list[Signal]:
 
 def _no_owner_signal(info: SourceInfo) -> list[Signal]:
     """The signal for a source that names no owner, in its document or the sources configuration (D-41). Its
-    evidence is the source's role alone, so the same source gives the same signal next week until someone owns it."""
+    evidence is the source's role alone, even for a call file: the owner is configured per role, so the same role
+    gives the same signal next week, whatever its file is called, until someone owns it; its file is for the page."""
     if info.owner:
         return []
     title = f"{_named(info)} names no owner: nobody is asked to keep it current."
-    evidence = Evidence(ref=_ref(info))
+    evidence = Evidence(ref=info.role.value)
     return [Signal.create(SignalKind.SOURCE_WITHOUT_OWNER, title, "medium", [evidence], source_file=info.file_name)]
 
 
 def _ref(info: SourceInfo) -> str:
-    """What a source's signal points to: its role, or its file name for a call file, since a run may hold several
-    files of one role and each is a signal of its own."""
+    """What an overdue source's signal points to: its role, or its file name for a call file, since a run may hold
+    several files of one role, each with its own last update, and each overdue file is a signal of its own."""
     return info.file_name if info.role in _MANY_PER_RUN else info.role.value
 
 
