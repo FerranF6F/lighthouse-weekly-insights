@@ -24,8 +24,12 @@
   .app-tag { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 6px; background: var(--card-strong); color: var(--ink-strong); font-size: 13px; font-weight: 500; white-space: nowrap; }
   .app-tag svg { width: 14px; height: 14px; flex: none; color: var(--ink-mid); }
   .routed { margin-top: 2px; font-size: 12.5px; color: var(--muted); }
+  /* the two groups' columns line up where there is room for it; narrower, each table sizes its own */
+  @media (min-width: 1024px) {
+    .sources-table { table-layout: fixed; }
+    .col-source { width: 36%; } .col-owner { width: 24%; } .col-review { width: 12%; } .col-next { width: 12%; } .col-apps { width: 16%; }
+  }
   .file { display: block; font-size: 13px; color: var(--muted); font-weight: 400; margin: 2px 0 0 22px; overflow-wrap: anywhere; }
-  .mine-mark { font-size: 13px; color: var(--muted); }
   .details-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px var(--space-3); margin: 0 0 0 22px; font-size: 14px; }
   .details-grid dt { color: var(--muted); }
   .details-grid dd { margin: 0; overflow-wrap: anywhere; }
@@ -96,8 +100,9 @@ function group(id, title, list) {
 }
 
 function table(list, title) {
-  return el("div", { class: "table-panel" }, el("table", {},
+  return el("div", { class: "table-panel" }, el("table", { class: "sources-table" },
     el("caption", { class: "visually-hidden" }, `${title}: owner, review, next review and the apps that use them. Open a row for its notes.`),
+    el("colgroup", {}, ["source", "owner", "review", "next", "apps"].map((name) => el("col", { class: `col-${name}` }))),
     el("thead", {}, el("tr", {}, ["Source", "Owner", "Review", "Next review", "Used by"].map((name) => el("th", { scope: "col" }, name)))),
     el("tbody", {}, list.flatMap(rows))));
 }
@@ -124,11 +129,10 @@ function openNamed() {
 
 function rows(source) {
   const name = source.title || capitalised(source.role.replaceAll("_", " "));
-  const yours = team && source.owner_team === team.id;
   const routed = source.own_words ? el("div", { class: "routed" }, source.own_words) : null;  // why it is the team's
   const owner = source.owner
     ? el("div", {}, el("div", {}, source.owner), source.owner_team_name && source.owner_team_name !== source.owner ? el("div", { class: "small muted" }, source.owner_team_name) : null,
-        yours ? el("div", { class: "mine-mark" }, "Your team") : null, routed)
+        routed)
     : el("div", {}, chip("freshness", "unknown", "No owner"), routed);
   const cells = [el("span", { class: "file" }, source.file_name), owner, chip("freshness", source.status),
     source.next_review ? el("time", { datetime: source.next_review }, formatDate(source.next_review, true)) : el("span", { class: "muted" }, "Unknown"),
