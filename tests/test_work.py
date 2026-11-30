@@ -77,23 +77,27 @@ def store_run(
     error: str = "",
     sources: dict[AssetRole, str] | None = None,
     approvers: tuple[str, ...] = (),
+    green: tuple[str, ...] = (),
+    as_of: dt.date = KIT_AS_OF,
 ) -> ReviewPack:
     """A stored run, as the pipeline leaves it: with a draft, or without one and the reason. `sources` gives the owner
-    of each source the run read, `approvers` the approver of each amber claim of its draft."""
+    of each source the run read, `approvers` the approver of each amber claim of its draft, `green` the approver
+    named by each green check."""
     started = STARTED + dt.timedelta(minutes=minutes)
-    ambers = [
-        Check(id=f"amber-{n}", requirement="FR-18", status=CheckStatus.AMBER, part="body", reason="New.", approver=name)
-        for n, name in enumerate(approvers)
+    named = [(CheckStatus.AMBER, name) for name in approvers] + [(CheckStatus.GREEN, name) for name in green]
+    checks = [
+        Check(id=f"check-{n}", requirement="FR-18", status=status, part="body", reason="A reason.", approver=name)
+        for n, (status, name) in enumerate(named)
     ]
     pack = ReviewPack(
-        run=RunRecord(run_id=run_id, started_at=started, as_of=KIT_AS_OF, draft_ready_at=None if error else started),
+        run=RunRecord(run_id=run_id, started_at=started, as_of=as_of, draft_ready_at=None if error else started),
         audience=audience,
         sources=[
             SourceInfo(role=role, file_name=f"{role}.docx", owner=owner, used_by=["weekly_email"])
             for role, owner in (sources or {}).items()
         ],
         draft=None if error else a_draft(),
-        checks=None if error else CheckResult(checks=ambers),
+        checks=None if error else CheckResult(checks=checks),
         error=error,
     )
     runs.save_pack(pack, settings)
@@ -317,8 +321,22 @@ def test_fr27_the_owner_of_a_source_the_run_reads_sees_it_read_only(client, sett
 
     assert (sales["role"], sales["role_words"]) == ("source_owner", "It reads your call transcripts and call export")
     assert (content["role"], content["role_words"]) == ("source_owner", "It reads your blog post")
-    assert (pmm["role"], pmm["role_words"]) == ("source_owner", "It reads your brief")
+    assert (pmm["role"], pmm["role_words"]) == ("source_owner", "It reads your positioning brief")
     assert my_work(client, "hospitality_research")["items"] == []
+
+
+def test_fr27_sources_are_named_as_the_sources_page_names_them(client, settings):
+    store_run(settings, sources={AssetRole.RULES: "Content", AssetRole.PREVIOUS_EMAIL: "Brand"})
+
+    (item,) = my_work(client, "brand_content")["items"]
+
+    assert item["role_words"] == "It reads your email rules and previous email"
+
+
+def test_fr27_a_green_check_does_not_make_its_approver_see_the_run(client, settings):
+    store_run(settings, green=(BRIEF_OWNER,))
+
+    assert my_work(client, "product_marketing")["items"] == []
 
 
 def test_fr27_a_team_that_approves_and_owns_a_source_is_an_approver_and_says_both(client, settings):
@@ -326,7 +344,10 @@ def test_fr27_a_team_that_approves_and_owns_a_source_is_an_approver_and_says_bot
 
     (item,) = my_work(client, "product_marketing")["items"]
 
-    assert (item["role"], item["role_words"]) == ("approver", "You approve its claims and it reads your brief")
+    assert (item["role"], item["role_words"]) == (
+        "approver",
+        "You approve its claims and it reads your positioning brief",
+    )
 
 
 def test_fr27_the_team_that_works_on_the_app_sees_it_as_owner_whatever_else_it_owns(client, settings):
@@ -368,6 +389,21 @@ def test_fr27_read_only_items_follow_the_runs_newest_first(client, settings):
     items = my_work(client, "sales_enablement")["items"]
 
     assert [item["run_id"] for item in items] == ["run-new", "run-old"]
+
+
+def test_fr27_read_only_items_are_only_the_newest_weeks_runs(client, settings):
+    last_week = KIT_AS_OF - dt.timedelta(days=7)
+    calls = {AssetRole.CALL_EXPORT: "Sales enablement"}
+    store_run(settings, "run-last-week", minutes=0, as_of=last_week, sources=calls, approvers=(BRIEF_OWNER,))
+    store_run(settings, "run-this-week", minutes=10, sources=calls, approvers=(BRIEF_OWNER,))
+    store_run(settings, "run-again", minutes=20, sources=calls)  # a second run of the same week
+
+    def run_ids(team: str) -> list[str]:
+        return [item["run_id"] for item in my_work(client, team)["items"]]
+
+    assert run_ids("sales_enablement") == ["run-again", "run-this-week"]
+    assert run_ids("product_marketing") == ["run-this-week"]
+    assert run_ids("demand_generation") == ["run-again", "run-this-week", "run-last-week"]  # the writers keep it all
 
 
 # ---------------------------------------------------------------- My work: what waits on the team itself
@@ -543,7 +579,7 @@ def test_fr27_on_the_kit_an_ask_pmm_reaches_both_teams_my_work(client, settings)
     assert (approver["run_id"], approver["role"], approver["role_words"]) == (
         run_id,
         "approver",
-        "You approve its claims and it reads your brief",
+        "You approve its claims and it reads your positioning brief",
     )
     assert (source_owner["run_id"], source_owner["role"], source_owner["role_words"]) == (
         run_id,

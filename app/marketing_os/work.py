@@ -3,8 +3,9 @@ and what waits on the team itself.
 
 A team that sees the email app gets its latest runs, newest first, each with where it stands: no draft, draft ready,
 waiting on other teams' approvals, or approved. The teams that approve a run's claims or own a source it reads see
-that run too, read-only, with the reason in plain words, so they learn of the week's email while it is still a
-draft, before it goes out (D-41); each item's `role` tells these apart.
+the runs of the newest week too, read-only, with the reason in plain words, so they learn of the week's email while
+it is still a draft, before it goes out (D-41); each item's `role` tells these apart. Past weeks stay with the team
+that writes the email.
 
 A request waits on its owner while it is pending and its run is not approved (`approvals.waiting`), the rule the inbox
 lists by, so My work and the inbox always count the same. A request names its owner as the week's brief does ("PMM,
@@ -22,24 +23,36 @@ from typing import Any
 from urllib.parse import quote
 
 from ..config import Settings
-from ..contracts import ApprovalRequest, CheckStatus, ReviewPack, Team, TeamsConfig
+from ..contracts import ApprovalRequest, AssetRole, CheckStatus, ReviewPack, Team, TeamsConfig
 from . import approvals, runs, teams
 
 EMAIL_APP = "weekly_email"  # the app whose runs `runs.py` stores: the only app with work in progress so far
+SOURCE_NAMES = {  # a source by its kind, as the Sources page names it (the web layer's own map cannot be imported here)
+    AssetRole.BRIEF: "positioning brief",
+    AssetRole.BLOG_POST: "blog post",
+    AssetRole.RULES: "email rules",
+    AssetRole.CALL_EXPORT: "call export",
+    AssetRole.CALL_TRANSCRIPTS: "call transcripts",
+    AssetRole.PREVIOUS_EMAIL: "previous email",
+}
 
 
 def my_work(team: Team, config: TeamsConfig, settings: Settings) -> dict[str, Any]:
     """What My work shows for this team (docs/design.md, "Wave 4: screens and API"): the email runs it has a part in,
     each with its role, the team's own work first and each group newest first, and the claims that wait on its
-    decision."""
+    decision. A team that does not write the email sees only the runs of the newest week: the week's runs, the "as
+    of" date of the newest run."""
     everything = approvals.inbox(settings)  # read once: every request, for the counts, the roles and the dates
     waiting = approvals.waiting(everything, settings)
+    packs = runs.recent_packs(settings)  # newest first
+    week = packs[0].run.as_of if packs else None
     items = []
-    for pack in runs.recent_packs(settings):  # newest first
+    for pack in packs:
         asked = [request for request in everything if request.run_id == pack.run.run_id]
         role, why = _role(team, pack, asked, config)
-        if role:
+        if role == "owner" or (role and pack.run.as_of == week):
             items.append({**_item(pack, asked, waiting, config), "role": role, "role_words": why})
+    # With one app a team is owner of every run or of none; the sort orders the list once a second app mixes roles.
     items.sort(key=lambda item: item["role"] != "owner")  # stable: owner items first, each group still newest first
     return {"team": {"id": team.id, "name": team.name}, "items": items, "for_you": _for_you(team, waiting, config)}
 
@@ -56,7 +69,7 @@ def _role(team: Team, pack: ReviewPack, asked: list[ApprovalRequest], config: Te
     approvers = [request.owner_team for request in asked]
     approvers += [check.approver for check in checks if check.status is CheckStatus.AMBER]
     approves = any(_placed(owner, config)[0].id == team.id for owner in approvers)
-    owned = [source.role.value.replace("_", " ") for source in pack.sources if _owns(team, source.owner, config)]
+    owned = [_source_name(source.role) for source in pack.sources if _owns(team, source.owner, config)]
     reasons = ["you approve its claims"] if approves else []
     if owned:
         reasons.append(f"it reads your {_listed(list(dict.fromkeys(owned)))}")
@@ -64,6 +77,11 @@ def _role(team: Team, pack: ReviewPack, asked: list[ApprovalRequest], config: Te
         return "", ""
     words = " and ".join(reasons)
     return "approver" if approves else "source_owner", words[0].upper() + words[1:]
+
+
+def _source_name(role: AssetRole) -> str:
+    """A source by its kind, in the Sources page's words; a kind the map does not name, in its own words."""
+    return SOURCE_NAMES.get(role, role.value.replace("_", " "))
 
 
 def _owns(team: Team, owner: str, config: TeamsConfig) -> bool:
