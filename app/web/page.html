@@ -33,7 +33,18 @@
   .option:has(input[type=radio]:checked) { border-color: var(--ink-strong); }
   .option-head { display: flex; gap: 8px; align-items: center; }
   .option-head label { margin: 0; cursor: pointer; }
-  .file-names { list-style: none; font-size: 13px; color: var(--muted); }
+  /* step 1: one list of the week's files, from a sample, an earlier run or uploads, each one removable */
+  .file-start { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin-bottom: var(--space-2); }
+  .file-start label { margin: 0; font-weight: 500; }
+  .file-start .select { flex: 1 1 260px; max-width: 420px; }
+  .file-list { list-style: none; border: 1px solid var(--line); border-radius: var(--radius-field); margin-bottom: var(--space-2); }
+  .file-list > li { display: flex; align-items: center; gap: var(--space-2); padding: 8px 12px; font-size: 13.5px; }
+  .file-list > li + li { border-top: 1px solid var(--stroke); }
+  .file-list > li > svg { width: 15px; height: 15px; flex: none; color: var(--muted); }
+  .file-list .name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; color: var(--ink-strong); }
+  .file-list .added { font-size: 12px; color: var(--muted); }
+  .file-list .empty { color: var(--muted); }
+  .finding .note, .approvals-list .note { color: var(--ink-strong); overflow-wrap: anywhere; }
   .form-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-3); }
   .how ol { padding-left: 20px; display: flex; flex-direction: column; gap: 6px; color: var(--ink); }
   .how p { margin-top: var(--space-2); }
@@ -66,6 +77,7 @@
   .final { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); gap: var(--space-4); align-items: start; }
   @media (max-width: 1199px) { .final { grid-template-columns: minmax(0, 1fr); } }
   .final .stack > .panel + .panel { margin-top: 0; }
+  #final-state:not(:empty), #confirm-new:not(:empty) { margin-bottom: var(--space-3); }
   .final iframe { display: block; width: 100%; height: 760px; border: 0; border-radius: 0 0 var(--radius-panel) var(--radius-panel); background: #fff; }
 
   /* the Emails list */
@@ -200,10 +212,11 @@
       <div><h1 id="page-title">Weekly Insights</h1><p class="meta" id="run-meta"></p></div>
       <div class="page-head-actions">
         <a class="action" id="all-emails" href="/" hidden>All emails</a>
-        <button type="button" class="button button-accent button-small" id="new-run" hidden>Start a new week</button>
+        <button type="button" class="button button-accent" id="new-run" hidden>Start a new week</button>
       </div>
     </div>
 
+    <div id="confirm-new"></div>
     <p class="reading-note" id="reading" role="status" hidden></p>
 
     <section id="emails-view" aria-labelledby="emails-title" hidden>
@@ -235,18 +248,14 @@
         <h2 id="start-title" class="visually-hidden">Start a run</h2>
         <fieldset>
           <legend>The week's files</legend>
-          <div class="source-choice">
-            <div class="option">
-              <div class="option-head"><input type="radio" name="source" value="upload" id="source-upload" checked><label for="source-upload">Upload files</label></div>
-              <label for="files" class="visually-hidden">The week's files (.docx, .xlsx)</label>
-              <input type="file" id="files" multiple accept=".docx,.xlsx">
-              <ul class="file-names" id="file-names"></ul>
-            </div>
-            <div class="option">
-              <div class="option-head"><input type="radio" name="source" value="sample" id="source-sample"><label for="source-sample">Use a sample week</label></div>
-              <label for="sample" class="visually-hidden">Sample week</label>
-              <span class="select"><select id="sample"></select></span>
-            </div>
+          <div class="file-start">
+            <label for="sample">Start from</label>
+            <span class="select"><select id="sample"><option value="">Nothing: add the week's files</option></select></span>
+          </div>
+          <ul class="file-list" id="file-list" aria-label="The files the draft is written from"></ul>
+          <div class="row">
+            <button type="button" class="button button-outline button-small" id="add-files">Add files</button>
+            <input type="file" id="files" multiple accept=".docx,.xlsx" class="visually-hidden" tabindex="-1" aria-label="The week's files (.docx, .xlsx)">
           </div>
         </fieldset>
         <div class="field">
@@ -262,7 +271,7 @@
           </div>
         </details>
         <div class="form-actions">
-          <button type="submit" class="button button-primary" id="generate">Write the draft</button>
+          <button type="submit" class="button button-accent" id="generate">Write the draft</button>
           <span class="muted small">Up to a minute with the live model.</span>
         </div>
         <div class="status-line" id="status" role="status" aria-live="polite"></div>
@@ -282,6 +291,15 @@
     </section>
       <section id="run-files" class="panel panel-body" aria-labelledby="run-files-title" hidden>
         <h3 id="run-files-title">The week's files</h3>
+        <div id="run-file-editor" hidden>
+          <ul class="file-list" id="run-file-list" aria-label="The files of this run"></ul>
+          <div class="row">
+            <button type="button" class="button button-outline button-small" id="run-add-files">Add files</button>
+            <input type="file" id="run-files-input" multiple accept=".docx,.xlsx" class="visually-hidden" tabindex="-1" aria-label="Files to add (.docx, .xlsx)">
+            <button type="button" class="button button-accent" id="rewrite" hidden>Write the draft again with these files</button>
+          </div>
+          <p class="small muted">A changed set of files writes a new draft as a new run; this run stays as it is.</p>
+        </div>
         <div id="roles-note"></div>
         <table><thead><tr><th scope="col">File</th><th scope="col">Role</th><th scope="col">Why</th></tr></thead><tbody id="assets"></tbody></table>
         <p id="cta-note" class="muted small"></p>
@@ -344,7 +362,8 @@
     </section>
 
     <section id="step-export" class="step" aria-labelledby="step-export-title" hidden>
-      <div class="final">
+      <div id="final-state"></div>
+      <div class="final" id="final">
         <section class="panel" aria-labelledby="preview-title">
           <div class="panel-head"><h2 id="preview-title">The email</h2><span class="muted small">Its links show their address here; they open only in the sent email.</span></div>
           <iframe id="export-preview-frame" sandbox="" title="How the email looks"></iframe>
@@ -353,7 +372,7 @@
           <section class="panel panel-body stack" id="approve-box" aria-labelledby="step-export-title">
             <h2 id="step-export-title">Approve and export</h2>
             <ul class="reasons" id="final-reasons"></ul>
-            <button type="button" class="button button-primary button-wide" id="approve" disabled aria-describedby="final-reasons">Approve and export</button>
+            <div><button type="button" class="button button-accent" id="approve" disabled aria-describedby="final-reasons">Approve and export</button></div>
             <div class="status-line" id="approve-status" role="status" aria-live="polite"></div>
           </section>
           <section id="export" class="panel" hidden aria-labelledby="export-title" tabindex="-1">
@@ -393,24 +412,83 @@ function setBusy(busy) {
 
 // ------------------------------------------------------------------ start a run
 
+// The week's files as one list (D-46): those of a base folder (a sample week, or the files an earlier run read)
+// less the ones removed, and the files added now. The server builds the run's folder from it; a base stays as it is.
+function fileSet(base = "", names = []) { return { base, names, added: [], left: new Set() }; }
+const lists = { start: fileSet(), run: fileSet() };
+let samples = [];
+
+function changedSet(set) { return set.added.length > 0 || set.left.size > 0; }
+
+function drawFiles(listId, set, onChange) {
+  const kept = set.names.filter((name) => !set.left.has(name));
+  const remove = (name, added) => el("button", { type: "button", class: "action small", "aria-label": `Remove ${name}`, onclick: () => {
+    if (added) set.added = set.added.filter((file) => file.name !== name); else set.left.add(name);
+    drawFiles(listId, set, onChange); onChange();
+  } }, "Remove");
+  const rows = [...kept.map((name) => el("li", {}, icon("file"), el("span", { class: "name" }, name), remove(name, false))),
+    ...set.added.map((file) => el("li", {}, icon("file"), el("span", { class: "name" }, file.name), el("span", { class: "added" }, "added"), remove(file.name, true)))];
+  fill($(listId), rows.length ? rows : el("li", {}, el("span", { class: "empty" }, "No file yet: add the week's files, or start from a sample week.")));
+}
+
+// Files added are added to the list; one with the name of a file already there replaces it.
+function addFiles(set, input) {
+  for (const file of input.files) {
+    set.added = [...set.added.filter((other) => other.name !== file.name), file];
+    if (set.names.includes(file.name)) set.left.add(file.name);
+  }
+  input.value = "";
+}
+
+function filesForm(set) {
+  const form = new FormData();
+  if (set.base) form.append("folder", set.base);
+  if (set.left.size) form.append("leave_out", JSON.stringify([...set.left]));
+  for (const file of set.added) form.append("files", file);
+  return form;
+}
+
 async function loadSetup() {
   const setup = await api("GET", "/api/setup");
-  fill($("sample"), ...setup.samples.map((sample) => el("option", { value: sample.ref }, sample.name)));
-  if (!setup.samples.length) { $("source-sample").disabled = true; $("sample").disabled = true; $("sample").append(el("option", {}, "No sample week is set up")); }
+  samples = setup.samples;
+  $("sample").append(...setup.samples.map((sample) => el("option", { value: sample.ref }, sample.name)));
   if (setup.cta_url) $("cta-url").value = setup.cta_url;
+  drawFiles("file-list", lists.start, () => {});
+}
+
+function chooseBase() {
+  const sample = samples.find((item) => item.ref === $("sample").value);
+  const added = lists.start.added;
+  lists.start = fileSet(sample ? sample.ref : "", sample ? sample.files : []);
+  lists.start.added = added;
+  drawFiles("file-list", lists.start, () => {});
 }
 
 async function startRun(event) {
   event.preventDefault();
-  const form = new FormData();
-  if ($("source-upload").checked) {
-    const files = $("files").files;
-    if (!files.length) { setStatus("status", "Choose the week's files, or pick a sample week.", true); $("files").focus(); return; }
-    for (const file of files) form.append("files", file);
-  } else {
-    form.append("folder", $("sample").value);
+  const set = lists.start;
+  if (!set.names.filter((name) => !set.left.has(name)).length && !set.added.length) {
+    setStatus("status", "Add the week's files, or start from a sample week.", true);
+    $("add-files").focus();
+    return;
   }
-  await run(form);
+  await run(filesForm(set));
+}
+
+// The run's own files, in step 1: changing them writes the draft again as a new run on the changed set.
+function drawRunFiles(pack) {
+  const known = Boolean(state.folder) && !state.reading && !pack.approved_at;
+  $("run-file-editor").hidden = !known;
+  if (!known) return;
+  if (lists.run.base !== state.folder) lists.run = fileSet(state.folder, pack.assets.map((asset) => asset.file_name));
+  const changed = () => { $("rewrite").hidden = !changedSet(lists.run); };
+  drawFiles("run-file-list", lists.run, changed);
+  changed();
+}
+
+async function rewrite() {
+  if (state.pack && state.pack.cta_url) $("cta-url").value = state.pack.cta_url;
+  await run(filesForm(lists.run));
 }
 
 async function rerun() {
@@ -552,6 +630,28 @@ function showStep(step) {
   if (step === 4) drawFinal();
 }
 
+// Next. From the draft, sentences the AI has not read yet are read first (D-45): a new claim keeps the owner on the
+// draft with it in view; a read that cannot run says so and stays.
+async function moveOn() {
+  if (state.step === 2 && state.checks && state.checks.changed && !state.reading && state.pack && !state.pack.approved_at) {
+    setBusy(true);
+    setStatus("checks-status", "The AI is reading your changed sentences…");
+    try {
+      const data = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/read`, state.texts);
+      renderChecks(data.checks);
+      if (stepOfRun() <= 2) { setStatus("checks-status", "The AI read your changes and found something to look at: see the checks.", true); return; }
+      setStatus("checks-status", "");
+    } catch (error) {
+      if (error.data && error.data.checks) renderChecks(error.data.checks);
+      setStatus("checks-status", error.message, true);
+      return;
+    } finally {
+      setBusy(false);
+    }
+  }
+  goStep(stepAfter(state.step));
+}
+
 // A move the bar or Back and Next ask for, kept in the address so a reload opens the same step.
 function goStep(step) {
   if (!step || step > stepOfRun()) return;
@@ -586,6 +686,7 @@ function showScreen(data) {
   document.body.classList.toggle("approved", Boolean(pack.approved_at));
   renderMeta(pack);
   renderAssets(pack);
+  drawRunFiles(pack);
   renderBanners(pack);
   $("pack").hidden = false;
   renderAngles(pack);
@@ -600,6 +701,7 @@ function showScreen(data) {
   const asked = Number(hashParams().get("step"));
   showStep(asked >= 1 && asked <= stepOfRun() ? asked : stepOfRun());  // the step the address names, if the run is there
   if (pack.approved_at) loadExport();
+  if (hashParams().get("earlier")) markEarlier(pack.run_id);
   if (kept) {  // the checks above are the generated draft's: check the owner's edits instead
     setStatus("checks-status", "Your unsent edits to this draft were kept.");
     recheck();
@@ -830,6 +932,7 @@ function finding(check) {
   if (check.request) {
     const kind = check.request.status === "approved" ? "green" : check.request.status === "rejected" ? "red" : "clock";
     item.append(el("p", { class: `request tone-${check.request.status === "approved" ? "green" : check.request.status === "rejected" ? "red" : "amber"}` }, icon(kind), el("span", {}, check.request.words)));
+    if (check.request.note) item.append(el("p", { class: "note" }, el("b", {}, "Their note: "), `“${check.request.note}”`));
   }
   const actions = [];
   if (check.can_ask) {
@@ -908,6 +1011,8 @@ async function approve() {
 
 // Step 4 before approval: the email as approval would export it, and the action; after it: the export.
 function drawFinal() {
+  fill($("final-state"));
+  $("final").hidden = false;
   const approved = Boolean(state.pack && state.pack.approved_at);
   $("approve-box").hidden = approved;
   $("export").hidden = !approved || !$("export-subject").value;
@@ -920,7 +1025,7 @@ async function loadPreview() {
     const data = await api("POST", `/api/runs/${encodeURIComponent(runId)}/preview`, state.texts);
     if (state.pack && state.pack.run_id === runId && !state.pack.approved_at) setPreview(data.preview_html);
   } catch (error) {
-    setStatus("approve-status", error.message, true);
+    finalFailed("The email could not be shown", error, loadPreview);
   }
 }
 
@@ -931,8 +1036,14 @@ async function loadExport() {
     const data = await api("GET", `/api/runs/${encodeURIComponent(runId)}/export`);
     if (state.pack && state.pack.run_id === runId) showExport(data, false);
   } catch (error) {
-    setStatus("approve-status", error.message, true);
+    finalFailed("The approved email could not be shown", error, loadExport);
   }
+}
+
+// Step 4 is never blank: when the email cannot be shown, it says why and offers to try again.
+function finalFailed(title, error, retry) {
+  $("final").hidden = true;
+  fill($("final-state"), errorState({ title, text: error.message, heading: "h2", retry: () => { fill($("final-state")); $("final").hidden = false; retry(); } }));
 }
 
 // The email in the preview never navigates: the server sends its body with each link's address as a tooltip and no
@@ -945,6 +1056,8 @@ function setPreview(html) {
 }
 
 function showExport(data, focus = true) {
+  fill($("final-state"));
+  $("final").hidden = false;
   $("approve-box").hidden = true;
   $("export").hidden = false;
   fill($("export-icon"), icon("green"));
@@ -1066,9 +1179,24 @@ function drawApprovals(groups) {
     : rejected ? callout("red", `${counted(rejected, "sentence was", "sentences were")} rejected.`, "Rewrite or remove it in the draft, then send it again.",
       el("button", { type: "button", class: "action", onclick: () => goStep(2) }, "Back to the draft", icon("arrow")))
     : callout("green", "Every sentence is approved.", "Next: approve and export."));
-  fill($("approvals-list"), groups.map((group) => el("li", {}, chip("request", standingOf(group)),
-    el("div", { class: "what" }, el("p", { class: "said" }, group[0].sentence),
-      el("p", { class: "small muted" }, `For ${group[0].owner} · asked on ${group[0].asked}`, group[0].decided ? ` · ${group[0].decided}` : "")))));
+  fill($("approvals-list"), groups.map((group) => {
+    const note = (group.find((request) => request.status === "rejected" && request.note) || {}).note;
+    const place = standingOf(group) === "rejected" ? partWithText(group[0].sentence) : null;
+    return el("li", {}, chip("request", standingOf(group)),
+      el("div", { class: "what" }, el("p", { class: "said" }, group[0].sentence),
+        el("p", { class: "small muted" }, `For ${group[0].owner} · asked on ${group[0].asked}`, group[0].decided ? ` · ${group[0].decided}` : ""),
+        note ? el("p", { class: "note small" }, el("b", {}, "Their note: "), `“${note}”`) : null,
+        place ? el("button", { type: "button", class: "action small", onclick: () => { goStep(2); focusPart(place[0], place[1]); } }, "Show in the draft", icon("arrow")) : null));
+  }));
+}
+
+// The part of the owner's draft whose text is this sentence, as [name, index], or null when it was rewritten.
+function partWithText(sentence) {
+  if (!state.texts) return null;
+  const index = state.texts.body.indexOf(sentence);
+  if (index >= 0) return ["body", index];
+  const name = ["subject", "preview", "greeting", "cta", "sign_off"].find((part) => state.texts[part] === sentence);
+  return name ? [name, null] : null;
 }
 
 // ------------------------------------------------------------------ the Emails list
@@ -1079,7 +1207,7 @@ async function loadEmails() {
   const work = api("GET", `/api/my-work${teamQuery()}`).catch(() => null);  // optional: this week's email in progress
   try {
     const data = await api("GET", "/api/emails");
-    drawEmails(data.emails || []);
+    drawEmails(data);
   } catch (error) {
     fill($("emails"), errorState({ title: "The emails could not be loaded", text: error.message, retry: loadEmails }));
   }
@@ -1090,21 +1218,60 @@ async function loadEmails() {
   }
 }
 
-function drawEmails(emails) {
-  fill($("run-meta"), el("span", {}, emails.length ? counted(emails.length, "approved email", "approved emails") : "No email approved yet"));
+function drawEmails(data) {
+  state.emails = data;
+  const emails = data.emails || [];
+  const approved = emails.filter((email) => email.approved).length;
+  fill($("run-meta"), el("span", {}, emails.length ? `${counted(emails.length, "week", "weeks")} · ${counted(approved, "approved email", "approved emails")}` : "No email yet"));
   if (!emails.length) {
-    fill($("emails"), emptyState({ iconName: "mail", title: "No email approved yet", text: "An email shows here once it is approved.", heading: "h3" }));
+    fill($("emails"), emptyState({ iconName: "mail", title: "No email yet", text: "An email shows here once a week's draft is written.", heading: "h3" }));
     return;
   }
   fill($("emails"), el("div", { class: "table-panel" }, el("table", { class: "emails-table" },
-    el("caption", { class: "visually-hidden" }, "Approved emails, newest first"),
-    el("thead", {}, el("tr", {}, ["Week", "Audience", "Subject", "Approved", ""].map((name) => el("th", { scope: "col" }, name || el("span", { class: "visually-hidden" }, "Open"))))),
-    el("tbody", {}, emails.map((email) => el("tr", {},
-      el("td", {}, el("time", { datetime: email.as_of }, formatDate(email.as_of, true))),
-      el("td", {}, email.audience || el("span", { class: "muted" }, "Not named")),
-      el("td", {}, email.subject),
-      el("td", { class: "when" }, el("time", { datetime: email.approved_at }, formatTime(email.approved_at)), email.approved_by ? el("div", { class: "small muted" }, `by ${email.approved_by}`) : null),
-      el("td", {}, el("a", { class: "action", href: withTeam(`${email.link}&step=4`) }, "Open", el("span", { class: "visually-hidden" }, ` the email of ${formatDate(email.as_of)}`), icon("arrow")))))))));
+    el("caption", { class: "visually-hidden" }, "One email a week and audience, newest week first. Open a row for its earlier versions."),
+    el("thead", {}, el("tr", {}, ["Week", "Audience", "Subject", "Status", ""].map((name) => el("th", { scope: "col" }, name || el("span", { class: "visually-hidden" }, "Open"))))),
+    el("tbody", {}, emails.flatMap(emailRows)))));
+}
+
+// A week: the email that counts, and its earlier versions folded under it, each saying what replaced it.
+function emailRows(email) {
+  const status = email.approved
+    ? el("div", {}, chip("work", "approved"), el("div", { class: "small muted" }, `${formatTime(email.approved_at)}${email.approved_by ? ` · by ${email.approved_by}` : ""}`))
+    : chip("work", "no_draft", "Not approved");
+  const open = el("a", { class: "action", href: withTeam(`${email.link}${email.approved ? "&step=4" : ""}`) }, "Open", el("span", { class: "visually-hidden" }, ` the email of the week of ${formatDate(email.week)}`), icon("arrow"));
+  const cells = [el("div", { class: "small muted" }, email.subject || "No draft"), email.audience || el("span", { class: "muted" }, "Not named"), email.subject || "", status, open];
+  const week = `Week of ${formatDate(email.week, true)}`;
+  if (!email.earlier.length) return [el("tr", {}, el("td", {}, el("b", {}, week)), cells.slice(1).map((cell) => el("td", {}, cell)))];
+  const [row, detail] = rowThatOpens(week, [el("div", { class: "small muted" }, `Earlier versions (${email.earlier.length})`), ...cells.slice(1)],
+    el("ul", { class: "earlier-list plain-list" }, email.earlier.map((item) => el("li", { class: "row" },
+      item.approved ? chip("work", "approved", "Approved") : chip("work", "no_draft", "Not approved"),
+      el("span", {}, item.subject || "No draft"), el("span", { class: "small muted" }, item.words),
+      el("a", { class: "action small", href: withTeam(`${item.link}${item.approved ? "&step=4" : ""}&earlier=1`) }, "Open", el("span", { class: "visually-hidden" }, " this earlier version, read-only"), icon("arrow"))))), 5);
+  return [row, detail];
+}
+
+// "Start a new week": when this week already has an approved email, it says so first (the server says which week).
+async function askNewWeek() {
+  let data = state.emails;
+  try { data = await api("GET", "/api/emails"); } catch { /* without the list, the form opens as before */ }
+  const approved = data && data.this_week && data.this_week.approved;
+  if (!approved) { showStart(); $("cta-url").focus(); return; }
+  const cancel = el("button", { type: "button", class: "button button-outline button-small", onclick: () => fill($("confirm-new")) }, "Cancel");
+  fill($("confirm-new"), callout("warning", `This week already has an approved email (approved on ${formatTime(approved.approved_at)}).`,
+    "A new one replaces it when you approve it; the earlier one stays under Earlier versions.",
+    el("div", { class: "row" }, el("button", { type: "button", class: "button button-accent button-small", onclick: () => { fill($("confirm-new")); showStart(); $("cta-url").focus(); } }, "Start a new version"), cancel)));
+  cancel.focus();
+}
+
+// An earlier version opens read-only, saying what replaced it (D-44).
+async function markEarlier(runId) {
+  try {
+    const data = await api("GET", "/api/emails");
+    const item = (data.emails || []).flatMap((email) => email.earlier).find((version) => version.run_id === runId);
+    if (!item || !state.pack || state.pack.run_id !== runId) return;
+    state.reading = { why: item.words, writers: "An earlier version: the email that counts is the week's latest approved one." };
+    applyReading();
+  } catch { /* without the list the run shows as it is */ }
 }
 
 // ------------------------------------------------------------------ start
@@ -1168,20 +1335,21 @@ function writesRun(team) {
 startShell({ app: "weekly_email", title: "Weekly Insights", reads: readsRun, onTeam: writesRun });
 fill($("inbox-icon"), icon("external"));
 setUpTabs(document.querySelector(".tabs"));
-$("new-run").addEventListener("click", () => { showStart(); $("cta-url").focus(); });
+$("new-run").addEventListener("click", askNewWeek);
+$("add-files").addEventListener("click", () => $("files").click());
+$("run-add-files").addEventListener("click", () => $("run-files-input").click());
+$("rewrite").addEventListener("click", rewrite);
+$("run-files-input").addEventListener("change", () => { addFiles(lists.run, $("run-files-input")); drawRunFiles(state.pack); });
 $("step-back").addEventListener("click", () => goStep(stepBefore(state.step)));
-$("step-next").addEventListener("click", () => goStep(stepAfter(state.step)));
+$("step-next").addEventListener("click", moveOn);
 $("approvals-refresh").addEventListener("click", () => { if (state.texts && !state.reading) recheck(); loadApprovals(); });
 fill($("refresh-icon"), icon("refresh"));
 $("start-form").addEventListener("submit", startRun);
 $("rerun").addEventListener("click", rerun);
 $("approve").addEventListener("click", approve);
 document.querySelectorAll("[data-copy]").forEach((button) => button.addEventListener("click", () => copyField(button)));
-$("files").addEventListener("change", () => {
-  $("source-upload").checked = true;
-  fill($("file-names"), ...[...$("files").files].map((file) => el("li", {}, file.name)));
-});
-$("sample").addEventListener("change", () => { $("source-sample").checked = true; });
+$("files").addEventListener("change", () => { addFiles(lists.start, $("files")); drawFiles("file-list", lists.start, () => {}); });
+$("sample").addEventListener("change", chooseBase);
 // Back on this tab, for example from the approvals inbox: check the owner's draft again, so the decisions of the
 // claims' owners show without typing (FR-30).
 document.addEventListener("visibilitychange", () => {

@@ -112,7 +112,7 @@ body { display: grid; grid-template-columns: var(--shell-width) minmax(0, 1fr); 
 }
 main { min-width: 0; }
 .shell-brand { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 4px 8px; text-decoration: none; color: var(--ink-strong); }
-.shell-brand img { height: 20px; width: auto; }
+.shell-brand img { height: 26px; width: auto; }
 .shell-product { font: 600 14px/1.2 var(--font-heading); color: var(--ink-mid); white-space: nowrap; }
 .shell-name { font: 600 16px/1 var(--font-heading); }
 /* the team the pages are viewed as: a workspace switcher, a button with the team's avatar that opens the list */
