@@ -262,10 +262,12 @@ deleted (D-44). Acceptance: two approved runs of one week and audience show as o
 earlier under it.
 
 **FR-24 · Ask PMM.** An amber claim can be sent to its owner as an approval request with the claim, the sentence and
-its source. When the claim's owner matches no team, it cannot be sent, since the email's own team would approve its own
-claim: the check says to rewrite the sentence or to name the brief's owner in the sources configuration (D-49).
+its source. When the claim's owner matches no team, or is the team that owns the app, it cannot be sent, since the team that
+wrote the email would approve its own claim: the check says to rewrite the sentence or to name the brief's owner in
+the configuration (D-49). A request stored before that rule, with such an owner, cannot be decided either.
 Acceptance: the request appears in the owner's inbox (FR-30) with those three parts; with a brief whose owner matches
-no team, the claim stays amber and offers no Ask, and the server refuses one.
+no team or the app's own team, the claim stays amber and offers no Ask, the server refuses an ask and a decision, and
+the inbox shows such a request with no actions.
 
 ## Failure and operation
 

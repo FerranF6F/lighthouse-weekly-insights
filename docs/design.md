@@ -310,7 +310,8 @@ ISO 8601. Every list is ordered as the page shows it.
 - `GET /api/my-work?team=` (W4.1): `{"team": {"id", "name"}, "items": [{"app", "title", "run_id", "status",
   "status_words", "waiting_on": [{"team", "team_name", "what", "count"}], "updated_at", "draft_ready_at", "approved_at", "as_of", "link", "role", "role_words"}], "for_you":
   [{"kind": "approval", "count", "words", "link"}]}`; the page adds the team's signal count from `/api/signals`. `status` is one of `no_draft`,
-  `draft_ready`, `waiting_on_others`, `approved`. `role` is `owner` (the team owns the app), `approver` (it approves the run's claims) or
+  `draft_ready`, `waiting_on_others`, `waiting_on_you` (the run waits on the selected team, "Waiting for you"),
+  `approved`. `role` is `owner` (the team owns the app), `approver` (it approves the run's claims) or
   `source_owner` (it owns a source the run reads); `role_words` says why in plain words, for example "You approve
   its claims" or "It reads your call export", and is "" for `owner` (D-41). `link` leads to the team's own page:
   the run for `owner`, the approvals inbox for `approver`, Sources for `source_owner` (D-48). Approvals waiting on a team are counted with
@@ -351,11 +352,14 @@ ISO 8601. Every list is ordered as the page shows it.
   download keep the real link.
 - `GET /api/sources?team=` (W4.2): `{"as_of", "sources": [{"role", "file_name", "title", "version",
   "last_updated", "owner", "owner_team", "owner_team_name", "owner_from", "review_rhythm", "status",
-  "status_words", "next_review", "notes", "used_by": [app names], "run_id"}]}`. One entry per source of the latest
-  run of each app; `owner_team` is "" when the owner matches no team.
+  "status_words", "next_review", "notes", "apps": [{"id", "name"}], "own": bool, "own_words", "run_id"}]}`. One
+  entry per source of the latest run of each app, the selected team's own first (D-48); `owner_team` is "" when the
+  owner matches no team. A source with no team owner is the team's own when it owns an app that uses it, and
+  `own_words` says why.
 - `GET /api/signals?team=` (W4.2): `{"signals": [{"key", "kind", "kind_words", "title", "severity", "owner_team",
   "owner_team_name", "for_information": bool, "note", "evidence": [{"ref", "label", "quote", "source_file"}], "source_file",
-  "count", "first_seen", "last_seen", "run_id"}], "counts": {"<team id>": n}}`. A team's own signals first, then
+  "count", "first_seen", "last_seen", "run_id", "app", "app_name"}], "counts": {"<team id>": n}}`. `app` is the app
+  whose run raised the signal (D-48). A team's own signals first, then
   those it sees for information (signals about the sources its apps use).
 
 ## Code structure
