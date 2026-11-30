@@ -32,7 +32,7 @@ from ..llm.errors import LLMUnavailableError
 from ..marketing_os import approvals, reads, runs
 from ..weekly_email import pipeline
 from . import emails, folders, inbox, pages, sources, work
-from .edits import DraftTexts, StaleDraftError, owner_draft, owner_edits, sentence_of
+from .edits import DraftTexts, StaleDraftError, draft_key, owner_draft, owner_edits, sentence_of
 from .export import hubspot_export, preview_html
 from .view import checks_view, pack_view
 
@@ -90,6 +90,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 f"This run was already approved, at {approved:%H:%M} UTC on {approved:%d %B}. "
                 "Start a new run to send another version.",
             )
+
+    def still_stored(run_id: str, texts: DraftTexts) -> ReviewPack:
+        """The stored run, refused when, during a read, another tab approved it or drafted another angle: the texts
+        must still belong to its draft."""
+        current = stored_pack(run_id)
+        refuse_if_approved(current)
+        owners_draft(current, texts)
+        return current
+
+    def record_read(run_id: str, texts: DraftTexts, draft: Draft) -> None:
+        """Keep that the second read has read `draft`, the owner's texts, for the draft of the run they were written
+        on, once they are checked to still belong to the stored one (so its key is the stored draft's)."""
+        still_stored(run_id, texts)
+        reads.record_read(run_id, texts.draft_key, part_texts(draft), settings)
 
     def checks_for(run_id: str, result: CheckResult | None, draft: Draft | None) -> dict[str, Any]:
         """The screen's checks of `draft`, with where each claim's approval request stands, and a warning on each
@@ -218,8 +232,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def read(run_id: str, texts: DraftTexts) -> Any:
         """The second read of the owner's changed sentences, when the owner moves on from the draft (FR-33, D-45):
         it reads the current texts, adds its flags to the run as approval does (`read_for_approval`), and approves
-        nothing. What it read is recorded, so those sentences no longer show as not yet read. When the model cannot
-        run, the screen says so, the sentences stay not yet read, and approval stays blocked as before (FR-25)."""
+        nothing. What it read is recorded for this draft of the run, once the texts are checked to still be the
+        stored draft's, so those sentences no longer show as not yet read. When the model cannot run, the screen says
+        so, the sentences stay not yet read, and approval stays blocked as before (FR-25)."""
         pack = stored_pack(run_id)
         refuse_if_approved(pack)
         draft = owners_draft(pack, texts)
@@ -231,19 +246,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 message += " Try again in a minute."
             checks = checks_for(run_id, pipeline.recheck(stored_pack(run_id), draft), draft)
             return JSONResponse({"read": False, "message": message, "checks": checks}, status_code=503)
-        reads.record_read(run_id, part_texts(draft), settings)
+        record_read(run_id, texts, draft)
         return {"read": True, "checks": checks_for(run_id, result, draft)}
 
     @api.post("/api/runs/{run_id}/approve")
     def approve(run_id: str, texts: DraftTexts) -> Any:
-        """Approve the owner's draft: the code checks and, when the text changed, the second read again (FR-33).
+        """Approve the owner's draft: the code checks and, when a text changed since the second read last read it,
+        the second read again (FR-33); texts a read on moving on already read for this draft are not read twice.
         Anything red, any claim its owner has not approved, or a second read that cannot run keeps approval blocked
         (FR-20, FR-25). Otherwise the export, with tracked links, and the record of the owner's edits (FR-23, FR-34)."""
         pack = stored_pack(run_id)
         refuse_if_approved(pack)
         draft = owners_draft(pack, texts)
+        unread = changed_parts(pack, draft, settings)  # texts that no read of this draft has read
         try:
-            result, _flags = pipeline.read_for_approval(pack, draft, settings=settings)
+            if unread:
+                result, _flags = pipeline.read_for_approval(pack, draft, settings=settings)
+            else:  # all read already: the code checks, with the flags those reads left on the stored run
+                result = pipeline.recheck(pack, draft)
         except LLMError as error:
             message = (
                 "Approval stays blocked: the AI model could not read your edited draft once more, so claims that "
@@ -253,10 +273,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 message += " Try again in a minute."
             checks = checks_for(run_id, pipeline.recheck(stored_pack(run_id), draft), draft)
             return JSONResponse({"approved": False, "message": message, "checks": checks}, status_code=503)
-        reads.record_read(run_id, part_texts(draft), settings)  # the model has read these words now
-        current = stored_pack(run_id)  # another tab may have drafted another angle, or approved, during the read
-        refuse_if_approved(current)
-        owners_draft(current, texts)  # the texts must still belong to the stored draft
+        if unread:
+            record_read(run_id, texts, draft)  # the model has read these words now
+        else:
+            still_stored(run_id, texts)
         checks = checks_for(run_id, result, draft)
         if checks["blocked"]:
             return JSONResponse(
@@ -285,10 +305,11 @@ def part_texts(draft: Draft) -> dict[str, str]:
 
 def changed_parts(pack: ReviewPack | None, draft: Draft | None, settings: Settings) -> list[Check]:
     """A warning for each part of `draft` the second read has not read: its text is neither the one the run wrote,
-    which the run's own second read read, nor one a later read was given (`reads`). An approved run changes no more."""
+    which the run's own second read read, nor one a later read of this same draft was given (`reads`); a read of
+    another angle's draft counts for nothing here. An approved run changes no more."""
     if pack is None or pack.draft is None or draft is None or pack.run.approved_at is not None:
         return []
-    generated, read = part_texts(pack.draft), reads.read_texts(pack.run.run_id, settings)
+    generated, read = part_texts(pack.draft), reads.read_texts(pack.run.run_id, draft_key(pack.draft), settings)
     return [
         make_check(part, "FR-33", "changed", CheckStatus.WARNING, part.text, CHANGED, CHANGED_NEXT)
         for part, (key, text) in zip(reading_order(draft), part_texts(draft).items(), strict=True)

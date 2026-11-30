@@ -42,7 +42,7 @@ from app.contracts import (
 )
 from app.ingest.readers import read_asset
 from app.llm.errors import LLMNotConfiguredError, LLMUnavailableError
-from app.marketing_os import approvals, runs
+from app.marketing_os import approvals, reads, runs
 from app.web import folders
 from app.web.edits import DraftTexts, draft_texts, owner_edits
 from app.web.export import hubspot_export
@@ -1161,6 +1161,67 @@ def test_fr33_a_read_on_moving_on_that_cannot_run_says_so_and_keeps_the_sentence
     assert answer.json()["checks"]["changed"] == 1  # still not yet read: the page stays on the draft
 
 
+def test_fr33_a_sentence_read_on_another_angles_draft_is_changed_again_on_the_new_draft(client, backend):
+    start(client)
+    rewritten = "Bookings rise by a fifth in a month."
+    first = client.post("/api/runs/run-1/read", json=texts(body={3: rewritten})).json()  # read under angle A1
+    drafted = client.post("/api/runs/run-1/angle", json={"angle_id": "A2"}).json()["pack"]["draft"]
+
+    again = client.post("/api/runs/run-1/check", json=texts_of(drafted, body={3: rewritten})).json()
+
+    assert first["read"] is True and first["checks"]["changed"] == 0
+    assert again["changed"] == 1 and CHANGED in {check["reason"] for check in part_checks(again, 3)}  # not yet read
+    assert backend.packs["run-1"].claim_flags == []  # the new draft has no flags of its own: only a read can tell
+
+
+def test_fr33_a_state_file_with_the_earlier_table_of_reads_keyed_by_run_alone_keeps_working(settings):
+    from contextlib import closing  # noqa: PLC0415 - only this test writes the old table by hand
+
+    from app.marketing_os.store import connect  # noqa: PLC0415
+
+    with closing(connect(settings)) as connection, connection:
+        connection.execute(
+            "CREATE TABLE second_reads (run_id TEXT NOT NULL, part TEXT NOT NULL, text TEXT NOT NULL, "
+            "PRIMARY KEY (run_id, part, text))"
+        )
+        connection.execute("INSERT INTO second_reads VALUES ('run-1', 'body-3', 'Words read on some draft.')")
+
+    reads.record_read("run-1", "draft-a", {"body-3": "Words read on draft a."}, settings)
+
+    assert reads.read_texts("run-1", "draft-a", settings) == {"body-3": {"Words read on draft a."}}
+    assert reads.read_texts("run-1", "draft-b", settings) == {}  # the old rows name no draft: they count for none
+
+
+@pytest.mark.parametrize("route", ["read", "approve"])
+def test_fr33_a_read_whose_draft_another_tab_replaced_meanwhile_records_nothing(client, backend, settings, route):
+    start(client)
+    approve_all(settings)
+    edited = texts(body={3: "Bookings rise by a fifth in a month."})
+    backend.during_read = lambda: backend.choose_angle(backend.packs["run-1"], "A2", settings=settings)
+
+    response = client.post(f"/api/runs/run-1/{route}", json=edited)
+
+    assert response.status_code == 409 and response.json()["detail"].startswith("This draft changed since")
+    assert reads.read_texts("run-1", edited["draft_key"], settings) == {}  # nothing counts as read for either draft
+    assert backend.approvals == []
+
+
+def test_fr33_approval_does_not_read_again_what_moving_on_read_for_this_draft(client, backend, settings):
+    screen = start(client)
+    client.post("/api/runs/run-1/ask", json={"check_id": amber_id(screen["checks"]), "texts": texts()})
+    approve_all(settings)
+    edited = texts(body={9: "A short habit adds up."})
+    moved_on = client.post("/api/runs/run-1/read", json=edited).json()
+    read_so_far = len(backend.approval_drafts)
+    backend.second_read_error = LLMUnavailableError("The model did not answer, and neither did the fallback model.")
+
+    approved = client.post("/api/runs/run-1/approve", json=edited)
+
+    assert moved_on["read"] is True and moved_on["checks"]["changed"] == 0
+    assert approved.status_code == 200 and approved.json()["approved"] is True  # the model being down does not block
+    assert len(backend.approval_drafts) == read_so_far  # no second model call for words it has read
+
+
 def test_fr30_a_rejection_with_a_note_shows_the_note_to_the_email_owner_with_the_sentence(client):
     screen = start(client)
     request = ask_owner(client, "run-1", amber_id(screen["checks"]))
@@ -1239,7 +1300,7 @@ def test_fr20_a_draft_changed_by_another_tab_during_the_approval_read_is_not_app
     approve_all(settings)
     backend.during_read = lambda: backend.choose_angle(backend.packs[run_id], "A2", settings=settings)
 
-    response = client.post(f"/api/runs/{run_id}/approve", json=texts())
+    response = client.post(f"/api/runs/{run_id}/approve", json=texts(body={9: "A short habit adds up."}))
 
     assert response.status_code == 409 and response.json()["detail"].startswith("This draft changed since")
     assert backend.approvals == []
