@@ -360,11 +360,11 @@ from the internet at run time. Acceptance: no requirement id appears on a render
 | FR-25 | W0.2 (model part), W3.1 | built (W0.2, W3.1) |
 | FR-26 | W1.4 (assets), W3.1, W3.3, W3.5c (stored run unchanged) | built (W1.4, W3.1, W3.5c: stored run unchanged); attack run done (W3.3: 154 of 164) |
 | FR-34 | W3.1 (owner's edits and minutes to approval in W3.2) | built (W2.1, W3.1, W3.2) |
-| FR-27 | W4.1 (API), W4.0 (screens) | built (W4.1, W4.0) |
-| FR-28, FR-29 | W4.2 (API and storage; signals produced in W2.1 and W2.2), W4.0 (screens) | built (W4.2, W4.0) |
+| FR-27 | W4.1 (API), W4.0 (screens) | built (W4.1, W4.0; read-only items and recent activity, D-41) |
+| FR-28, FR-29 | W4.2 (API and storage; signals produced in W2.1 and W2.2), W4.0 (screens) | built (W4.2, W4.0; no-owner signal and next steps, D-41) |
 | FR-30 | W4.3 | built (W4.3) |
 | NFR-01 | W0.1 | built (W0.1, W0.2) |
 | NFR-02 | W2.1 (cache), W3.1 | built (W2.1, W3.1) |
 | NFR-03 | W3.1 | built (W3.1): kit run 0.3 s with `fake`, about 33 s live on a first run |
 | NFR-04, NFR-05, NFR-06 | W0.4 | built (W0.4) |
-| NFR-07 | W4.0 | built (W4.0); sidebar and status pills in a W4.0 follow-up |
+| NFR-07 | W4.0 | built (W4.0: sidebar, status pills and the final style of D-38) |
