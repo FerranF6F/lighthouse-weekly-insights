@@ -17,6 +17,7 @@ from app.marketing_os import approvals, runs
 
 from .checks_kit import APPROVAL_MODE_INDEX, BLOG_CHECK_4, BRIEF_OWNER, blog, checks_of, example_draft, run_checks
 from .conftest import KIT_AS_OF, fast_settings
+from .os_helpers import stored_before_d49
 
 
 def approve_all(settings, run_id: str = "run-1") -> None:
@@ -165,6 +166,64 @@ def ask(settings, run_id: str = "run-1", sentence: str = "The sentence.", owner:
     return approvals.request_approval(run_id, check, sentence, ["s1"], requested_by="weekly_email", settings=settings)
 
 
+def test_fr24_a_claim_whose_owner_matches_no_team_cannot_be_sent(settings):
+    unmatched = (
+        "No team can approve this: the brief's owner, Lifecycle Marketing, matches no team. Rewrite the sentence"
+    )
+
+    with pytest.raises(ValueError) as named:
+        ask(settings, owner="Lifecycle Marketing")
+    with pytest.raises(ValueError) as unnamed:
+        ask(settings, owner="")
+
+    assert str(named.value).startswith(unmatched)  # the team that writes the email would approve its own claim
+    assert str(named.value).endswith("or add Lifecycle Marketing to a team's owner names in config/teams.toml.")
+    assert str(unnamed.value) == (
+        "No team can approve this: the brief names no owner. Rewrite the sentence so that it claims only what the "
+        "brief approves, or name its owner in config/sources.toml."
+    )
+    assert approvals.inbox(settings) == []  # nothing was stored
+
+
+def test_fr24_without_a_readable_teams_configuration_no_claim_is_sent(tmp_path):
+    settings = fast_settings(data_dir=tmp_path / "data", teams_config=tmp_path / "missing.toml")
+
+    with pytest.raises(ValueError, match="The teams configuration could not be read, so no claim can be sent"):
+        ask(settings)
+
+
+def test_fr24_a_claim_whose_owner_is_the_team_that_writes_the_email_cannot_be_sent(settings):
+    with pytest.raises(ValueError) as refused:
+        ask(settings, owner="Demand Generation")  # the team that owns the email app
+
+    assert str(refused.value) == (
+        "No team can approve this: the brief names Demand Generation, the team that writes this email, as its owner, "
+        "and no team approves its own claims. Rewrite the sentence so that it claims only what the brief approves, or "
+        "name a different owner for the brief."
+    )
+    assert approvals.inbox(settings) == []
+
+
+@pytest.mark.parametrize("owner", ["Lifecycle Marketing", "Demand Generation"])
+def test_fr24_a_request_stored_before_d49_that_no_team_may_decide_cannot_be_decided(settings, monkeypatch, owner):
+    with stored_before_d49(monkeypatch):  # what an older state file may hold
+        stored = ask(settings, owner=owner)
+
+    with pytest.raises(ValueError, match="^No team can approve this: "):
+        approvals.decide(stored.id, "approved", settings)
+
+    assert [request.status for request in approvals.inbox(settings)] == ["pending"]  # its claim stays amber
+
+
+@pytest.mark.parametrize("owner", [BRIEF_OWNER, "Product Marketing (Guesthouses)"])  # the kit's and week-b's briefs
+def test_fr24_the_kit_and_week_b_briefs_owners_can_still_be_asked(settings, owner):
+    request = ask(settings, owner=owner)
+
+    approvals.decide(request.id, "approved", settings)
+
+    assert [stored.status for stored in approvals.inbox(settings)] == ["approved"]
+
+
 def test_fr30_a_decision_is_recorded_with_its_time(settings):
     request = ask(settings)
 
@@ -264,10 +323,11 @@ def test_fr30_a_decided_request_is_never_closed(settings):
     assert not approvals.is_closed(decided, runs.load_pack("run-approved", settings).run)
 
 
-def test_fr30_the_inbox_keeps_the_requests_of_an_owner_by_any_of_its_names(settings):
+def test_fr30_the_inbox_keeps_the_requests_of_an_owner_by_any_of_its_names(settings, monkeypatch):
     pmm = ask(settings)
     sales = ask(settings, sentence="A sales sentence.", owner="Sales enablement")
-    unnamed = ask(settings, sentence="A sentence with no owner.", owner="")
+    with stored_before_d49(monkeypatch):  # a claim with no owner can no longer be sent; an older file may hold one
+        unnamed = ask(settings, sentence="A sentence with no owner.", owner="")
 
     def listed(*owners: str) -> list[str]:
         return [request.id for request in approvals.of_owners(approvals.inbox(settings), owners)]

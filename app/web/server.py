@@ -35,6 +35,7 @@ from . import emails, folders, inbox, pages, sources, work
 from .edits import DraftTexts, StaleDraftError, draft_key, owner_draft, owner_edits, sentence_of
 from .export import hubspot_export, preview_html
 from .view import checks_view, pack_view
+from .view_as import readable_teams
 
 APP_ID = "weekly_email"  # this app's id in the teams configuration: who asks for approval
 CHANGED = "Changed: the AI reads it again when you continue."  # a part the second read has not read (D-45)
@@ -111,7 +112,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         requests = approvals.requests_for_run(run_id, settings)  # read once, for the checks and their requests
         changed = changed_parts(runs.load_pack(run_id, settings), draft, settings)
         checked = CheckResult(checks=[*(result or CheckResult()).checks, *changed])
-        return checks_view(checked, requests, approvals.approved_ids(requests), draft) | {"changed": len(changed)}
+        config = readable_teams(settings)  # a claim whose owner is no team offers no Ask (D-49)
+        view = checks_view(checked, requests, approvals.approved_ids(requests), draft, config, APP_ID)
+        return view | {"changed": len(changed)}
 
     def screen(pack: ReviewPack) -> dict[str, Any]:
         """The whole screen for a stored pack. Its draft is checked again rather than shown with the checks it was

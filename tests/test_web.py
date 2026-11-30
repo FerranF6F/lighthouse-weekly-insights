@@ -66,6 +66,7 @@ from .checks_kit import (
     transcript_id,
 )
 from .conftest import KIT_AS_OF, KIT_DIR, fast_settings
+from .os_helpers import stored_before_d49, teams_where_the_writer_owns_the_brief, teams_without_the_brief_owner
 
 DRAFT_READY = dt.datetime(2026, 11, 27, 9, 0, tzinfo=dt.UTC)
 SECOND_READ_SENTENCE = "Your bookings will go up."
@@ -835,8 +836,7 @@ def test_fr30_the_inbox_says_who_asked_for_which_run_and_when(client):
         "note": "",
         "as_of": KIT_AS_OF.isoformat(),
         "subject": example_draft().subject.text,
-        "link": "/#run=run-1",
-    }
+    }  # no link: the team that decides here does not use the email app (D-48)
     assert re.fullmatch(r"\d{1,2} [A-Z][a-z]+ \d{4} at \d\d:\d\d UTC", item["asked"])
     assert listed["owners"] == [BRIEF_OWNER]
 
@@ -1076,11 +1076,10 @@ class Links(HTMLParser):
             self.links.append(dict(attrs))
 
 
-def test_fr30_the_review_page_opens_the_inbox_in_another_tab(client):
-    (link,) = [link for link in Links(client.get("/").text).links if link.get("href") == "/inbox"]
+def test_fr27_the_review_page_links_to_no_app_its_team_does_not_use(client):
+    links = [link.get("href") for link in Links(client.get("/").text).links]
 
-    assert link.get("target") == "_blank"  # the review tab, with the owner's edits, stays open
-    assert "noopener" in (link.get("rel") or "").split()
+    assert "/inbox" not in links  # the team that writes the email does not use Approvals (D-48)
 
 
 def test_fr30_the_review_tab_checks_again_when_shown_and_keeps_edits_by_run_and_draft(client):
@@ -1244,6 +1243,92 @@ def test_fr33_approval_reads_a_changed_draft_again_even_when_moving_on_read_the_
     assert blocked.status_code == 503 and blocked.json()["approved"] is False  # no read, no approval
     assert approved.status_code == 200 and approved.json()["approved"] is True
     assert len(backend.approval_drafts) == read_so_far + 2  # read again each time, the same words or not
+
+
+@pytest.fixture
+def unowned(backend, tmp_path) -> tuple[TestClient, Any]:
+    """The review screen on teams in which the brief's owner matches no team (D-49), and its settings."""
+    week = tmp_path / "week"
+    week.mkdir()
+    teams = teams_without_the_brief_owner(tmp_path)
+    settings = fast_settings(data_dir=tmp_path / "data", sample_folders=(week,), cta_url=LINK, teams_config=teams)
+    return TestClient(create_app(settings)), settings
+
+
+def test_fr24_a_claim_whose_owner_matches_no_team_stays_amber_offers_no_ask_and_cannot_be_sent(unowned):
+    client, settings = unowned
+    screen = start(client)
+    claim = next(check for check in screen["checks"]["checks"] if check["status"] == "amber" and check["blocks"])
+
+    asked = client.post("/api/runs/run-1/ask", json={"check_id": claim["id"], "texts": texts()})
+    after = client.post("/api/runs/run-1/check", json=texts()).json()
+
+    reason = f"No team can approve this: the brief's owner, {BRIEF_OWNER}, matches no team. Rewrite the sentence"
+    assert claim["approver"] == BRIEF_OWNER and (claim["can_ask"], claim["no_team"]) == (False, True)  # no Ask
+    assert claim["next_step"].startswith(reason)  # rewrite it, or name the owner
+    assert asked.status_code == 409 and asked.json()["detail"].startswith(reason)  # the server refuses one
+    still = next(check for check in after["checks"] if check["id"] == claim["id"])
+    assert (still["status"], still["can_ask"], still["request"]) == ("amber", False, None)  # it stays amber
+    assert after["blocked"] and any("no team can approve: rewrite" in why for why in after["blocking_reasons"])
+    assert approvals.inbox(settings) == []
+
+
+def test_fr24_a_request_stored_before_d49_whose_owner_is_no_team_asks_for_a_rewrite(unowned, monkeypatch):
+    client, _settings = unowned
+    screen = start(client)
+    claim_id = amber_id(screen["checks"])
+    with stored_before_d49(monkeypatch):  # what an older state file may hold
+        ask_owner(client, "run-1", claim_id)
+
+    checks = client.get("/api/runs/run-1").json()["checks"]
+    (request,) = inbox(client, decided="true")["requests"]
+
+    claim = next(check for check in checks["checks"] if check["id"] == claim_id)
+    assert (claim["status"], claim["no_team"], claim["request"]["words"]) == (
+        "amber",
+        True,
+        "No team can approve this; rewrite it.",
+    )
+    assert request["no_team"] is True  # the approvals step shows it as one to rewrite, waiting on no one
+
+
+def test_fr24_deciding_a_request_stored_before_d49_that_no_team_may_decide_is_refused(unowned, monkeypatch):
+    client, _settings = unowned
+    screen = start(client)
+    claim_id = amber_id(screen["checks"])
+    with stored_before_d49(monkeypatch):  # what an older state file may hold
+        request = ask_owner(client, "run-1", claim_id)
+
+    response = client.post(f"/api/approvals/{request['id']}/decision", json={"status": "approved"})
+
+    claim = claim_of(client.get("/api/runs/run-1").json()["checks"], claim_id)
+    assert response.status_code == 409 and response.json()["detail"].startswith("No team can approve this: ")
+    assert (claim["status"], claim["blocks"], claim["no_team"]) == ("amber", True, True)  # it stays amber
+
+
+def test_fr24_a_claim_whose_owner_is_the_team_that_writes_the_email_can_be_neither_sent_nor_decided(
+    backend, tmp_path, monkeypatch
+):
+    week = tmp_path / "week"
+    week.mkdir()
+    teams = teams_where_the_writer_owns_the_brief(tmp_path)
+    settings = fast_settings(data_dir=tmp_path / "data", sample_folders=(week,), cta_url=LINK, teams_config=teams)
+    client = TestClient(create_app(settings))
+    screen = start(client)
+    claim = next(check for check in screen["checks"]["checks"] if check["status"] == "amber" and check["blocks"])
+
+    asked = client.post("/api/runs/run-1/ask", json={"check_id": claim["id"], "texts": texts()})
+    with stored_before_d49(monkeypatch):
+        stored = ask_owner(client, "run-1", claim["id"])
+    decided = client.post(f"/api/approvals/{stored['id']}/decision", json={"status": "approved"})
+
+    reason = (
+        "No team can approve this: the brief names Demand Generation, the team that writes this email, as its owner"
+    )
+    assert (claim["can_ask"], claim["no_team"]) == (False, True) and claim["next_step"].startswith(reason)
+    assert claim["next_step"].endswith("or name a different owner for the brief.")
+    assert asked.status_code == 409 and asked.json()["detail"].startswith(reason)  # no ask
+    assert decided.status_code == 409 and decided.json()["detail"].startswith(reason)  # and no decision
 
 
 def test_fr30_a_rejection_with_a_note_shows_the_note_to_the_email_owner_with_the_sentence(client):

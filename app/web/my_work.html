@@ -45,8 +45,8 @@
   .work-item .what { flex: 1 1 200px; min-width: 0; }
   .work-item .what b { color: var(--ink-strong); }
   .work-item .end { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
-  .work-item.reader b { font-weight: 500; color: var(--ink-mid); }
-  .work-item.reader .what { color: var(--ink-mid); }
+  .work-item.shared b { font-weight: 500; color: var(--ink-mid); }
+  .work-item.shared .what { color: var(--ink-mid); }
   .reason { margin-top: 2px; font-size: 12.5px; color: var(--muted); }
   .earlier-runs { flex-basis: 100%; margin-left: 26px; font-size: 13px; }
   .earlier { list-style: none; display: flex; flex-direction: column; gap: 6px; }
@@ -61,7 +61,6 @@
 <header class="shell" id="shell"></header>
 <main id="main" tabindex="-1">
 <div class="page">
-  <div id="shell-blocked" hidden></div>
   <div id="page-content">
     <div class="page-head"><h1>My work</h1></div>
     <div id="work"></div>
@@ -90,17 +89,24 @@ async function load() {
   }
 }
 
+// Another team's work this team has a part in (FR-27): it approves its claims ("approver") or owns a source it reads
+// ("source_owner"). Its `role_words` say why, in the server's words, and its link leads to the team's own page.
+function sharedItem(item) { return Boolean(item.role) && item.role !== "owner"; }
+
+// Where a shared item leads, in the words of its button: the team's own page, never the other team's app (D-48).
+const SHARED_ACTIONS = { approver: "Open in Approvals", source_owner: "Open in Sources" };
+
 // One line per app this week: its latest run, as the API lists them newest first, with the earlier ones under it.
-// The team's own apps come first, then those it only reads (`readOnlyItem` in common.js).
+// The team's own apps come first, then the work of others it has a part in.
 function weeks(items) {
   const byApp = new Map();
   for (const item of items) {
-    const key = `${item.app}\u0000${readOnlyItem(item)}`;
+    const key = `${item.app}\u0000${sharedItem(item)}`;
     if (!byApp.has(key)) byApp.set(key, { latest: item, earlier: [] });
     else byApp.get(key).earlier.push(item);
   }
   const rows = [...byApp.values()];
-  return [...rows.filter((row) => !readOnlyItem(row.latest)), ...rows.filter((row) => readOnlyItem(row.latest))];
+  return [...rows.filter((row) => !sharedItem(row.latest)), ...rows.filter((row) => sharedItem(row.latest))];
 }
 
 // What waits for the team: the sentences to approve, then its own signals, which the signals page lists.
@@ -159,9 +165,10 @@ function standing(item) {
     el("details", { class: "disclosure failed" }, el("summary", {}, "Details"), el("p", { class: "disclosure-body" }, FAILED, " ", reason)));
 }
 
-// What waits on others: the team first, then what waits on it ("Product Marketing: 3 approvals").
+// What the run waits on, from the viewing team's side: "Waiting for you: 2 approvals" when the decisions are its
+// own, "Waiting on Product Marketing: 1 approval" when they are another team's.
 function waits(item) {
-  return item.waiting_on.map((wait) => `${wait.team_name}: ${wait.what}`).join(" · ");
+  return item.waiting_on.map((wait) => (team && wait.team === team.id ? `Waiting for you: ${wait.what}` : `Waiting on ${wait.team_name}: ${wait.what}`)).join(" · ");
 }
 
 // What tells this item apart under the app's name: its title without the app's name (its segment).
@@ -171,24 +178,24 @@ function subtitle(item) {
 }
 
 function actionFor(item) {
-  if (readOnlyItem(item)) return el("a", { class: "action", href: withTeam(item.link) }, "View", el("span", { class: "visually-hidden" }, " read-only"), icon("arrow"));
+  if (sharedItem(item)) return el("a", { class: "action", href: withTeam(item.link) }, SHARED_ACTIONS[item.role] || "Open", icon("arrow"));
   const words = item.status === "no_draft" ? "See why" : item.status === "approved" ? "Open" : "Open the draft";
   return el("a", { class: "action", href: withTeam(item.link) }, words, icon("arrow"));
 }
 
 function workLine({ latest: item, earlier }) {
-  const reader = readOnlyItem(item);
+  const shared = sharedItem(item);
   const week = item.as_of ? el("time", { datetime: item.as_of }, formatDate(item.as_of, true)) : null;
   const waiting = waits(item);
-  return el("li", { class: `work-item${reader ? " reader" : ""}` }, icon("mail"),
+  return el("li", { class: `work-item${shared ? " shared" : ""}` }, icon("mail"),
     el("div", { class: "what" }, el("b", {}, appName(item.app)), subtitle(item) ? ` · ${subtitle(item)}` : null,
-      el("div", { class: "muted small" }, week, waiting ? ` · Waiting on ${waiting}` : null),
-      reader && item.role_words ? el("div", { class: "reason" }, item.role_words) : null),
+      el("div", { class: "muted small" }, week, waiting ? ` · ${waiting}` : null),
+      shared && item.role_words ? el("div", { class: "reason" }, item.role_words) : null),
     el("div", { class: "end" }, standing(item), actionFor(item)),
     earlier.length ? el("details", { class: "disclosure earlier-runs" }, el("summary", {}, counted(earlier.length, "earlier run", "earlier runs")),
       el("ul", { class: "earlier disclosure-body" }, earlier.map((run) => el("li", {}, chip("work", run.status),
         el("span", { class: "small muted" }, `${run.title} · updated ${formatTime(run.updated_at)}`),
-        el("a", { class: "action small", href: withTeam(run.link) }, reader ? "View" : "Open", el("span", { class: "visually-hidden" }, ` the run updated ${formatTime(run.updated_at)}`)))))) : null);
+        el("a", { class: "action small", href: withTeam(run.link) }, "Open", el("span", { class: "visually-hidden" }, ` the run updated ${formatTime(run.updated_at)}`)))))) : null);
 }
 
 function emptyWeek() {

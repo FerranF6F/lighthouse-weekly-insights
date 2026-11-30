@@ -22,6 +22,7 @@
   .filters .field-inline { display: flex; gap: var(--space-1); align-items: center; }
   .filters label { margin: 0; font-weight: 400; color: var(--muted); }
   .filters select { min-width: 220px; width: auto; }
+  .run-filter { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin: 0 0 var(--space-3); color: var(--ink-mid); }
   /* a card: where the sentence stands and who asked, the sentence, its claims and sources; the decision on the right */
   .request { padding: var(--space-3) var(--space-4); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-4); align-items: start; }
   .request.approved { background: var(--green-tint); }
@@ -59,7 +60,6 @@
 <header class="shell" id="shell"></header>
 <main id="main" tabindex="-1">
 <div class="page">
-  <div id="shell-blocked" hidden></div>
   <div id="page-content" class="inbox">
     <div class="page-head"><div><h1>Approvals</h1><p class="meta" id="summary"></p></div>
       <div class="page-head-actions"><button type="button" class="button button-outline button-small" id="refresh"><span id="refresh-icon"></span>Refresh</button></div></div>
@@ -67,6 +67,7 @@
       <div class="field-inline"><label for="owner">For</label><span class="select"><select id="owner"></select></span></div>
       <label class="check-row" for="decided"><input type="checkbox" id="decided"><span>Show decided and closed</span></label>
     </div>
+    <p class="run-filter" id="run-filter" hidden></p>
     <div class="status-line" id="status" role="status" aria-live="polite"></div>
     <div id="requests"></div>
   </div>
@@ -78,17 +79,21 @@
 "use strict";
 // $, el, fill, api, setStatus, icon, chip, sourceList and the shell come from common.js.
 
-const state = { owner: "", decided: false, loaded: false };
+const state = { owner: "", decided: false, run: "", loaded: false };
+// A request no team may decide (D-49): it was sent before that rule, and only a rewrite of the sentence clears it.
+const NO_TEAM = "Its owner is no team, or is the team that writes the email, and no team approves its own claims: the email's owner rewrites the sentence.";
 
-// The filter lives in the address, beside the team, so a link can open the inbox for one owner: /inbox#owner=PMM
+// The filters live in the address, beside the team, so a link can open the inbox for one owner (/inbox#owner=PMM)
+// or for one run's sentences, as My work's item for an email does (/inbox#run=…, D-48).
 function readAddress() {
   const params = hashParams();
   state.owner = params.get("owner") || "";
   state.decided = params.get("decided") === "1";
+  state.run = params.get("run") || "";
 }
 
 function writeAddress() {
-  writeHash({ owner: state.owner, decided: state.decided ? "1" : "" });
+  writeHash({ owner: state.owner, decided: state.decided ? "1" : "", run: state.run });
 }
 
 async function load() {
@@ -100,7 +105,9 @@ async function load() {
     const data = await api("GET", `/api/approvals?${params}`);
     state.loaded = true;
     renderFilters(data.owners);
-    renderRequests(data.requests);
+    const requests = state.run ? data.requests.filter((request) => request.run.id === state.run) : data.requests;
+    renderRunFilter(requests);
+    renderRequests(requests);
   } catch (error) {
     fill($("summary"));
     fill($("requests"), errorState({ title: "The requests could not be loaded", text: error.message, retry: load }));
@@ -114,8 +121,21 @@ function renderFilters(owners) {
   $("decided").checked = state.decided;
 }
 
+// One email's sentences only, when the address names its run: which email, and a way back to every one.
+function renderRunFilter(requests) {
+  $("run-filter").hidden = !state.run;
+  if (!state.run) { fill($("run-filter")); return; }
+  const name = requests.length ? runName(requests[0]) : "one email";
+  fill($("run-filter"), el("span", {}, `Showing the sentences of ${name}.`),
+    el("button", { type: "button", class: "button button-ghost button-small", onclick: () => { state.run = ""; writeAddress(); setStatus("status", ""); load(); } }, "Show every email"));
+}
+
 // What an empty list means, with the filters that made it empty.
 function emptyWords() {
+  if (state.run) {
+    return state.decided ? "Nothing has been sent for approval from this email yet."
+      : "Nothing from this email waits for a decision. Tick “Show decided and closed” to see what was decided.";
+  }
   const whose = state.owner ? ` for owners named “${state.owner}”` : "";
   if (state.decided) return state.owner ? `No request, pending, decided or closed,${whose}.` : "No claim has been sent for approval yet.";
   return `Nothing waits for a decision${whose}.` + (state.owner ? " Pick “Every owner” to see the others." : "");
@@ -133,11 +153,13 @@ function sentences(requests) {
   return [...groups.values()];
 }
 
-// Where a sentence stands: waiting while any of its claims waits; otherwise rejected if any claim was, approved if
-// every open one was, closed when its run was approved without them.
+// Where a sentence stands: waiting while any of its claims waits on a decision; "no_team" when what is left is for
+// no team to decide, its owner being no team or the team that writes the email (D-49); otherwise rejected if any
+// claim was, approved if every open one was, closed when its run was approved without them.
 function standing(group) {
   const statuses = group.map((request) => request.status);
-  if (statuses.includes("pending")) return "pending";
+  if (group.some((request) => request.status === "pending" && !request.no_team)) return "pending";
+  if (statuses.includes("pending")) return "no_team";
   if (statuses.includes("rejected")) return "rejected";
   return statuses.includes("approved") ? "approved" : "closed";
 }
@@ -153,7 +175,8 @@ function renderRequests(requests) {
   fill($("requests"), ...sentences(requests).map(sentenceCard));
 }
 
-// A run is named by its app and its week, as My work names it ("Weekly Insights · 27 Nov 2026"), never by its id.
+// A run is named by its app and its week, as My work names it ("Weekly Insights · 27 Nov 2026"), never by its id,
+// and never as a link: the team that decides here does not use the app that wrote it (D-48).
 function runName(request) {
   return request.run.as_of ? `${request.asked_by} · ${formatDate(request.run.as_of, true)}` : `The ${request.asked_by} run`;
 }
@@ -162,16 +185,18 @@ function sentenceCard(group) {
   const first = group[0];
   const run = first.run;
   const status = standing(group);
-  const pending = group.filter((request) => request.status === "pending");
+  const pending = group.filter((request) => request.status === "pending" && !request.no_team);
   const sources = [...new Map(group.flatMap((request) => request.sources).map((source) => [source.label, source])).values()];
+  const pill = status === "no_team" ? chip("request", "closed", "No team can approve this") : chip("request", status);
   const card = el("article", { class: `panel request ${status}` }, el("div", { class: "request-main" },
-    el("div", { class: "request-head" }, chip("request", status), el("span", { class: "who" }, `For ${first.owner} · asked by ${first.asked_by} on ${first.asked}`)),
+    el("div", { class: "request-head" }, pill, el("span", { class: "who" }, `For ${first.owner} · asked by ${first.asked_by} on ${first.asked}`)),
     el("h2", { class: "sentence" }, first.sentence),
     el("ul", { class: "claims", "aria-label": counted(group.length, "claim", "claims") }, group.map((request) => claimItem(request, group.length > 1 && status !== request.status))),
     run.found ? sourceList(sources, false, "file") : el("p", { class: "muted small" }, run.note),
-    el("p", { class: "meta run-line" }, el("span", {}, el("a", { href: run.link, target: "_blank", rel: "noopener" }, runName(first))),
+    el("p", { class: "meta run-line" }, el("span", {}, runName(first)),
       run.subject ? el("span", {}, `Subject “${run.subject}”`) : null)));
   if (pending.length) card.append(actions(pending));
+  else if (status === "no_team") card.append(el("p", { class: "decision small" }, NO_TEAM));
   else card.append(el("p", { class: "decision small" }, [...new Set(group.map((request) => request.decided))].join(" ")));
   return card;
 }

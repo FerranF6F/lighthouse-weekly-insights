@@ -95,7 +95,9 @@
   /* the card's tabs stay on one line: a narrow window scrolls them sideways, and the arrow keys move between them */
   .review-card .tabs { align-items: center; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding: 0 6px; }
   .review-card .tabs [role=tab] { padding-left: 8px; padding-right: 8px; font-size: 13px; white-space: nowrap; flex: none; }
-  .edit-hint { align-self: flex-end; margin: 0 0 -6px; font-size: 12.5px; color: var(--muted); }
+  .edit-hint { align-self: flex-end; margin: 0 0 -6px; font-size: 12.5px; color: var(--muted); text-align: right; }
+  .read-now { display: flex; gap: var(--space-1) var(--space-2); align-items: center; flex-wrap: wrap; margin-top: var(--space-2); }
+  .read-now p { margin: 0; flex: 1 1 160px; }
   .angle-line { display: flex; gap: var(--space-1) var(--space-3); align-items: baseline; flex-wrap: wrap; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--stroke); }
   .angle-line .label { margin: 0; color: var(--muted); font-weight: 400; }
   .angle-line b { color: var(--ink-strong); }
@@ -137,15 +139,13 @@
   .reasons li { display: flex; gap: 8px; align-items: flex-start; }
   .reasons svg { width: 16px; height: 16px; margin-top: 2px; flex: none; color: var(--red-ink); }
   .reasons li.ok svg { color: var(--green-ink); }
-  .inbox-link { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; padding: var(--space-2) var(--space-4); border-top: 1px solid var(--stroke); margin: 0; }
-  /* a run read by a team that approves its claims or owns a source it reads: nothing that changes it is shown */
+  /* an earlier version of the week's email (D-44): nothing that changes it is shown */
   .reading-note { display: flex; gap: 8px; align-items: flex-start; margin-bottom: var(--space-3); color: var(--ink-mid); }
   .reading-note svg { width: 18px; height: 18px; flex: none; margin-top: 2px; }
   body.reading #new-run, body.reading #edit-hint, body.reading #approve-box, body.reading #approve-reasons,
   body.reading #rerun, body.reading .angle-line details, body.reading .finding-actions .button { display: none; }
   /* an approved run no longer changes: its steps show what it was, nothing that edits it */
   body.approved #edit-hint, body.approved #rerun, body.approved .angle-line details, body.approved .finding-actions .button { display: none; }
-  .inbox-link svg { width: 14px; height: 14px; }
   /* the checks by group: a row that opens, with how many findings it holds (or checks, when all pass) */
   .check-group { border-top: 1px solid var(--stroke); }
   .check-group > summary { display: flex; align-items: center; gap: 8px; padding: 11px var(--space-4); }
@@ -206,7 +206,6 @@
 <header class="shell" id="shell"></header>
 <main id="main" tabindex="-1">
 <div class="page">
-  <div id="shell-blocked" hidden></div>
   <div id="page-content">
     <div class="page-head">
       <div><h1 id="page-title">Weekly Insights</h1><p class="meta" id="run-meta"></p></div>
@@ -341,9 +340,12 @@
                 <p class="counts" id="counts"></p>
                 <ul class="reasons" id="approve-reasons"></ul>
                 <div class="status-line" id="checks-status" role="status" aria-live="polite"></div>
+                <div class="read-now" id="read-now" hidden>
+                  <p class="small muted" id="read-now-words"></p>
+                  <button type="button" class="button button-secondary button-small" id="read-now-button">Read my changes now</button>
+                </div>
               </div>
               <div class="findings" id="checks"></div>
-              <p class="inbox-link"><span id="inbox-icon"></span><a href="/inbox" target="_blank" rel="noopener">Approvals inbox</a>&nbsp;(new tab)</p>
             </section>
           </aside>
         </div>
@@ -403,7 +405,7 @@ const state = { folder: "", pack: null, texts: null, checks: null, sequence: 0, 
 
 function setBusy(busy) {
   state.busy = busy;
-  for (const id of ["generate", "rerun"]) $(id).disabled = busy;
+  for (const id of ["generate", "rerun", "read-now-button"]) $(id).disabled = busy;
   document.querySelectorAll("#draft textarea").forEach((input) => { input.disabled = busy; });
   const approved = Boolean(state.pack && state.pack.approved_at);  // an approved run drafts no other angle
   document.querySelectorAll(".angle input").forEach((input) => { input.disabled = busy || approved; });
@@ -533,7 +535,8 @@ function stepOfRun() {
   if (pack.approved_at) return 4;
   const checks = (state.checks && state.checks.checks) || [];
   const amber = checks.filter((check) => check.status === "amber");
-  if (checks.some((check) => check.status === "red") || amber.some((check) => !check.request || check.request.status !== "pending")) return 2;
+  // A claim no team can approve (D-49) waits on no one: only a rewrite, in the draft, clears it.
+  if (checks.some((check) => check.status === "red") || amber.some((check) => !check.request || check.request.status !== "pending" || check.no_team)) return 2;
   return amber.length ? 3 : 4;
 }
 
@@ -642,26 +645,45 @@ function amberIds(checks) {
   return new Set(((checks && checks.checks) || []).filter((check) => check.status === "amber").map((check) => check.id));
 }
 
-// Next, or a later step in the bar. From the draft, sentences the AI has not read yet are read first (D-45): a claim
-// the read found keeps the owner on the draft with it in view; a read that cannot run says so and stays. Otherwise
-// the move goes on, to any step the bar can open.
+// Whether the draft has sentences the AI has not read yet, on a run that can still change (D-45).
+function unread() {
+  return Boolean(state.checks && state.checks.changed && !state.reading && state.pack && !state.pack.approved_at);
+}
+
+// The AI's read of the changed sentences (D-45), saying what it found or why it could not read them. True when the
+// owner may move on: it read them and found no new claim. A new claim keeps the owner on the draft with it in view.
+async function readChanges() {
+  setBusy(true);
+  setStatus("checks-status", "The AI is reading your changed sentences…");
+  const before = amberIds(state.checks);
+  try {
+    const data = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/read`, state.texts);
+    renderChecks(data.checks);
+    const found = [...amberIds(data.checks)].some((id) => !before.has(id));
+    setStatus("checks-status", found ? "The AI read your changes and found something to look at: see the checks." : "The AI read your changes and found nothing new.", found ? true : "done");
+    return !found;
+  } catch (error) {
+    if (error.data && error.data.checks) renderChecks(error.data.checks);
+    setStatus("checks-status", error.message, true);
+    return false;
+  } finally {
+    setBusy(false);
+  }
+}
+
+// "Read my changes now": the same read, asked for without moving on (D-48); it shows only while something is unread.
+function drawReadNow() {
+  const count = unread() ? state.checks.changed : 0;
+  $("read-now").hidden = !count;
+  $("read-now-words").textContent = count ? `${counted(count, "change", "changes")} the AI has not read yet.` : "";
+}
+
+// Next, or a later step in the bar. From the draft, sentences the AI has not read yet are read first; the move goes
+// on, to any step the bar can open, only when that read found no new claim and could run.
 async function moveOn(target) {
-  if (state.step === 2 && state.checks && state.checks.changed && !state.reading && state.pack && !state.pack.approved_at) {
-    setBusy(true);
-    setStatus("checks-status", "The AI is reading your changed sentences…");
-    const before = amberIds(state.checks);
-    try {
-      const data = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/read`, state.texts);
-      renderChecks(data.checks);
-      if ([...amberIds(data.checks)].some((id) => !before.has(id))) { setStatus("checks-status", "The AI read your changes and found something to look at: see the checks.", true); return; }
-      setStatus("checks-status", "");
-    } catch (error) {
-      if (error.data && error.data.checks) renderChecks(error.data.checks);
-      setStatus("checks-status", error.message, true);
-      return;
-    } finally {
-      setBusy(false);
-    }
+  if (state.step === 2 && unread()) {
+    if (!(await readChanges())) return;
+    setStatus("checks-status", "");
   }
   goStep(target || stepAfter(state.step));
 }
@@ -826,7 +848,7 @@ function renderDraft(pack) {
   draft.body.forEach((part, index) => body.push(partRow("body", index, `Sentence ${index + 1}`, part)));
   for (const [name, label] of END_PARTS) body.push(partRow(name, null, label, draft[name]));
   const link = draft.cta_url || pack.cta_url;
-  fill($("draft"), el("div", { class: "email" }, el("p", { class: "edit-hint", id: "edit-hint" }, "Edit any part."),
+  fill($("draft"), el("div", { class: "email" }, el("p", { class: "edit-hint", id: "edit-hint" }, "Edit any part. Code checks each edit as you type; the AI reads changed sentences when you continue."),
     el("div", { class: "fields" }, fields), el("div", { class: "editor" }, body)),
     link ? el("p", { class: "button-link-note" }, `The button opens ${link}`) : null);
   document.querySelectorAll("#draft textarea").forEach(fit);
@@ -886,6 +908,7 @@ function renderChecks(checks) {
   fill($("checks"), checks.groups.map(checkGroup),
     !checks.checks.length ? el("p", { class: "no-checks muted small" }, "No checks yet.") : null);
   markParts(checks.checks);
+  drawReadNow();
   drawApprove();
   fill($("approve-reasons"), ...reasonItems(checks));
   fill($("final-reasons"), ...reasonItems(checks));
@@ -1178,27 +1201,34 @@ async function loadApprovals() {
   }
 }
 
+// Where a sentence stands: waiting while one of its claims waits on a team; "no_team" when what is left waits on no
+// one, because its owner matches no team (D-49); otherwise rejected, approved or closed.
 function standingOf(group) {
   const statuses = group.map((request) => request.status);
-  if (statuses.includes("pending")) return "pending";
+  if (group.some((request) => request.status === "pending" && !request.no_team)) return "pending";
+  if (statuses.includes("pending")) return "no_team";
   return statuses.includes("rejected") ? "rejected" : statuses.includes("approved") ? "approved" : "closed";
 }
 
 function drawApprovals(groups) {
   const count = (status) => groups.filter((group) => standingOf(group) === status).length;
   const waiting = count("pending");
+  const stuck = count("no_team");
   const rejected = count("rejected");
+  const back = () => el("button", { type: "button", class: "action", onclick: () => goStep(2) }, "Back to the draft", icon("arrow"));
   fill($("approvals-summary"), !groups.length ? el("p", { class: "muted" }, "No sentence of this draft was sent for approval.")
     : waiting ? callout("amber", `${counted(waiting, "sentence waits", "sentences wait")} for a decision.`, "This page checks again when you come back to it.")
-    : rejected ? callout("red", `${counted(rejected, "sentence was", "sentences were")} rejected.`, "Rewrite or remove it in the draft, then send it again.",
-      el("button", { type: "button", class: "action", onclick: () => goStep(2) }, "Back to the draft", icon("arrow")))
+    : stuck ? callout("amber", `${counted(stuck, "sentence", "sentences")} no team can approve.`, "Rewrite it in the draft so that it claims only what the brief approves.", back())
+    : rejected ? callout("red", `${counted(rejected, "sentence was", "sentences were")} rejected.`, "Rewrite or remove it in the draft, then send it again.", back())
     : callout("green", "Every sentence is approved.", "Next: approve and export."));
   fill($("approvals-list"), groups.map((group) => {
     const note = (group.find((request) => request.status === "rejected" && request.note) || {}).note;
-    const place = standingOf(group) === "rejected" ? partWithText(group[0].sentence) : null;
-    return el("li", {}, chip("request", standingOf(group)),
+    const standing = standingOf(group);
+    const place = standing === "rejected" || standing === "no_team" ? partWithText(group[0].sentence) : null;
+    return el("li", {}, standing === "no_team" ? chip("check", "amber", "No team") : chip("request", standing),
       el("div", { class: "what" }, el("p", { class: "said" }, group[0].sentence),
         el("p", { class: "small muted" }, `For ${group[0].owner} · asked on ${group[0].asked}`, group[0].decided ? ` · ${group[0].decided}` : ""),
+        standing === "no_team" ? el("p", { class: "small" }, "No team can approve this; rewrite it.") : null,
         note ? el("p", { class: "note small" }, el("b", {}, "Their note: "), `“${note}”`) : null,
         place ? el("button", { type: "button", class: "action small", onclick: () => { goStep(2); focusPart(place[0], place[1]); } }, "Show in the draft", icon("arrow")) : null));
   }));
@@ -1225,7 +1255,7 @@ async function loadEmails() {
   } catch (error) {
     fill($("emails"), errorState({ title: "The emails could not be loaded", text: error.message, retry: loadEmails }));
   }
-  const open = ((await work) || { items: [] }).items.find((item) => !readOnlyItem(item) && item.status !== "approved");
+  const open = ((await work) || { items: [] }).items.find((item) => item.role === "owner" && item.status !== "approved");
   if (open && !$("emails-view").hidden) {
     fill($("in-progress"), callout("warning", `${open.title} is in progress:`, open.status_words,
       el("a", { class: "action", href: withTeam(open.link) }, "Continue", icon("arrow"))));
@@ -1317,45 +1347,25 @@ async function reopen() {
   }
 }
 
-// ------------------------------------------------------------------ read-only, for the teams that only read it
+// ------------------------------------------------------------------ read-only
 
-// A team that approves the email's claims or owns a source it reads opens the week's run from My work, read-only
-// (FR-27): the run the address names, when My work lists it for that team. The page then shows nothing that changes
-// the run (no edit, no other angle, no Ask, no approval), and says why the team sees it and who writes it.
-async function readsRun(team) {
-  const runId = hashParams().get("run");
-  if (!runId) return false;
-  const work = await api("GET", `/api/my-work?team=${encodeURIComponent(team.id)}`);
-  const item = (work.items || []).find((entry) => entry.run_id === runId && readOnlyItem(entry));
-  if (!item || shell.team !== team) return false;
-  const writers = shell.teams.filter((other) => other.apps.includes("weekly_email")).map((other) => other.name);
-  state.reading = { why: item.role_words || "", writers: writers.length ? `Written and sent by ${writers.join(", ")}.` : "" };
-  applyReading();
-  return true;
-}
-
+// An earlier version (`markEarlier`) shows nothing that changes the run (no edit, no other angle, no Ask, no
+// approval) and says why; an approved run keeps its draft as approved.
 function applyReading() {
   const reading = Boolean(state.reading);
   document.body.classList.toggle("reading", reading);
   fill($("reading"), reading ? [icon("lock"), el("span", {}, el("b", {}, "Read-only"), state.reading.why ? ` · ${state.reading.why}` : "",
     state.reading.writers ? el("span", { class: "muted" }, ` · ${state.reading.writers}`) : null)] : null);
   $("reading").hidden = !reading;
-  // A team that only reads, and an approved run, whose draft no longer changes: nothing in the draft can be edited.
+  // An earlier version, and an approved run, whose draft no longer changes: nothing in the draft can be edited.
   const locked = reading || Boolean(state.pack && state.pack.approved_at);
   document.querySelectorAll("#draft textarea").forEach((input) => { input.readOnly = locked; });
   if (locked) document.querySelectorAll("#assets select, .angle input").forEach((input) => { input.disabled = true; });
-  // The draft may have been drawn while the page was hidden, waiting to know whether the team may read it: fit each
-  // part to its text once the page shows, which is just after this.
+  // The draft may have been drawn before this: fit each part to its text again once the page has laid it out.
   requestAnimationFrame(() => document.querySelectorAll("#draft textarea").forEach(fit));
 }
 
-// A team that writes the email, chosen after one that only read it, gets every action back.
-function writesRun(team) {
-  if (state.reading && (!team || team.apps.includes("weekly_email"))) { state.reading = null; applyReading(); reopen(); }
-}
-
-startShell({ app: "weekly_email", title: "Weekly Insights", reads: readsRun, onTeam: writesRun });
-fill($("inbox-icon"), icon("external"));
+startShell({ app: "weekly_email", title: "Weekly Insights" });
 setUpTabs(document.querySelector(".tabs"));
 $("new-run").addEventListener("click", askNewWeek);
 $("add-files").addEventListener("click", () => $("files").click());
@@ -1364,6 +1374,7 @@ $("rewrite").addEventListener("click", rewrite);
 $("run-files-input").addEventListener("change", () => { addFiles(lists.run, $("run-files-input")); drawRunFiles(state.pack); });
 $("step-back").addEventListener("click", () => goStep(stepBefore(state.step)));
 $("step-next").addEventListener("click", () => moveOn());
+$("read-now-button").addEventListener("click", readChanges);
 $("approvals-refresh").addEventListener("click", () => { if (state.texts && !state.reading) recheck(); loadApprovals(); });
 fill($("refresh-icon"), icon("refresh"));
 $("start-form").addEventListener("submit", startRun);
@@ -1388,8 +1399,7 @@ window.addEventListener("hashchange", () => {
     if (asked && asked !== state.step && reachable(asked)) showStep(asked);
     return;
   }
-  if (state.reading) { state.reading = null; applyReading(); }  // whether the team may read the new run is asked again
-  if (shell.team) guard();
+  if (state.reading) { state.reading = null; applyReading(); }  // an earlier version's lock goes with it
   reopen();
 });
 loadSetup().catch((error) => setStatus("status", error.message, true)).then(reopen);

@@ -2,13 +2,15 @@
 screens and API".
 
 `/api/sources` gives every source of the latest run of each app (`app.marketing_os.sources`), the same for every team
-(D-05), with its status in plain words; `/api/signals` gives the remembered signals (`app.marketing_os.signals`),
-routed with the teams configuration read on every request: the selected team's own first, then those it sees for
-information, and how many each team owns. The teams configuration and the selected team come from `view_as.py`.
-Each piece of evidence carries a label that says where it comes from in words, as the review screen names a source
-(`view.evidence_label`), so no id reaches the page; an overdue source's evidence, its last update, reads as a date
-(NFR-07). Each signal also says what its owner does next, in a few words for its row and in a sentence for when it is
-open (D-41), and a rep's signal names the call and the start of what the rep said, so that two alike stand apart.
+(D-05), with its status in plain words and the apps that use it; the selected team's own sources come first (D-48):
+those it owns, and those that name no owner of a team, which go to the team that owns an app that uses them, as their
+signals do (FR-29). `/api/signals` gives the remembered signals (`app.marketing_os.signals`), routed with the teams
+configuration read on every request: the selected team's own first, then those it sees for information, and how many
+each team owns. Each names the app whose run raised it (D-48). The teams configuration and the selected team come from
+`view_as.py`. Each piece of evidence carries a label that says where it comes from in words, as the review screen names
+a source (`view.evidence_label`), so no id reaches the page; an overdue source's evidence, its last update, reads as a
+date (NFR-07). Each signal also says what its owner does next, in a few words for its row and in a sentence for when it
+is open (D-41), and a rep's signal names the call and the start of what the rep said, so that two alike stand apart.
 """
 
 from __future__ import annotations
@@ -19,7 +21,17 @@ from typing import Any
 from fastapi import APIRouter
 
 from ..config import Settings
-from ..contracts import Evidence, Freshness, RepIssueKind, ReviewPack, Signal, SignalKind, SourceInfo, TeamsConfig
+from ..contracts import (
+    Evidence,
+    Freshness,
+    RepIssueKind,
+    ReviewPack,
+    Signal,
+    SignalKind,
+    SourceInfo,
+    Team,
+    TeamsConfig,
+)
 from ..knowledge.dates import next_review, spoken
 from ..marketing_os import runs, teams
 from ..marketing_os.signals import Remembered, counts, remembered, routed, seen_by
@@ -79,13 +91,15 @@ def routes(settings: Settings) -> APIRouter:
 
     @router.get("/api/sources")
     def sources(team: str = "") -> dict[str, Any]:
-        """Every source of the latest run of each app, needing attention first, and the latest date their freshness
-        was computed on (the configured "as of" date before any run)."""
+        """Every source of the latest run of each app, the selected team's own first, each group needing attention
+        first, and the latest date their freshness was computed on (the configured "as of" date before any run)."""
         config = teams_config(settings)
-        selected_team(team, config)  # the list is every team's; an unknown team is still refused
+        chosen = selected_team(team, config)  # the list is every team's: only its order is the team's
         latest = latest_sources(settings)
         as_of = max((entry.as_of for entry in latest), default=settings.as_of)
-        return {"as_of": as_of.isoformat(), "sources": [source_view(entry, config) for entry in latest]}
+        views = [source_view(entry, config, chosen) for entry in latest]
+        views.sort(key=lambda view: not view["own"])  # stable: within each group, the order the list had
+        return {"as_of": as_of.isoformat(), "sources": views}
 
     @router.get("/api/signals")
     def signals(team: str = "") -> dict[str, Any]:
@@ -105,14 +119,17 @@ def routes(settings: Settings) -> APIRouter:
 # ---------------------------------------------------------------- sources
 
 
-def source_view(entry: LatestSource, config: TeamsConfig) -> dict[str, Any]:
+def source_view(entry: LatestSource, config: TeamsConfig, viewer: Team | None = None) -> dict[str, Any]:
     """One source as the sources page shows it: its owner and the owner's team ("" when it matches none), its
-    status in plain words, and the names of the apps that read it; an app the teams configuration does not name is
-    shown by its id, with a note."""
+    status in plain words, and the apps that read it (`apps`, each with its id and name); an app the teams
+    configuration does not name is shown by its id, with a note. `own` says whether it is the viewing team's,
+    and `own_words` why, when the source names no owner of a team."""
     source = entry.source
     team = teams.team_for_owner(source.owner, config)
     review = next_review(source.last_updated, source.review_rhythm) if _reviewable(source, entry.as_of) else None
     apps = {app.id: app.name for app in config.apps}
+    names = [apps.get(app, f"{app} (an app the teams configuration does not name)") for app in source.used_by]
+    own, own_words = _own(source, team, viewer, config)
     return {
         "role": source.role.value,
         "file_name": source.file_name,
@@ -128,9 +145,26 @@ def source_view(entry: LatestSource, config: TeamsConfig) -> dict[str, Any]:
         "status_words": status_words(source, review),
         "next_review": review.isoformat() if review else None,
         "notes": source.notes,
-        "used_by": [apps.get(app, f"{app} (an app the teams configuration does not name)") for app in source.used_by],
+        "apps": [{"id": app, "name": name} for app, name in zip(source.used_by, names, strict=True)],
+        "own": own,
+        "own_words": own_words,
         "run_id": entry.run_id,
     }
+
+
+def _own(source: SourceInfo, team: Team | None, viewer: Team | None, config: TeamsConfig) -> tuple[bool, str]:
+    """Whether the source is the viewing team's (D-48): it owns it, or the source names no owner of a team and the
+    viewer owns an app that uses it, as a signal about such a source goes to that app's owner (FR-29). With the words
+    that say so in the second case."""
+    if viewer is None:
+        return False, ""
+    if team is not None:
+        return team.id == viewer.id, ""
+    owned = [app.name for app in config.apps if app.id in source.used_by and app.owner == viewer.id]
+    if not owned:
+        return False, ""
+    why = f"{source.owner} matches no team" if source.owner else "It names no owner"
+    return True, f"{why}, so it comes to {viewer.name}, which runs {' and '.join(owned)}."
 
 
 def _reviewable(source: SourceInfo, as_of: dt.date) -> bool:
@@ -161,8 +195,8 @@ def status_words(source: SourceInfo, review: dt.date | None) -> str:
 def signal_view(
     item: Remembered, for_information: bool, config: TeamsConfig, pack: ReviewPack | None = None
 ) -> dict[str, Any]:
-    """One routed signal as the signals page shows it, with the file each piece of evidence comes from and, from the
-    run that raised it (`pack`), a label that says where in words."""
+    """One routed signal as the signals page shows it, with the app whose run raised it (D-48), the file each piece
+    of evidence comes from and, from the run that raised it (`pack`), a label that says where in words."""
     signal = item.signal
     owner = teams.team_by_id(signal.owner_team, config)
     return {
@@ -176,6 +210,8 @@ def signal_view(
         "severity": signal.severity,
         "owner_team": signal.owner_team,
         "owner_team_name": owner.name if owner else "",
+        "app": item.app,
+        "app_name": next((app.name for app in config.apps if app.id == item.app), item.app),
         "for_information": for_information,
         "note": item.note,
         "evidence": [

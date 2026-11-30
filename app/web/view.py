@@ -5,7 +5,8 @@ The page is a thin renderer: everything it shows is put together here from the r
 owner's current draft and the approval requests, so what the owner sees can be tested without a browser. The words
 come from the pack (every check carries its reason and next step); this module only labels, groups and counts. The
 one exception is an amber claim its owner decided on in the approvals inbox: approved, it is shown green; rejected,
-it says so and asks for a rewrite (FR-30).
+it says so and asks for a rewrite (FR-30). The other is an amber claim no team can approve, because its owner matches
+no team or is the team that writes the email: it offers no Ask and says to rewrite it, or to name its owner (D-49).
 
 No requirement id reaches the screen (NFR-07): each check is shown under a plain title for its kind ("Numbers and
 proof points"), the groups that block approval first. The ids stay in the JSON, for the command line and the tests.
@@ -31,8 +32,9 @@ from ..contracts import (
     IgnoredKind,
     ReviewPack,
     SourceText,
+    TeamsConfig,
 )
-from ..marketing_os.approvals import decision_words
+from ..marketing_os.approvals import NO_TEAM_WORDS, decision_words, no_team_reason
 from .edits import draft_key, sentence_of
 
 STATUS_ORDER = {CheckStatus.RED: 0, CheckStatus.AMBER: 1, CheckStatus.WARNING: 2, CheckStatus.GREEN: 3}
@@ -354,16 +356,33 @@ def _freshness_note(status: Freshness, rhythm: str, owner: str) -> str:
 
 
 def checks_view(
-    result: CheckResult, requests: list[ApprovalRequest], approved: frozenset[str], draft: Draft | None = None
+    result: CheckResult,
+    requests: list[ApprovalRequest],
+    approved: frozenset[str],
+    draft: Draft | None = None,
+    config: TeamsConfig | None = None,
+    app: str = "",
 ) -> dict[str, Any]:
     """The checks of the owner's current draft, most serious first, each with what to do and, for an amber claim,
     where its approval request stands; and whether approval is blocked, in plain words (FR-20, FR-22, FR-24, FR-30).
-    `draft` is the draft the checks are about, so a rejected sentence moved in it shows as rejected."""
+    `draft` is the draft the checks are about, so a rejected sentence moved in it shows as rejected. With the teams
+    configuration (`config`), a claim whose owner matches no team, or is the team that owns the `app`, is marked
+    (`no_team`, D-49): it can be neither sent nor decided, and a request for it stored before then waits on no one."""
     by_check = _requests_of(result, requests, draft)
     blocking = result.blocking(approved)
     blocking_ids = {check.id for check in blocking}
+    no_team = {
+        check.id: reason
+        for check in blocking
+        if config is not None and check.status is CheckStatus.AMBER and _open(by_check.get(check.id))
+        for reason in [no_team_reason(check.approver, config, app)]
+        if reason
+    }
     shown = sorted(  # by the colour shown, so an approved claim counts and sorts as green
-        (_check(check, by_check.get(check.id), check.id in blocking_ids) for check in result.checks),
+        (
+            _check(check, by_check.get(check.id), check.id in blocking_ids, no_team.get(check.id, ""))
+            for check in result.checks
+        ),
         key=lambda view: (STATUS_ORDER[view["status"]], PART_ORDER.index(view["part"]), view["index"] or 0),
     )
     counts = Counter(view["status"] for view in shown)
@@ -372,9 +391,14 @@ def checks_view(
         "groups": _groups(shown),
         "counts": {status.value: counts[status.value] for status in CheckStatus},
         "blocked": bool(blocking),
-        "approve_label": approve_label(blocking, by_check),
-        "blocking_reasons": blocking_reasons(blocking, by_check),
+        "approve_label": approve_label(blocking, by_check, frozenset(no_team)),
+        "blocking_reasons": blocking_reasons(blocking, by_check, frozenset(no_team)),
     }
+
+
+def _open(request: ApprovalRequest | None) -> bool:
+    """Whether a claim's approval is still to come: never asked, or asked and waiting."""
+    return request is None or request.status == "pending"
 
 
 def check_title(requirement: str) -> str:
@@ -430,22 +454,32 @@ def part_label(part: str, index: int | None) -> str:
     return PART_LABELS.get(part, part)
 
 
-def approve_label(blocking: list[Check], requests: dict[str, ApprovalRequest]) -> str:
+def approve_label(
+    blocking: list[Check], requests: dict[str, ApprovalRequest], no_team: frozenset[str] = frozenset()
+) -> str:
     """What the approve button says: why it is blocked, or that the draft can be approved."""
-    reasons = blocking_reasons(blocking, requests)
+    reasons = blocking_reasons(blocking, requests, no_team)
     return "Approve and export: blocked, " + ", ".join(reasons) if reasons else "Approve and export"
 
 
-def blocking_reasons(blocking: list[Check], requests: dict[str, ApprovalRequest]) -> list[str]:
+def blocking_reasons(
+    blocking: list[Check], requests: dict[str, ApprovalRequest], no_team: frozenset[str] = frozenset()
+) -> list[str]:
     """Why approval is blocked, one plain reason per kind of blocker ("1 red check to fix", "1 sentence waiting on
     PMM"); empty when nothing blocks. What waits on an owner, or was rejected by one, is counted in sentences, as the
     inbox groups its cards (one per sentence and owner): a sentence can carry two claims, decided together. The
-    claims still to send are counted as claims, since each one is sent on its own."""
+    claims still to send are counted as claims, since each one is sent on its own; so are the claims no team can
+    approve (`no_team`, D-49), which only a rewrite clears."""
     reasons: list[str] = []
     reds = sum(check.status is CheckStatus.RED for check in blocking)
     if reds:
         reasons.append(f"{_count(reds, 'red check', 'red checks')} to fix")
-    ambers = [check for check in blocking if check.status is CheckStatus.AMBER]
+    stuck = sum(check.id in no_team for check in blocking)
+    if stuck:
+        reasons.append(
+            f"{_count(stuck, 'claim', 'claims')} no team can approve: rewrite {'it' if stuck == 1 else 'them'}"
+        )
+    ambers = [check for check in blocking if check.status is CheckStatus.AMBER and check.id not in no_team]
     unsent = [check for check in ambers if check.id not in requests]
     pending = [check for check in ambers if check.id in requests and requests[check.id].status == "pending"]
     rejected = [check for check in ambers if check.id in requests and requests[check.id].status == "rejected"]
@@ -469,10 +503,14 @@ def _sentences(checks: list[Check], requests: dict[str, ApprovalRequest]) -> int
     return len({(check.part, check.index, requests[check.id].owner_team) for check in checks})
 
 
-def _check(check: Check, request: ApprovalRequest | None, blocks: bool) -> dict[str, Any]:
+def _check(check: Check, request: ApprovalRequest | None, blocks: bool, no_team: str = "") -> dict[str, Any]:
     """One check as the screen shows it. An amber claim that no longer blocks was approved by its owner for this
-    exact sentence, so it is shown green; one its owner rejected says that these words cannot be sent (FR-30)."""
+    exact sentence, so it is shown green; one its owner rejected says that these words cannot be sent (FR-30). One no
+    team can approve (`no_team`, its reason) stays amber, offers no Ask and says what to do instead (D-49); a request
+    for it stored before then says it waits on no one."""
     status, status_words, next_step = check.status, STATUS_WORDS[check.status], check.next_step
+    if no_team:
+        next_step = no_team
     if check.status is CheckStatus.AMBER and not blocks:
         status, status_words, next_step = CheckStatus.GREEN, "Approved by its owner", ""  # nothing left to do
     elif check.status is CheckStatus.AMBER and request is not None and request.status == "rejected":
@@ -495,8 +533,9 @@ def _check(check: Check, request: ApprovalRequest | None, blocks: bool) -> dict[
         "next_step": next_step,
         "approver": check.approver,
         "blocks": blocks,
-        "can_ask": check.status is CheckStatus.AMBER and request is None,
-        "request": _request(request) if request else None,
+        "can_ask": check.status is CheckStatus.AMBER and request is None and not no_team,
+        "no_team": bool(no_team),
+        "request": (_request(request) | ({"words": NO_TEAM_WORDS} if no_team else {})) if request else None,
     }
 
 

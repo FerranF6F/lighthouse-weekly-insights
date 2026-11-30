@@ -20,6 +20,16 @@ from ..marketing_os.work import EMAIL_APP
 log = logging.getLogger(__name__)
 
 
+def readable_teams(settings: Settings) -> TeamsConfig | None:
+    """The teams configuration, or None when it cannot be read (logged): for what a screen can show without it, as
+    the review screen's checks, which then offer every Ask and leave the refusal to the server (D-49)."""
+    try:
+        return teams.load_teams(settings)
+    except (OSError, ValueError):
+        log.exception("The teams configuration %s could not be read.", settings.teams_config)
+        return None
+
+
 def teams_config(settings: Settings) -> TeamsConfig:
     """The teams configuration, or an HTTP 500 that says in plain words it could not be read. Where the file is and
     why it failed go to the server's log, not to the page: a browser has no use for the server's folders."""

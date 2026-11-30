@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -34,7 +34,7 @@ from app.weekly_email.pipeline import run_week
 
 from .checks_kit import BRIEF_OWNER
 from .conftest import KIT_AS_OF, KIT_DIR, fast_settings
-from .os_helpers import with_outside_team
+from .os_helpers import stored_before_d49, with_outside_team
 
 STARTED = dt.datetime(2026, 11, 27, 9, 0, tzinfo=dt.UTC)
 KIT_OWNERS = {  # the owner of each source of the kit, as its brief and config/sources.toml name them
@@ -237,22 +237,21 @@ def test_fr27_each_item_says_when_its_draft_was_ready_and_when_it_was_approved(c
     }
 
 
-def test_fr27_approvals_are_counted_by_owner_team_whatever_name_the_asset_gives(client, settings):
+def test_fr27_approvals_are_counted_by_owner_team_whatever_name_the_asset_gives(client, settings, monkeypatch):
     store_run(settings)
     ask(settings, BRIEF_OWNER, claim="Approval mode")
     ask(settings, "Product Marketing (Guesthouses)", claim="Rate alerts")
     ask(settings, "Sales enablement", claim="Onboarding in a day")  # Product Marketing runs enablement (D-42)
-    ask(settings, "Demand Generation", claim="Group rates")
+    with stored_before_d49(monkeypatch):  # the writer's own team: no longer sent, nor decided (D-49)
+        ask(settings, "Demand Generation", claim="Group rates")
 
     (item,) = my_work(client)["items"]
 
     assert item["waiting_on"] == [
         {"team": "product_marketing", "team_name": "Product Marketing", "what": "3 approvals", "count": 3},
-        {"team": "demand_generation", "team_name": "Demand Generation", "what": "1 approval", "count": 1},
     ]
-    assert item["status_words"] == (
-        "Draft ready · 3 approvals waiting on Product Marketing; 1 approval waiting on Demand Generation"
-    )
+    assert item["status_words"] == "Draft ready · 3 approvals waiting on Product Marketing"
+    assert my_work(client)["for_you"] == []  # nothing for Demand Generation to decide, and no link to an inbox
 
 
 def test_fr27_a_decided_request_no_longer_waits(client, settings):
@@ -321,7 +320,7 @@ def test_fr27_a_team_the_configuration_does_not_give_the_email_app_does_not_see_
 # ---------------------------------------------------------------- My work: read-only, for approvers and source owners
 
 
-def test_fr27_pmm_sees_the_run_read_only_as_an_approver_after_an_ask(client, settings):
+def test_fr27_pmm_sees_the_run_as_an_approver_after_an_ask_and_its_item_leads_to_its_inbox(client, settings):
     store_run(settings)
     ask(settings, BRIEF_OWNER)
 
@@ -329,7 +328,25 @@ def test_fr27_pmm_sees_the_run_read_only_as_an_approver_after_an_ask(client, set
     (item,) = my_work(client, "product_marketing")["items"]
 
     assert (item["role"], item["role_words"]) == ("approver", "You approve its claims")
-    assert {**item, "role": "owner", "role_words": ""} == owners  # the same run and link: only the role differs
+    assert item["link"] == "/inbox#run=run-1" and owners["link"] == "/#run=run-1"  # never into the email app (D-48)
+    as_owners = {"role": "owner", "role_words": "", "link": owners["link"]}
+    as_owners |= {"status": owners["status"], "status_words": owners["status_words"]}  # each from its own side
+    assert {**item, **as_owners} == owners  # the same run otherwise
+
+
+def test_fr27_a_run_that_waits_on_the_viewing_team_says_it_waits_for_it(client, settings):
+    store_run(settings)
+    ask(settings, BRIEF_OWNER)
+    ask(settings, BRIEF_OWNER, claim="Rate alerts")
+
+    (pmm,) = my_work(client, "product_marketing")["items"]
+    (demand,) = my_work(client, "demand_generation")["items"]
+
+    assert (pmm["status"], pmm["status_words"]) == ("waiting_on_you", "Draft ready · 2 approvals wait for you")
+    assert (demand["status"], demand["status_words"]) == (
+        "waiting_on_others",  # "Waiting on others" only when the decisions are another team's
+        "Draft ready · 2 approvals waiting on Product Marketing",
+    )
 
 
 def test_fr27_an_amber_claim_shows_the_run_to_its_approver_before_anyone_asks(client, settings):
@@ -350,10 +367,13 @@ def test_fr27_an_approver_still_sees_the_run_after_deciding_and_after_approval(c
     assert (item["status"], item["role"]) == ("approved", "approver")
 
 
-def test_fr27_the_owner_of_a_source_the_run_reads_sees_it_read_only(client, settings):
-    store_run(settings, sources=KIT_OWNERS)
+def test_fr27_the_owner_of_a_source_the_run_reads_sees_it_and_its_item_leads_to_that_source(client, settings):
+    stored = store_run(settings, sources=KIT_OWNERS)
 
     (pmm,) = my_work(client, "product_marketing")["items"]
+
+    brief = next(source.file_name for source in stored.sources if source.role is AssetRole.BRIEF)
+    assert pmm["link"] == f"/sources#file={quote(brief, safe='')}"  # its first source the run reads, in view (D-48)
 
     assert (pmm["role"], pmm["role_words"]) == (
         "source_owner",
@@ -445,11 +465,12 @@ def test_fr27_read_only_items_are_only_the_newest_weeks_runs(client, settings):
 # ---------------------------------------------------------------- My work: what waits on the team itself
 
 
-def test_fr27_pmm_sees_the_sentences_to_approve_with_a_link_to_its_inbox(client, settings):
+def test_fr27_pmm_sees_the_sentences_to_approve_with_a_link_to_its_inbox(client, settings, monkeypatch):
     store_run(settings)
     ask(settings, BRIEF_OWNER, claim="Approval mode")
     ask(settings, BRIEF_OWNER, claim="Rate alerts")
-    ask(settings, "Demand Generation", claim="Onboarding in a day")
+    with stored_before_d49(monkeypatch):  # another team's: not Product Marketing's to decide
+        ask(settings, "Demand Generation", claim="Onboarding in a day")
 
     work = my_work(client, "product_marketing")
 
@@ -511,7 +532,7 @@ def test_fr27_sentence_count_is_one_per_run_sentence_and_owner(settings):
         ask(settings, BRIEF_OWNER, claim="Approval mode", sentence=same),
         ask(settings, BRIEF_OWNER, claim=same, sentence=same),  # the same sentence: no new one
         ask(settings, BRIEF_OWNER, run_id="run-2", claim="Approval mode", sentence=same),  # another run
-        ask(settings, "Demand Generation", claim="Approval mode", sentence=same),  # another owner
+        ask(settings, "Sales enablement", claim="Approval mode", sentence=same),  # another owner
         ask(settings, BRIEF_OWNER, claim="Rate alerts"),  # another sentence
     ]
 
@@ -536,13 +557,17 @@ def test_fr27_each_for_you_count_is_what_its_link_opens_in_the_inbox(client, set
     assert sum(entry["count"] for entry in for_you) == 5  # no sentence counted twice
 
 
-def test_fr27_an_unmatched_owner_waits_on_the_email_owner_team_not_on_pmm(client, settings):
+def test_fr27_a_request_whose_owner_is_no_team_waits_on_no_one(client, settings, monkeypatch):
     store_run(settings)
-    ask(settings, "Lifecycle Marketing", claim="Approval mode")
-    ask(settings, "", claim="Rate alerts")
+    with stored_before_d49(monkeypatch):  # such a claim can no longer be sent (D-49); an older file may hold one
+        ask(settings, "Lifecycle Marketing", claim="Approval mode")
+        ask(settings, "", claim="Rate alerts")
 
-    assert my_work(client, "product_marketing")["for_you"] == []
-    assert [entry["count"] for entry in my_work(client, "demand_generation")["for_you"]] == [1, 1]
+    demand, pmm = my_work(client, "demand_generation"), my_work(client, "product_marketing")
+
+    assert demand["for_you"] == [] and pmm["for_you"] == []  # no link to an inbox Demand Generation does not use
+    (item,) = demand["items"]
+    assert (item["status"], item["waiting_on"]) == ("draft_ready", [])  # the run's approvals step asks for a rewrite
 
 
 def test_fr27_requests_of_every_run_wait_on_the_owner(client, settings):
@@ -557,60 +582,6 @@ def test_fr27_requests_of_every_run_wait_on_the_owner(client, settings):
         2,
         "2 sentences to approve for PMM Independents",
     )  # one sentence, two runs
-
-
-def test_fr27_an_owner_that_matches_no_team_goes_to_the_email_owner_team_with_a_note(client, settings):
-    store_run(settings)
-    ask(settings, "Lifecycle Marketing", claim="Approval mode")
-    ask(settings, "", claim="Rate alerts")  # a brief that names no owner
-
-    work = my_work(client, "demand_generation")
-    (item,) = work["items"]
-
-    assert item["waiting_on"] == [
-        {
-            "team": "demand_generation",
-            "team_name": "Demand Generation",
-            "what": "1 approval for Lifecycle Marketing (no team matches this owner)",
-            "count": 1,
-        },
-        {
-            "team": "demand_generation",
-            "team_name": "Demand Generation",
-            "what": "1 approval (no owner is named)",
-            "count": 1,
-        },
-    ]
-    unmatched, unnamed = work["for_you"]
-    assert unmatched == {
-        "kind": "approval",
-        "count": 1,
-        "words": "1 sentence to approve for Lifecycle Marketing (no team matches this owner)",
-        "link": "/inbox#owner=Lifecycle%20Marketing",
-    }
-    assert [request["claim"] for request in opened_by(client, unmatched["link"])] == ["Approval mode"]
-    assert unnamed == {
-        "kind": "approval",
-        "count": 1,
-        "words": "1 sentence to approve (no owner is named): the inbox shows it among every owner's requests",
-        "link": "/inbox",
-    }
-    assert "Rate alerts" in [request["claim"] for request in opened_by(client, unnamed["link"])]
-
-
-def test_fr27_the_same_unmatched_owner_in_other_case_waits_once(client, settings):
-    store_run(settings)
-    ask(settings, "Lifecycle Marketing", claim="Approval mode")
-    ask(settings, " lifecycle marketing", claim="Rate alerts")
-
-    work = my_work(client)
-    (item,) = work["items"]
-    (entry,) = work["for_you"]
-
-    assert [(wait["what"], wait["count"]) for wait in item["waiting_on"]] == [
-        ("2 approvals for Lifecycle Marketing (no team matches this owner)", 2)
-    ]
-    assert (entry["count"], cards(opened_by(client, entry["link"]))) == (2, 2)
 
 
 # ---------------------------------------------------------------- the selected team
