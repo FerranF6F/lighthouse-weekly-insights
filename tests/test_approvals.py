@@ -349,3 +349,25 @@ def test_fr30_a_decision_is_said_in_plain_words():
 
     assert words == "The brief's owner approved this sentence on 1 December 2026 at 09:05 UTC"
     assert approvals.when_words(dt.datetime(2026, 12, 1, 10, 5, tzinfo=an_hour_east)) == "1 December 2026 at 09:05 UTC"
+
+
+def test_fr30_a_table_written_before_notes_keeps_working(settings):
+    from contextlib import closing  # noqa: PLC0415 - only this test writes the old table by hand
+
+    from app.marketing_os.store import connect  # noqa: PLC0415
+
+    with closing(connect(settings)) as connection, connection:
+        connection.execute(
+            f"""CREATE TABLE {approvals.TABLE} (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, check_id TEXT NOT NULL,
+            claim TEXT NOT NULL, sentence TEXT NOT NULL, source_ids TEXT NOT NULL, owner_team TEXT NOT NULL,
+            requested_by TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, decided_at TEXT)"""
+        )
+        connection.execute(
+            f"INSERT INTO {approvals.TABLE} VALUES ('r1', 'run-1', 'c1', 'claim', 'The sentence.', '[]', 'PMM', "
+            "'weekly_email', 'pending', '2026-11-27T09:00:00+00:00', NULL)"
+        )
+
+    (old,) = approvals.inbox(settings)
+    rejected = approvals.decide("r1", "rejected", settings, note="Not this one.")
+
+    assert old.note == "" and rejected.note == "Not this one."

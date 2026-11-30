@@ -9,7 +9,9 @@ still wait on a decision; `decide` records the owner's decision once, even when 
 id changes with any edit to its sentence, so an approved claim opens again as soon as its sentence is edited
 (`CheckResult.blocking`). A rejection stands too: the same claim in the same sentence is never sent again in that run,
 even from another place in the draft; a rewritten sentence is a new claim. A rewrite leaves the request for the old
-sentence pending: nothing withdraws it until its run is approved, which closes it (`is_closed`).
+sentence pending: nothing withdraws it until its run is approved, which closes it (`is_closed`). A rejection can say
+why, or the wording its owner would accept, in one line (`note`, D-46); a table written before notes existed gets
+the column added the first time it is opened, so its rows keep working.
 """
 
 from __future__ import annotations
@@ -28,7 +30,10 @@ from . import runs
 from .store import connect
 
 TABLE = "approval_requests"
-_COLUMNS = "id, run_id, check_id, claim, sentence, source_ids, owner_team, requested_by, status, created_at, decided_at"
+_COLUMNS = (
+    "id, run_id, check_id, claim, sentence, source_ids, owner_team, requested_by, status, created_at, decided_at, note"
+)
+NOTE_LIMIT = 200  # characters: a rejection's note is one line
 CLOSED_WORDS = "Closed: the run was approved without this sentence, so nothing waits on this decision."
 
 
@@ -61,7 +66,7 @@ def request_approval(
         ).fetchone()
         if rejected is None:
             connection.execute(
-                f"INSERT OR IGNORE INTO {TABLE} ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                f"INSERT OR IGNORE INTO {TABLE} ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     request.id,
                     request.run_id,
@@ -74,6 +79,7 @@ def request_approval(
                     request.status,
                     request.created_at.isoformat(),
                     None,
+                    "",
                 ),
             )
         row = rejected or connection.execute(f"SELECT {_COLUMNS} FROM {TABLE} WHERE id = ?", (request.id,)).fetchone()
@@ -86,11 +92,14 @@ def request_approval(
     return stored
 
 
-def decide(request_id: str, status: Literal["approved", "rejected"], settings: Settings) -> ApprovalRequest:
+def decide(
+    request_id: str, status: Literal["approved", "rejected"], settings: Settings, note: str = ""
+) -> ApprovalRequest:
     """Record the owner's decision on a pending request, with its time, and return the request. Approving lets the
-    claim's check through `approved_check_ids`; rejecting keeps it blocking. A decision stands: a request already
-    decided raises ValueError, which says who decided what and when, and so does a closed one (`is_closed`), whose
-    words no draft will send. Raises KeyError for an unknown request.
+    claim's check through `approved_check_ids`; rejecting keeps it blocking, with the owner's `note`, if any: why, or
+    the wording they would accept, kept as one line of at most `NOTE_LIMIT` characters (an approval keeps none). A
+    decision stands: a request already decided raises ValueError, which says who decided what and when, and so does
+    a closed one (`is_closed`), whose words no draft will send. Raises KeyError for an unknown request.
 
     The update itself checks that the request is still pending, so of two decisions made at the same time (two tabs,
     two people) SQLite lets exactly one change the row, and the other finds it decided."""
@@ -104,10 +113,11 @@ def decide(request_id: str, status: Literal["approved", "rejected"], settings: S
     if is_closed(_request(row), _run(row["run_id"], settings)):
         raise ValueError(CLOSED_WORDS)
     decided_at = dt.datetime.now(dt.UTC).isoformat()
+    kept = " ".join(note.split())[:NOTE_LIMIT] if status == "rejected" else ""
     with closing(connect(settings)) as connection, connection:
         changed = connection.execute(
-            f"UPDATE {TABLE} SET status = ?, decided_at = ? WHERE id = ? AND status = 'pending'",
-            (status, decided_at, request_id),
+            f"UPDATE {TABLE} SET status = ?, decided_at = ?, note = ? WHERE id = ? AND status = 'pending'",
+            (status, decided_at, kept, request_id),
         ).rowcount
         row = connection.execute(f"SELECT {_COLUMNS} FROM {TABLE} WHERE id = ?", (request_id,)).fetchone()
     request = _request(row)
@@ -203,9 +213,13 @@ def _create_table(connection: sqlite3.Connection) -> None:
             requested_by TEXT NOT NULL,
             status TEXT NOT NULL,
             created_at TEXT NOT NULL,
-            decided_at TEXT
+            decided_at TEXT,
+            note TEXT NOT NULL DEFAULT ''
         )"""
     )
+    columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({TABLE})")}
+    if "note" not in columns:  # a table written before rejections had notes (D-46): its rows keep working
+        connection.execute(f"ALTER TABLE {TABLE} ADD COLUMN note TEXT NOT NULL DEFAULT ''")
 
 
 def _request(row: sqlite3.Row) -> ApprovalRequest:
@@ -221,4 +235,5 @@ def _request(row: sqlite3.Row) -> ApprovalRequest:
         status=row["status"],
         created_at=dt.datetime.fromisoformat(row["created_at"]),
         decided_at=dt.datetime.fromisoformat(row["decided_at"]) if row["decided_at"] else None,
+        note=row["note"] or "",
     )
