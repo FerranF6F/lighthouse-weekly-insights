@@ -421,11 +421,16 @@ def to_send(
                 "owner": approver or "the brief's owner",
                 "check_ids": [check.id for check in checks],
                 "claims": [
-                    "the whole sentence" if check.span.strip() == whole.strip() else check.span for check in checks
+                    "the whole sentence" if _bare(check.span) == _bare(whole) else check.span for check in checks
                 ],
             }
         )
     return entries
+
+
+def _bare(text: str) -> str:
+    """A sentence or a claim without the spaces and the end mark around it, to tell a claim on the whole sentence."""
+    return text.strip().rstrip(".!?").strip()
 
 
 def _sentence_count(checks: list[Check]) -> int:
