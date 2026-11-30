@@ -405,3 +405,11 @@ says which apps use it, with the team's own sources first, and each signal names
 draft step, "Read my changes now" asks for the second read without moving on (D-45), and a line says that code checks
 every edit as it is typed. Why: each team sees its own tools and its own work, and the screens explain the OS the way
 the case does.
+
+**D-49 · No team approves its own claims.** After D-48, an approval request whose owner matched no team waited on
+the email's own team, which no longer has the approvals inbox; before, it let the team that wrote the email approve
+its own claims. When a claim's owner (the brief's owner) matches no team, the claim cannot be sent for approval: it
+stays amber, the check says to rewrite the sentence so that it claims only what the brief approves, or to name the
+brief's owner in `config/sources.toml`, and the server refuses an ask. Signals keep their fallback to the email's
+owner (FR-29), since a signal asks for action, not for approval. Why: an approval means that someone other than the
+writer agreed; on the kit and on week-b the brief's owner maps to Product Marketing, so the demo is unchanged.
