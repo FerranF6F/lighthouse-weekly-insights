@@ -219,7 +219,8 @@ A "View as" selector switches team; it stands in for single sign-on and is not a
 configuration file (`config/teams.toml`) says which apps each team sees, which owner names stand for it and where each
 kind of signal is routed; a source's owner comes from the document or from `config/sources.toml`. Example: Demand
 Generation sees the email app; PMM sees approvals and not the email app. Teams that approve the
-email's claims or own a source it reads see the week's email read-only in My work.
+email's claims or own a source it reads see the week's email in My work, and its link leads to their own page: the
+approvals inbox for the approver, Sources for a source's owner; never into the email app (D-48).
 
 ```
 ┌─ Marketing OS ──────────────────────────── View as: [Demand Generation ▾] ─┐
@@ -252,7 +253,8 @@ page. A change to a shape below goes through the lead.
    it again as a new run, and the earlier run stays as it was (D-46).
 2. **Draft & checks**: the draft to edit and its checks; amber claims are sent to their owner from here. A changed
    sentence shows as changed and not yet read; moving on, by Next or by the bar, has the model read the changed
-   sentences first, and stays on this step if that read adds an amber or cannot run (D-45).
+   sentences first, and stays on this step if that read adds an amber or cannot run (D-45). "Read my changes now"
+   asks for that read without moving on, and a line says that code checks every edit as it is typed (D-48).
 3. **Approvals**: the sentences sent for approval and where each stands; skipped when nothing is amber.
 4. **Approve & export**: the final email as it will look, its subject, preview and HTML to copy, and what stays
    with people before sending.
@@ -271,9 +273,13 @@ The screens should feel like the company's own tool. The brand comes from `confi
 (name, logo, colours, fonts), never from code, so another company is a change of that file (D-38).
 
 - **One shell for every page.** A left sidebar carries the logo, the product name ("Marketing OS"), the "View as"
-  team selector at its top, and the apps the selected team sees (My work, Weekly Insights, Approvals, Sources,
-  Signals), each with its icon and a count of what waits. Under 1024 px it folds to icons. The selected team is
-  kept in the address (`#team=…`) and remembered by the browser.
+  team selector at its top, and the pages of the selected team in three groups that follow the case's four promises
+  (D-48): My work (work and hand-offs); the team's own apps (Weekly Insights, Approvals), which guide a process; and
+  the pages shared across apps, Sources (the knowledge base, each source with its owner) and Signals (what needs
+  action). Each has its icon and a count of what waits. Under 1024 px it folds to icons. Switching team opens that
+  team's My work. The selected team is kept in the address (`#team=…`) and remembered by the browser.
+- **Shared pages say which app.** Each source shows the apps that use it, and the team's own sources come first;
+  each signal names the app that raised it (D-48).
 - **One job per screen, one primary action.** The review screen leads to "Approve and export"; the inbox to a
   decision; My work to the next thing to do. Secondary actions look secondary.
 - **Plain words.** No requirement ids, no internal terms ("limiting elements", "FR-18") on any screen: each check
@@ -306,7 +312,8 @@ ISO 8601. Every list is ordered as the page shows it.
   [{"kind": "approval", "count", "words", "link"}]}`; the page adds the team's signal count from `/api/signals`. `status` is one of `no_draft`,
   `draft_ready`, `waiting_on_others`, `approved`. `role` is `owner` (the team owns the app), `approver` (it approves the run's claims) or
   `source_owner` (it owns a source the run reads); `role_words` says why in plain words, for example "You approve
-  its claims" or "It reads your call export", and is "" for `owner` (D-41). Approvals waiting on a team are counted with
+  its claims" or "It reads your call export", and is "" for `owner` (D-41). `link` leads to the team's own page:
+  the run for `owner`, the approvals inbox for `approver`, Sources for `source_owner` (D-48). Approvals waiting on a team are counted with
   `approvals.waiting()`.
 - **What waits on a team is counted in sentences, not claims.** One sentence can carry two claims (a product fact
   code found and the second read's flag on the whole sentence), and its owner decides them together. My work, the

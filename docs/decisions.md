@@ -390,3 +390,18 @@ but kept its reads, so a flagged sentence could be approved on code alone. Appro
 text differs from the generated draft, as before D-45, and what was read is recorded per draft written, so a new
 draft starts unread on screen too. Why: principles 2 and 4; one extra request is cheap next to an unapproved claim
 in the export.
+
+**D-48 · The portal follows the case's four promises, asked for by the user.** Switching team kept the page open, so
+Product Marketing saw the email app read-only and Demand Generation saw "does not use Approvals"; Sources and Signals
+did not say which app they belonged to. The case says the Marketing OS guides marketers through a process, works
+from one shared knowledge base where each source has an owner, tracks work and hand-offs, and flags what needs action.
+The sidebar now says so: My work (work and hand-offs) at the top; the team's own apps (Weekly Insights for Demand
+Generation, Approvals for Product Marketing); and the pages shared across apps, Sources and Signals. A team never
+enters an app it does not use: Product Marketing's item for the email leads to its approvals inbox, where it sees the
+exact sentence, the claim, the reason and the source, which is what it needs to decide. Switching team opens My work.
+Sources and Signals stay outside the apps, because a brief serves every app that uses it and a signal found by one
+app often belongs to another team; keeping a copy per app is the static-copy problem the case describes. Each source
+says which apps use it, with the team's own sources first, and each signal names the app that raised it. In the
+draft step, "Read my changes now" asks for the second read without moving on (D-45), and a line says that code checks
+every edit as it is typed. Why: each team sees its own tools and its own work, and the screens explain the OS the way
+the case does.

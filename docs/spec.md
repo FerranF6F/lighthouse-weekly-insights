@@ -289,14 +289,18 @@ fallback appears in it.
 ## Thin Marketing OS
 
 **FR-27 · View as a team, and My work.** A selector switches team; which apps each team sees comes from a
-configuration file. My work shows the selected team's items in progress and what waits on whom. It also shows,
-read-only, the week's runs of an app to the teams that approve its claims or own a source it reads, so they hear
-about the work while it is planned, not when it is sent (D-41). Acceptance: a team the
-configuration does not give the email app does not see it; after an Ask PMM, Demand Generation sees the Weekly Insights draft with "1
-approval waiting on Product Marketing" (the team's configured name).
+configuration file. My work shows the selected team's items in progress and what waits on whom. It also shows the
+week's runs of an app to the teams that approve its claims or own a source it reads, so they hear about the work
+while it is planned, not when it is sent (D-41). Such an item leads to that team's own page (its approvals inbox, its
+sources), never into an app the team does not use, and switching team opens My work (D-48). The sidebar shows My
+work, the team's own apps and the pages shared across apps (Sources, Signals). Acceptance: a team the configuration
+does not give the email app does not see it and cannot open it; after an Ask PMM, Demand Generation sees the Weekly
+Insights draft with "1 approval waiting on Product Marketing" (the team's configured name), and Product Marketing's
+item for it leads to its approvals inbox.
 
 **FR-28 · Sources page.** Every source with owner, version, last update, review status and the apps that use it.
-Acceptance: the brief is overdue and used by Weekly Insights; the rules document shows "no owner" (kit).
+The selected team's own sources come first (D-48). Acceptance: the brief is overdue and used by Weekly Insights; the
+rules document shows "no owner"; as Product Marketing, the brief is among its own sources, listed first (kit).
 
 **FR-29 · Signals are routed to owners and remembered.** Each signal has one owner team, a severity and its
 evidence. Routing comes from the teams configuration, which follows this table:
@@ -314,7 +318,7 @@ evidence. Routing comes from the teams configuration, which follows this table:
 An owner named in an asset maps to a team when it contains one of that team's names in the teams configuration ("PMM
 Independents" maps to the team named "PMM"); an owner that matches no team goes to the email's owner team, with a note.
 A team also sees, for information, the signals about the sources its apps use. Each signal says, in plain words,
-what its owner should do next (D-41). Signals are stored: a signal seen again
+what its owner should do next (D-41), and names the app that raised it (D-48). Signals are stored: a signal seen again
 in a later run updates its count and last-seen date instead of being duplicated. Acceptance (kit): PMM gets the
 contradicted PMS claim, the contested "only … local event demand data" message, approval mode missing from the brief and
 the overdue brief, and also the rep guarantees, the roadmap statement, the guardrails mix-up and the
