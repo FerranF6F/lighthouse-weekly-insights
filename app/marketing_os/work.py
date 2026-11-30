@@ -153,12 +153,20 @@ def _waits(requests: list[ApprovalRequest], config: TeamsConfig) -> list[dict[st
     ]
 
 
+def sentence_count(requests: list[ApprovalRequest]) -> int:
+    """How many sentences these requests ask about: one per run, sentence and owner, the way the inbox groups its
+    cards. One sentence can carry two claims, a product fact code found and the second read's flag on the whole
+    sentence, and its owner decides them together, so what waits on a team is counted in sentences."""
+    return len({(request.run_id, request.sentence, request.owner_team) for request in requests})
+
+
 def _for_you(team: Team, waiting: list[ApprovalRequest], config: TeamsConfig) -> list[dict[str, Any]]:
-    """The claims that wait on this team's decision, in the order first asked, one entry per owner name, each linked
-    to the inbox filtered by that name. The inbox keeps a request whose owner contains the name, ignoring case
-    (`approvals.of_owners`), so each entry is counted by that same function: its count is what its link opens. A name
-    that contains another of the team's names ("PMM, hotels" and "PMM") is left to that one's entry, so no claim
-    is counted twice. The inbox cannot show only the claims whose owner is not named: their entry says so."""
+    """The sentences that wait on this team's decision, in the order first asked, one entry per owner name, each
+    linked to the inbox filtered by that name. The inbox keeps a request whose owner contains the name, ignoring case
+    (`approvals.of_owners`), so each entry counts the sentences of what that same function keeps: its count is the
+    cards its link opens. A name that contains another of the team's names ("PMM, hotels" and "PMM") is left to that
+    one's entry, so no sentence is counted twice. The inbox cannot show only the sentences whose owner is not named:
+    their entry says so."""
     names: dict[str, tuple[str, str]] = {}  # comparison form -> the name as first asked, and its note
     for request in waiting:
         placed, note = _placed(request.owner_team, config)
@@ -170,13 +178,13 @@ def _for_you(team: Team, waiting: list[ApprovalRequest], config: TeamsConfig) ->
         if any(other and other != key and other in key for other in names):
             continue  # counted in the entry of the shorter name it contains
         if name:
-            count = len(approvals.of_owners(waiting, [name]))
-            words = f"{_counted(count, 'claim')} to approve{_whose(name, note)}"
+            count = sentence_count(approvals.of_owners(waiting, [name]))
+            words = f"{_counted(count, 'sentence')} to approve{_whose(name, note)}"
             link = f"/inbox#owner={quote(name, safe='')}"
         else:
-            count = sum(not request.owner_team.strip() for request in waiting)
+            count = sentence_count([request for request in waiting if not request.owner_team.strip()])
             listed = "it" if count == 1 else "them"
-            words = f"{_counted(count, 'claim')} to approve ({note}): the inbox shows {listed} among every owner's"
+            words = f"{_counted(count, 'sentence')} to approve ({note}): the inbox shows {listed} among every owner's"
             words += " requests"
             link = "/inbox"
         entries.append({"kind": "approval", "count": count, "words": words, "link": link})

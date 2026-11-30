@@ -104,8 +104,11 @@ def store_run(
     return pack
 
 
-def ask(settings, owner: str, run_id: str = "run-1", claim: str = "Approval mode") -> ApprovalRequest:
-    """Ask PMM: a request to the owner of an amber claim, as the review screen sends it."""
+def ask(
+    settings, owner: str, run_id: str = "run-1", claim: str = "Approval mode", sentence: str = ""
+) -> ApprovalRequest:
+    """Ask PMM: a request to the owner of an amber claim, as the review screen sends it. The sentence is "<claim> is
+    new." unless given, so two claims can share one sentence."""
     check = Check(
         id=f"{run_id}/{owner}/{claim}",
         requirement="FR-18",
@@ -117,7 +120,7 @@ def ask(settings, owner: str, run_id: str = "run-1", claim: str = "Approval mode
         approver=owner,
     )
     return approvals.request_approval(
-        run_id, check, f"{claim} is new.", [], requested_by="weekly_email", settings=settings
+        run_id, check, sentence or f"{claim} is new.", [], requested_by="weekly_email", settings=settings
     )
 
 
@@ -134,6 +137,11 @@ def opened_by(client: TestClient, link: str) -> list[dict[str, Any]]:
     response = client.get("/api/approvals", params={"owner": owners})
     assert response.status_code == 200, response.text
     return response.json()["requests"]
+
+
+def cards(requests: list[dict[str, Any]]) -> int:
+    """How many cards the inbox shows for these requests: one per run, sentence and owner (`inbox.html`)."""
+    return len({(request["run"]["id"], request["sentence"], request["owner"]) for request in requests})
 
 
 # ---------------------------------------------------------------- teams and "View as"
@@ -431,7 +439,7 @@ def test_fr27_read_only_items_are_only_the_newest_weeks_runs(client, settings):
 # ---------------------------------------------------------------- My work: what waits on the team itself
 
 
-def test_fr27_pmm_sees_the_claims_to_approve_with_a_link_to_its_inbox(client, settings):
+def test_fr27_pmm_sees_the_sentences_to_approve_with_a_link_to_its_inbox(client, settings):
     store_run(settings)
     ask(settings, BRIEF_OWNER, claim="Approval mode")
     ask(settings, BRIEF_OWNER, claim="Rate alerts")
@@ -444,10 +452,38 @@ def test_fr27_pmm_sees_the_claims_to_approve_with_a_link_to_its_inbox(client, se
         {
             "kind": "approval",
             "count": 2,
-            "words": "2 claims to approve for PMM Independents",
+            "words": "2 sentences to approve for PMM Independents",
             "link": "/inbox#owner=PMM%20Independents",
         }
     ]
+
+
+def test_fr27_two_claims_on_one_sentence_count_as_one_sentence_to_approve(client, settings):
+    sentence = "Approval mode is new this month."
+    ask(settings, BRIEF_OWNER, claim="Approval mode", sentence=sentence)  # the product fact code found
+    ask(settings, BRIEF_OWNER, claim=sentence, sentence=sentence)  # the second read's flag on the whole sentence
+    store_run(settings)
+
+    (entry,) = my_work(client, "product_marketing")["for_you"]
+    opened = opened_by(client, entry["link"])
+
+    assert (entry["count"], entry["words"]) == (1, "1 sentence to approve for PMM Independents")
+    assert (len(opened), cards(opened)) == (2, 1)  # two requests, one card in the inbox
+
+
+def test_fr27_sentence_count_is_one_per_run_sentence_and_owner(settings):
+    store_run(settings)
+    store_run(settings, "run-2", minutes=5)
+    same = "Approval mode is new this month."
+    requests = [
+        ask(settings, BRIEF_OWNER, claim="Approval mode", sentence=same),
+        ask(settings, BRIEF_OWNER, claim=same, sentence=same),  # the same sentence: no new one
+        ask(settings, BRIEF_OWNER, run_id="run-2", claim="Approval mode", sentence=same),  # another run
+        ask(settings, "Sales enablement", claim="Approval mode", sentence=same),  # another owner
+        ask(settings, BRIEF_OWNER, claim="Rate alerts"),  # another sentence
+    ]
+
+    assert work_module.sentence_count(requests) == 4
 
 
 def test_fr27_each_for_you_count_is_what_its_link_opens_in_the_inbox(client, settings):
@@ -464,8 +500,8 @@ def test_fr27_each_for_you_count_is_what_its_link_opens_in_the_inbox(client, set
         (4, "/inbox#owner=PMM"),
         (1, "/inbox#owner=Product%20Marketing%20%28Guesthouses%29"),
     ]
-    assert [len(opened_by(client, entry["link"])) for entry in for_you] == [4, 1]
-    assert sum(entry["count"] for entry in for_you) == 5  # no claim counted twice
+    assert [cards(opened_by(client, entry["link"])) for entry in for_you] == [4, 1]
+    assert sum(entry["count"] for entry in for_you) == 5  # no sentence counted twice
 
 
 def test_fr27_an_unmatched_owner_waits_on_the_email_owner_team_not_on_pmm(client, settings):
@@ -485,7 +521,10 @@ def test_fr27_requests_of_every_run_wait_on_the_owner(client, settings):
 
     (entry,) = my_work(client, "product_marketing")["for_you"]
 
-    assert (entry["count"], entry["words"]) == (2, "2 claims to approve for PMM Independents")
+    assert (entry["count"], entry["words"]) == (
+        2,
+        "2 sentences to approve for PMM Independents",
+    )  # one sentence, two runs
 
 
 def test_fr27_an_owner_that_matches_no_team_goes_to_the_email_owner_team_with_a_note(client, settings):
@@ -514,14 +553,14 @@ def test_fr27_an_owner_that_matches_no_team_goes_to_the_email_owner_team_with_a_
     assert unmatched == {
         "kind": "approval",
         "count": 1,
-        "words": "1 claim to approve for Lifecycle Marketing (no team matches this owner)",
+        "words": "1 sentence to approve for Lifecycle Marketing (no team matches this owner)",
         "link": "/inbox#owner=Lifecycle%20Marketing",
     }
     assert [request["claim"] for request in opened_by(client, unmatched["link"])] == ["Approval mode"]
     assert unnamed == {
         "kind": "approval",
         "count": 1,
-        "words": "1 claim to approve (no owner is named): the inbox shows it among every owner's requests",
+        "words": "1 sentence to approve (no owner is named): the inbox shows it among every owner's requests",
         "link": "/inbox",
     }
     assert "Rate alerts" in [request["claim"] for request in opened_by(client, unnamed["link"])]
@@ -539,7 +578,7 @@ def test_fr27_the_same_unmatched_owner_in_other_case_waits_once(client, settings
     assert [(wait["what"], wait["count"]) for wait in item["waiting_on"]] == [
         ("2 approvals for Lifecycle Marketing (no team matches this owner)", 2)
     ]
-    assert (entry["count"], len(opened_by(client, entry["link"]))) == (2, 2)
+    assert (entry["count"], cards(opened_by(client, entry["link"]))) == (2, 2)
 
 
 # ---------------------------------------------------------------- the selected team
@@ -609,3 +648,20 @@ def test_fr27_on_the_kit_an_ask_pmm_reaches_both_teams_my_work(client, settings)
         "It reads your call transcripts and call export",
     )
     assert my_work(client, "field_marketing")["items"] == []
+
+
+def test_fr27_on_the_kit_asking_every_claim_of_two_sentences_is_two_sentences_to_approve(client, settings):
+    pack = run_week(KIT_DIR, settings=settings)
+    run_id = pack.run.run_id
+    screen = client.get(f"/api/runs/{run_id}").json()
+    texts = draft_texts(pack.draft).model_dump()
+    for claim in [check for check in screen["checks"]["checks"] if check["can_ask"]]:
+        asked = client.post(f"/api/runs/{run_id}/ask", json={"check_id": claim["id"], "texts": texts})
+        assert asked.status_code == 200, asked.text
+
+    (entry,) = my_work(client, "product_marketing")["for_you"]
+    requests = approvals.requests_for_run(run_id, settings)
+
+    assert len(requests) > len({request.sentence for request in requests}) == 2  # two claims on some sentence
+    assert (entry["count"], entry["words"]) == (2, f"2 sentences to approve for {BRIEF_OWNER}")
+    assert cards(opened_by(client, entry["link"])) == 2
