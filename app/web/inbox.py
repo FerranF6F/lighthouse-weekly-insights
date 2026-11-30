@@ -13,6 +13,7 @@ sentence together, each with its reason (NFR-07).
 
 from __future__ import annotations
 
+import datetime as dt
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
@@ -94,7 +95,8 @@ def request_view(
 ) -> dict[str, Any]:
     """One request as the inbox shows it: the claim and why it was found, the sentence, its sources with their text,
     who asked for which run and when, and where it stands: pending, approved, rejected, or closed when its run was
-    approved without it."""
+    approved without it. `asked_at` and `decided_at` are the same moments as ISO 8601 in UTC, for My work's recent
+    activity."""
     closed = approvals.is_closed(request, pack.run if pack else None)
     status = "closed" if closed else request.status
     texts = {text.id: text for text in pack.source_texts} if pack else {}
@@ -117,7 +119,9 @@ def request_view(
         "owner": request.owner_team or "the brief's owner",
         "asked_by": APP_NAMES.get(request.requested_by, request.requested_by),
         "asked": approvals.when_words(request.created_at),
+        "asked_at": _utc(request.created_at),
         "decided": decided,
+        "decided_at": _utc(request.decided_at),
         "run": {
             "id": request.run_id,
             "found": pack is not None,
@@ -129,3 +133,8 @@ def request_view(
             "link": f"/#run={quote(request.run_id, safe='')}",
         },
     }
+
+
+def _utc(moment: dt.datetime | None) -> str | None:
+    """A moment as ISO 8601 in UTC, or None when it has not happened."""
+    return moment.astimezone(dt.UTC).isoformat() if moment else None

@@ -809,6 +809,20 @@ def test_fr30_the_inbox_says_who_asked_for_which_run_and_when(client):
     assert listed["owners"] == [BRIEF_OWNER]
 
 
+def test_fr27_each_request_gives_when_it_was_asked_and_decided_in_utc_for_recent_activity(client):
+    screen = start(client)
+    request = ask_owner(client, "run-1", amber_id(screen["checks"]))
+    (pending,) = inbox(client)["requests"]
+
+    decide(client, request["id"], "approved")
+
+    (decided,) = inbox(client, decided="true")["requests"]
+    asked = dt.datetime.fromisoformat(pending["asked_at"])
+    assert asked.utcoffset() == dt.timedelta(0) and pending["decided_at"] is None  # nothing decided yet
+    assert decided["asked_at"] == pending["asked_at"]
+    assert dt.datetime.fromisoformat(decided["decided_at"]) >= asked
+
+
 def test_fr30_the_inbox_keeps_an_owners_requests_and_shows_decided_ones_on_request(client):
     screen = start(client)
     request = ask_owner(client, "run-1", amber_id(screen["checks"]))
