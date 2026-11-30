@@ -303,7 +303,12 @@ this private repository for the case. A new task, W4.0, owns every page; W4.1 an
 "Wave 4: screens and API"). After seeing the first version, the user asked for less of an "AI-made" look: fewer explanations,
 badges and cards, compact tables for lists, a fixed checks panel, and one icon set (Lucide, ISC licence) copied
 into the repository; a heavier front-end framework was ruled out, since it would add a build step and a rewrite
-of every page for no gain in what the case grades.
+of every page for no gain in what the case grades. The user then asked for a left sidebar, coloured status pills, and the style
+of a reference image: tabs on the review screen, collapsible check groups, an orange-tinted active app, tinted
+status cards in the inbox, Open and For information tabs with a search on Signals, and summary figures with recent
+activity on My work. Three parts of that image were left out because they promise what the app does not do: a
+rich-text toolbar (the draft is checked and exported sentence by sentence), bulk checkboxes on signals (signals
+cannot be closed yet), and links to pages that do not exist.
 
 **D-39 · Owners of the sources whose documents name none, approved by the user.**
 The call export and the call transcripts are owned by Sales enablement, and the previous email by Demand Generation,
