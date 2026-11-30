@@ -957,7 +957,9 @@ def test_fr23_the_email_app_opens_on_one_email_a_week_with_its_earlier_versions(
     assert 'if (!runId) { if (params.get("new")) showStart(); else showList(); return; }' in script
     assert '"/api/emails"' in script and '["Week", "Audience", "Subject", "Status", ""]' in script
     assert "`Earlier versions (${email.earlier.length})`" in script and "item.words" in script  # what replaced it
-    assert "&earlier=1`" in script and "state.reading = { why: item.words," in script  # opened read-only
+    assert '${item.in_progress ? "" : "&earlier=1"}' in script and "state.reading = { why: item.words," in script
+    assert "if (!item || item.in_progress ||" in script  # read-only, unless it is a newer version still in progress
+    assert "item.words !== word ? el(" in script  # what the pill says is not said twice
     assert '$("new-run").addEventListener("click", askNewWeek);' in script  # "Start a new week" asks first...
     assert "data.this_week && data.this_week.approved" in script  # ...when the server says this week has one
     assert "This week already has an approved email (approved on" in script
@@ -966,7 +968,9 @@ def test_fr23_the_email_app_opens_on_one_email_a_week_with_its_earlier_versions(
 def test_fr33_moving_on_from_the_draft_has_the_changed_sentences_read_first(client):
     script = page_script(client.get("/").text)
 
-    assert '$("step-next").addEventListener("click", moveOn);' in script
+    assert '$("step-next").addEventListener("click", () => moveOn());' in script
+    assert "onclick: () => (step > state.step ? moveOn(step) : goStep(step))" in script  # the bar forward, too
+    assert "goStep(target || stepAfter(state.step));" in script
     assert "state.step === 2 && state.checks && state.checks.changed" in script
     assert "/api/runs/${encodeURIComponent(state.pack.run_id)}/read`, state.texts" in script
     assert "if (stepOfRun() <= 2) {" in script  # a new claim keeps the owner on the draft, with it in view

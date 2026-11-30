@@ -616,7 +616,7 @@ function drawSteps() {
     const done = step < now || (step === 4 && approved);
     const skipped = step === 3 && Boolean(state.pack && state.pack.draft) && !needsApprovals();
     return el("li", { class: done || skipped ? "step-done" : null },
-      el("button", { type: "button", class: "step-button", "aria-current": step === state.step ? "step" : null, disabled: !reachable(step), onclick: () => goStep(step) },
+      el("button", { type: "button", class: "step-button", "aria-current": step === state.step ? "step" : null, disabled: !reachable(step), onclick: () => (step > state.step ? moveOn(step) : goStep(step)) },
         el("span", { class: "step-mark", "aria-hidden": "true" }, done || skipped ? icon("check") : String(step)), el("span", {}, name),
         done ? el("span", { class: "visually-hidden" }, ", done") : skipped ? el("span", { class: "visually-hidden" }, ", not needed") : null));
   }));
@@ -637,9 +637,9 @@ function showStep(step) {
   if (step === 4) drawFinal();
 }
 
-// Next. From the draft, sentences the AI has not read yet are read first (D-45): a new claim keeps the owner on the
-// draft with it in view; a read that cannot run says so and stays.
-async function moveOn() {
+// Next, or a later step in the bar. From the draft, sentences the AI has not read yet are read first (D-45): a new
+// claim keeps the owner on the draft with it in view; a read that cannot run says so and stays.
+async function moveOn(target) {
   if (state.step === 2 && state.checks && state.checks.changed && !state.reading && state.pack && !state.pack.approved_at) {
     setBusy(true);
     setStatus("checks-status", "The AI is reading your changed sentences…");
@@ -656,7 +656,7 @@ async function moveOn() {
       setBusy(false);
     }
   }
-  goStep(stepAfter(state.step));
+  goStep(target || stepAfter(state.step));
 }
 
 // A move the bar or Back and Next ask for, kept in the address so a reload opens the same step.
@@ -1250,11 +1250,19 @@ function emailRows(email) {
   const week = `Week of ${formatDate(email.week, true)}`;
   if (!email.earlier.length) return [el("tr", {}, el("td", {}, el("b", {}, week)), cells.slice(1).map((cell) => el("td", {}, cell)))];
   const [row, detail] = rowThatOpens(week, [el("div", { class: "small muted" }, `Earlier versions (${email.earlier.length})`), ...cells.slice(1)],
-    el("ul", { class: "earlier-list plain-list" }, email.earlier.map((item) => el("li", { class: "row" },
-      item.approved ? chip("work", "approved", "Approved") : chip("request", "closed", "Not approved"),
-      el("span", {}, item.subject || "No draft"), el("span", { class: "small muted" }, item.words),
-      el("a", { class: "action small", href: withTeam(`${item.link}${item.approved ? "&step=4" : ""}&earlier=1`) }, "Open", el("span", { class: "visually-hidden" }, " this earlier version, read-only"), icon("arrow"))))), 5);
+    el("ul", { class: "earlier-list plain-list" }, email.earlier.map(versionItem)), 5);
   return [row, detail];
+}
+
+// One of the week's other versions: where it stands, said once (words the pill already says are not repeated), its
+// subject, and a link. A version still in progress opens as any run; the others open read-only (D-44).
+function versionItem(item) {
+  const [kind, key, word] = item.approved ? ["work", "approved", "Approved"]
+    : item.in_progress ? ["request", "pending", "In progress"] : ["request", "closed", "Not approved"];
+  const link = `${item.link}${item.approved ? "&step=4" : ""}${item.in_progress ? "" : "&earlier=1"}`;
+  return el("li", { class: "row" }, chip(kind, key, word), el("span", {}, item.subject || "No draft"),
+    item.words !== word ? el("span", { class: "small muted" }, item.words) : null,
+    el("a", { class: "action small", href: withTeam(link) }, "Open", el("span", { class: "visually-hidden" }, item.in_progress ? " this version, still in progress" : " this earlier version, read-only"), icon("arrow")));
 }
 
 // "Start a new week": when this week already has an approved email, it says so first (the server says which week).
@@ -1275,7 +1283,7 @@ async function markEarlier(runId) {
   try {
     const data = await api("GET", "/api/emails");
     const item = (data.emails || []).flatMap((email) => email.earlier).find((version) => version.run_id === runId);
-    if (!item || !state.pack || state.pack.run_id !== runId) return;
+    if (!item || item.in_progress || !state.pack || state.pack.run_id !== runId) return;
     state.reading = { why: item.words, writers: "An earlier version: the email that counts is the week's latest approved one." };
     applyReading();
   } catch { /* without the list the run shows as it is */ }
@@ -1348,7 +1356,7 @@ $("run-add-files").addEventListener("click", () => $("run-files-input").click())
 $("rewrite").addEventListener("click", rewrite);
 $("run-files-input").addEventListener("change", () => { addFiles(lists.run, $("run-files-input")); drawRunFiles(state.pack); });
 $("step-back").addEventListener("click", () => goStep(stepBefore(state.step)));
-$("step-next").addEventListener("click", moveOn);
+$("step-next").addEventListener("click", () => moveOn());
 $("approvals-refresh").addEventListener("click", () => { if (state.texts && !state.reading) recheck(); loadApprovals(); });
 fill($("refresh-icon"), icon("refresh"));
 $("start-form").addEventListener("submit", startRun);
