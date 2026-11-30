@@ -1049,6 +1049,17 @@ def test_fr33_read_my_changes_now_reads_the_changed_sentences_and_stays_on_the_d
     assert "Code checks each edit as you type; the AI reads changed sentences when you continue." in script
 
 
+def test_fr24_the_draft_step_asks_once_per_sentence_and_its_findings_say_they_go_with_it(client):
+    page = client.get("/").text
+    script = page_script(page)
+
+    assert 'fill($("checks"), sendList(checks), checks.groups.map(checkGroup),' in script  # the sentences on top
+    assert '"To send for approval"' in script and 'counted(groups.length, "sentence", "sentences")' in script
+    assert "onclick: () => askOwner(group.check_ids[0]) }, `Ask ${group.owner} to approve`)" in script
+    assert "onclick: () => askOwner(check.id)" not in script  # no Ask on a finding
+    assert "with the sentence's other" in script and "under To send for approval." in script
+
+
 def test_fr24_the_inbox_offers_no_decision_on_a_request_no_team_may_decide(client):
     script = page_script(client.get("/inbox").text)
 
@@ -1064,7 +1075,7 @@ def test_fr24_a_claim_no_team_can_approve_sends_the_owner_back_to_the_draft_to_r
     assert '!check.request || check.request.status !== "pending" || check.no_team)) return 2;' in script
     assert 'if (statuses.includes("pending")) return "no_team";' in script  # in the approvals step, waiting on no one
     assert '"No team can approve this; rewrite it."' in script and '"sentences")} no team can approve.`' in script
-    assert "if (check.can_ask) {" in script  # whether Ask shows is the server's to say
+    assert "const send = check.can_ask ? sendGroupOf(check) : null;" in script  # whether Ask shows: the server's
 
 
 def test_fr30_a_rejection_s_note_shows_in_the_draft_and_the_approvals_step_and_is_asked_in_the_inbox(client):
