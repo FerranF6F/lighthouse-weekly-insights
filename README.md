@@ -44,18 +44,25 @@ uvicorn app.web.server:create_app --factory
 
 ## A walk through it
 
-1. **Start a run.** Choose "Use a sample week" and the kit (or upload the week's files), type the button's link (any
-   https address), then press "Write the draft". The app shows which file it took for what, and asks when it is not
-   sure.
-2. **Review.** The draft, sentence by sentence, each with its sources. The checks on the right say what passes, what
-   to check by hand and what needs approval. The tabs show why this angle was chosen and what was left out.
-3. **Ask PMM.** An amber claim, such as a product fact the brief does not cover, goes to its owner. "Approve and
-   export" stays off while anything blocks.
+Weekly Insights opens on the emails already approved. A new week goes through four steps, shown in a bar at the top:
+Files, Draft & checks, Approvals, and Approve & export. Only the current step is on screen, and a step already done
+can be opened again from the bar.
+
+1. **Files.** Press "Start a new week", choose "Use a sample week" and the kit (or upload the week's files), type the
+   button's link (any https address), then press "Write the draft". The app shows which file it took for what, and
+   asks when it is not sure.
+2. **Draft & checks.** The draft, sentence by sentence, each with its sources. The checks on the right say what
+   passes, what to check by hand and what needs approval. The tabs show why this angle was chosen and what was left
+   out. An amber claim, such as a product fact the brief does not cover, is sent to its owner with the button under
+   it.
+3. **Approvals.** The sentences sent and where each stands. Next stays off until every one is approved.
 4. **View as Product Marketing.** In the sidebar, switch team. My work and the Approvals inbox show what waits on
-   PMM; approve the claims.
-5. **Back as Demand Generation.** The claims are green. Approve and export: the subject, preview and HTML body to
-   paste into HubSpot, and a "Before you send" list of what stays with people, such as the checks the app cannot make,
-   the visuals and the audience.
+   PMM; approve the sentences.
+5. **Back as Demand Generation: Approve & export.** Open Weekly Insights and continue the week. The email shows as it
+   will look (its button shows its address but does not open). "Approve and export" gives the subject, preview and
+   HTML body to paste into HubSpot, and a "Before you send" list of what stays with people, such as the checks the
+   app cannot make, the visuals and the audience. The email joins the list under "All emails", where it can be opened
+   again.
 6. **Sources and Signals.** Every source with its owner and freshness. Each team's signals with what to do next. Run
    the kit a second time: a signal seen again is counted, not repeated.
 
