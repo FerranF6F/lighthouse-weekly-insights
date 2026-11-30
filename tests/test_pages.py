@@ -651,7 +651,7 @@ def test_fr27_the_review_opens_read_only_for_a_team_my_work_lists_the_run_for(cl
     for hidden in ("#new-run", "#edit-hint", "#approve", "#approve-reasons", "#rerun", ".angle-line details"):
         assert f"body.reading {hidden}" in page  # nothing that changes the run
     assert "body.reading .finding-actions .button { display: none; }" in page  # no Ask; "Show in the draft" stays
-    assert "input.readOnly = reading;" in script and "!state.reading) recheck();" in script
+    assert "input.readOnly = locked;" in script and "!state.reading) recheck();" in script
     assert "!state.reading ? keptEdits(pack) : null" in script  # another team never sees the owner's unsent edits
     assert (
         "shell.reads ? Promise.resolve(shell.reads(team))" in common
