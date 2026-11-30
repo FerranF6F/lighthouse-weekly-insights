@@ -5,8 +5,8 @@ of the shared state file, every text of every part a read was given after the dr
 tell a sentence the model has read from one it has not: a part whose text is neither the generated one, which the
 run's own second read read, nor one recorded here is shown as changed and not yet read, never as passing.
 
-A record belongs to one draft of the run, named by the caller's key for it (`draft_key`): what was read on the draft
-of one angle says nothing once another angle's draft, with flags of its own, replaces it, even for the same words.
+A record belongs to one draft written for the run, named by the caller's key for it (`draft_key`): what was read on
+one draft says nothing once another draft, with flags of its own, replaces it, even one with the same words (D-47).
 Texts are only ever added. A part is named as the screen names it: "subject", "preview", "greeting", "body-0", "cta",
 "sign_off". An earlier table that keyed reads by run alone (`second_reads`) is left as it is and no longer read.
 """
@@ -24,7 +24,7 @@ TABLE = "draft_reads"
 
 
 def record_read(run_id: str, draft_key: str, texts: Mapping[str, str], settings: Settings) -> None:
-    """Keep that the second read has read these texts of the parts of this draft of the run."""
+    """Keep that the second read has read these texts of the parts of this draft written for the run."""
     with closing(connect(settings)) as connection, connection:
         _create_table(connection)
         connection.executemany(
@@ -34,7 +34,7 @@ def record_read(run_id: str, draft_key: str, texts: Mapping[str, str], settings:
 
 
 def read_texts(run_id: str, draft_key: str, settings: Settings) -> dict[str, set[str]]:
-    """Every text the second read has read for each part of this draft of the run, after the draft was written."""
+    """Every text the second read has read for each part of this draft written for the run, since it was written."""
     with closing(connect(settings)) as connection, connection:
         _create_table(connection)
         rows = connection.execute(

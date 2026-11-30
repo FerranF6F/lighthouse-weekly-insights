@@ -136,7 +136,9 @@ def code_checks(draft: Draft) -> CheckResult:
 class Backend:
     """Stand-ins for the pipeline and the run records (W3.1), with what the screen asked of them. They behave as
     W3.1's interface says: `run_week` and `choose_angle` store the pack, `read_for_approval` adds its new flags to
-    the stored pack, and `recheck` keeps a flag while its sentence is still in a part of the same name."""
+    the stored pack, and `recheck` keeps a flag while its sentence is still in a part of the same name. Like the
+    `fake` provider, `choose_angle` writes an angle's draft with the same texts every time, and, like the pipeline,
+    gives every new draft its own `draft_ready_at`."""
 
     packs: dict[str, ReviewPack] = field(default_factory=dict)
     next_pack: ReviewPack | None = None
@@ -147,6 +149,7 @@ class Backend:
     angle_fails: bool = False
     second_read_error: Exception | None = None
     during_read: Any = None  # what another tab does while the approval read runs
+    first_drafts: dict[str, Draft] = field(default_factory=dict)  # each run's draft as the run wrote it
 
     def run_week(self, folder: Path, *, settings, audience="", roles=None, cta_url="", fault=None) -> ReviewPack:
         self.run_calls.append({"folder": folder, "audience": audience, "roles": roles, "cta_url": cta_url})
@@ -162,9 +165,12 @@ class Backend:
             raise ValueError(angle_id)
         if self.angle_fails:
             raise LLMUnavailableError("The model did not answer, and neither did the fallback model.")
-        draft = pack.draft.model_copy(update={"angle_id": angle_id})
-        draft.subject = draft.subject.model_copy(update={"text": "Start with the next two weeks"})
-        chosen = pack.model_copy(update={"draft": draft, "checks": code_checks(draft), "claim_flags": []})
+        first = self.first_drafts.setdefault(pack.run.run_id, pack.draft)
+        draft = first.model_copy(update={"angle_id": angle_id})
+        if angle_id != first.angle_id:
+            draft.subject = draft.subject.model_copy(update={"text": "Start with the next two weeks"})
+        run = pack.run.model_copy(update={"draft_ready_at": pack.run.draft_ready_at + dt.timedelta(seconds=1)})
+        chosen = pack.model_copy(update={"run": run, "draft": draft, "checks": code_checks(draft), "claim_flags": []})
         self.packs[pack.run.run_id] = chosen
         return chosen
 
@@ -1175,6 +1181,20 @@ def test_fr33_a_sentence_read_on_another_angles_draft_is_changed_again_on_the_ne
     assert backend.packs["run-1"].claim_flags == []  # the new draft has no flags of its own: only a read can tell
 
 
+def test_fr33_a_sentence_read_on_a_draft_written_again_with_the_same_texts_is_changed_again(client, backend):
+    start(client)
+    first = client.post("/api/runs/run-1/read", json=texts(body={9: SECOND_READ_SENTENCE})).json()  # flagged: amber
+    client.post("/api/runs/run-1/angle", json={"angle_id": "A2"})
+    back = client.post("/api/runs/run-1/angle", json={"angle_id": "A1"}).json()["pack"]["draft"]
+
+    again = client.post("/api/runs/run-1/check", json=texts_of(back, body={9: SECOND_READ_SENTENCE})).json()
+
+    assert back["key"] == texts()["draft_key"]  # the same texts as the draft first read...
+    assert "amber" in {check["status"] for check in part_checks(first["checks"], 9)}
+    assert again["changed"] == 1 and CHANGED in {check["reason"] for check in part_checks(again, 9)}  # ...not read
+    assert "green" not in {check["status"] for check in part_checks(again, 9)}  # and never passing on code alone
+
+
 def test_fr33_a_state_file_with_the_earlier_table_of_reads_keyed_by_run_alone_keeps_working(settings):
     from contextlib import closing  # noqa: PLC0415 - only this test writes the old table by hand
 
@@ -1207,7 +1227,7 @@ def test_fr33_a_read_whose_draft_another_tab_replaced_meanwhile_records_nothing(
     assert backend.approvals == []
 
 
-def test_fr33_approval_does_not_read_again_what_moving_on_read_for_this_draft(client, backend, settings):
+def test_fr33_approval_reads_a_changed_draft_again_even_when_moving_on_read_the_same_words(client, backend, settings):
     screen = start(client)
     client.post("/api/runs/run-1/ask", json={"check_id": amber_id(screen["checks"]), "texts": texts()})
     approve_all(settings)
@@ -1216,11 +1236,14 @@ def test_fr33_approval_does_not_read_again_what_moving_on_read_for_this_draft(cl
     read_so_far = len(backend.approval_drafts)
     backend.second_read_error = LLMUnavailableError("The model did not answer, and neither did the fallback model.")
 
+    blocked = client.post("/api/runs/run-1/approve", json=edited)
+    backend.second_read_error = None
     approved = client.post("/api/runs/run-1/approve", json=edited)
 
     assert moved_on["read"] is True and moved_on["checks"]["changed"] == 0
-    assert approved.status_code == 200 and approved.json()["approved"] is True  # the model being down does not block
-    assert len(backend.approval_drafts) == read_so_far  # no second model call for words it has read
+    assert blocked.status_code == 503 and blocked.json()["approved"] is False  # no read, no approval
+    assert approved.status_code == 200 and approved.json()["approved"] is True
+    assert len(backend.approval_drafts) == read_so_far + 2  # read again each time, the same words or not
 
 
 def test_fr30_a_rejection_with_a_note_shows_the_note_to_the_email_owner_with_the_sentence(client):
