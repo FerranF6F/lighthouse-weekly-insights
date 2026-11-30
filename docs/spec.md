@@ -162,8 +162,8 @@ exact failures; if it is still red, it is shown red. Acceptance: when the model 
 one, the clean one is shown; when it returns red twice, the draft is shown red and no third request is made.
 
 **FR-33 · A second read for claims that patterns can miss.** After the final draft, when the owner moves on from the
-draft step with changed sentences (D-45), and again at approval if the text has changed since, the model reads the draft against the claims register and lists the sentences that promise, compare,
-state a result or state a product fact that the register does not cover, or that make a claim the brief forbids and
+draft step with changed sentences (D-45), and again at approval whenever the text differs from the generated draft,
+the model reads the draft against the claims register and lists the sentences that promise, compare, state a result or state a product fact that the register does not cover, or that make a claim the brief forbids and
 code does not check (for example a free trial). Code checks that each flagged sentence is in
 the draft; each one becomes an amber claim (FR-20). This read can only add warnings, never remove one. Acceptance: a
 paraphrased promise with no pattern word ("your bookings will go up") flagged by the model becomes amber; a flag that

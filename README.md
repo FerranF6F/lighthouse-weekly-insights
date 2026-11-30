@@ -29,8 +29,8 @@ activation script, first run `Set-ExecutionPolicy -Scope Process RemoteSigned`.
 **Without a model key (offline).** In `.env`, set `LLM_PROVIDER=fake` and uncomment `AS_OF_DATE=2026-11-27`, the
 week the starter kit (`kit/`) describes. The fake model replays the answers the real model gave on the kit, so the kit
 runs end to end with no key and no network. Approve the draft as written: an edited sentence needs the real model to
-read it again, so offline its approval stays blocked. On any other files the fake model stops and says that it needs
-the real model.
+read it again, so offline the app stays on the draft step. On any other files the fake model stops and says that it
+needs the real model.
 
 **With the real model.** Keep `LLM_PROVIDER=gemini` and set `GEMINI_API_KEY`. The free tier (about five requests a
 minute) may stop a run halfway; a key with billing enabled runs the kit in about 30 seconds. Restart the app after
@@ -48,21 +48,21 @@ Weekly Insights opens on the emails already approved. A new week goes through fo
 Files, Draft & checks, Approvals, and Approve & export. Only the current step is on screen, and a step already done
 can be opened again from the bar.
 
-1. **Files.** Press "Start a new week", choose "Use a sample week" and the kit (or upload the week's files), type the
-   button's link (any https address), then press "Write the draft". The app shows which file it took for what, and
-   asks when it is not sure.
+1. **Files.** Press "Start a new week", choose "Use a sample week" and the kit (or upload the week's files; add or
+   remove files in the list), type the button's link (any https address), then press "Write the draft". The app
+   shows which file it took for what, and asks when it is not sure.
 2. **Draft & checks.** The draft, sentence by sentence, each with its sources. The checks on the right say what
    passes, what to check by hand and what needs approval. The tabs show why this angle was chosen and what was left
    out. An amber claim, such as a product fact the brief does not cover, is sent to its owner with the button under
-   it.
+   it. A sentence you change shows as not yet read; moving on has the AI model read it again first.
 3. **Approvals.** The sentences sent and where each stands. Next stays off until every one is approved.
 4. **View as Product Marketing.** In the sidebar, switch team. My work and the Approvals inbox show what waits on
-   PMM; approve the sentences.
+   PMM; approve the sentences, or reject one with a line on why, which the email owner sees beside it.
 5. **Back as Demand Generation: Approve & export.** Open Weekly Insights and continue the week. The email shows as it
    will look (its button shows its address but does not open). "Approve and export" gives the subject, preview and
    HTML body to paste into HubSpot, and a "Before you send" list of what stays with people, such as the checks the
-   app cannot make, the visuals and the audience. The email joins the list under "All emails", where it can be opened
-   again.
+   app cannot make, the visuals and the audience. The email joins "All emails", one per week: a later approved version
+   of the same week replaces it there, and the earlier one stays folded under it, read-only.
 6. **Sources and Signals.** Every source with its owner and freshness. Each team's signals with what to do next. Run
    the kit a second time: a signal seen again is counted, not repeated.
 

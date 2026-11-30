@@ -247,16 +247,23 @@ page. A change to a shape below goes through the lead.
 
 **The email app is a wizard of four steps (D-43).** A bar at the top names them and marks each one done:
 
-1. **Files**: upload the week's files or pick a sample week, the button's link, and which file is which.
-2. **Draft & checks**: the draft to edit and its checks; amber claims are sent to their owner from here.
+1. **Files**: one list of the week's files, started from an upload, a sample week or the run's own files, with
+   files added and removed; the button's link; and which file is which. Once a draft exists, a changed list writes
+   it again as a new run, and the earlier run stays as it was (D-46).
+2. **Draft & checks**: the draft to edit and its checks; amber claims are sent to their owner from here. A changed
+   sentence shows as changed and not yet read; moving on, by Next or by the bar, has the model read the changed
+   sentences first, and stays on this step if that read adds an amber or cannot run (D-45).
 3. **Approvals**: the sentences sent for approval and where each stands; skipped when nothing is amber.
 4. **Approve & export**: the final email as it will look, its subject, preview and HTML to copy, and what stays
    with people before sending.
 
 Only the current step is shown; a done step can be opened again from the bar. The step comes from the run's state
 (no run, a draft with something blocking, sentences waiting, approved), so a reload opens the right one. The app's
-**Emails** list shows every approved email, newest first, with its week, subject and when it was approved; opening
-one shows the final email read-only, rebuilt from the stored draft and the owner's recorded edits, the same way as at
+**Emails** list shows one email per week (Monday to Sunday of the run's "as of" date) and audience: the latest
+approved, which is the one that counts. The week's other runs fold under it as earlier versions, approved and
+replaced or never approved, and open read-only; a run started after the counted one is in progress and opens as
+usual. Nothing is deleted, and starting a new version of a week that already has an approved email says so first
+(D-44). Opening an approved email shows it read-only, rebuilt from the stored draft and the owner's recorded edits, the same way as at
 approval. The preview of an email never navigates: its links show their address but do not open. The rules do not
 change: the server still checks everything at approval.
 
@@ -306,9 +313,26 @@ ISO 8601. Every list is ordered as the page shows it.
   sidebar and the inbox count one per run, sentence and owner, the way the inbox groups its cards.
 - `GET /api/approvals` (W4.3, W4.0): each request also gives `asked_at` and `decided_at` (ISO UTC or null), from which
   My work lists recent activity together with each run's `draft_ready_at` and `approved_at`.
-- `GET /api/emails` (W4.0, D-43): `{"emails": [{"run_id", "as_of", "audience", "subject", "approved_at",
-  "approved_by", "link"}]}`, newest approval first. `subject` is the approved one, with the owner's edits;
-  `approved_by` is the name of the team that owns the email app.
+- `GET /api/emails` (W4.0, D-43, D-44): `{"emails": [{"week", "run_id", "as_of", "audience", "subject",
+  "approved", "approved_at", "approved_by", "link", "earlier": [{"run_id", "words", ...}]}], "this_week": {"week",
+  "audience", "approved": row or null}}`. One row per week and audience; `week` is the Monday of the run's `as_of`.
+  `subject` is the approved one, with the owner's edits; `approved_by` is the name of the team that owns the email
+  app. `earlier` holds the week's other runs, each with its plain words ("Replaced by the version approved on …",
+  "Not approved", "In progress"). `this_week` lets the page warn before a new version, without computing weeks.
+- `POST /api/runs` (W3.2, W4.0, D-46): the uploaded `files`, or a base `folder` (a sample, or an earlier run's
+  folder) with any uploads and `leave_out`, a JSON list of the base's file names to drop. A changed set is written
+  as a new upload folder through the same checks of name, count and size; the base is never written. A name left
+  out that is not in the base is a 400. `GET /api/setup` lists each sample's `files`.
+- `POST /api/runs/{run_id}/read` (W4.0, D-45): takes the draft's texts and has the model read them against the
+  brief, as at approval, storing its flags; it approves nothing. `{"read": true, "checks"}`, or 503 with `{"read":
+  false, "message", "checks"}` when the model cannot run. What was read is recorded per draft written and part, so
+  a new draft starts unread, even with the same texts; approval reads again any draft that differs from the generated
+  one (D-47).
+- Every checks view gives `changed`, the number of parts the second read has not read, and each such part a
+  warning that never shows as passing and blocks nothing.
+- `POST /api/approvals/{id}/decision` (W4.3, D-46): `{"status": "approved" | "rejected", "note"}`. The note is
+  optional, one line of at most 200 characters, kept only with a rejection; each request in `/api/approvals` and
+  each check's `request` gives it. Databases from before the note gain its column when they are opened.
 - `GET /api/runs/{run_id}/export` (W4.0, D-43): `{"export": {"subject", "preview", "html"}, "preview_html", "edits",
   "minutes_to_approval", "approved_at"}`. The export is rebuilt from the stored draft and the run record's owner
   edits through the same function as at approval, so it is the same text. 404 for an unknown run, 409 for one not
