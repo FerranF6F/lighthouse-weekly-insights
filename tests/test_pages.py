@@ -896,6 +896,7 @@ def free_port() -> int:
 
 
 NO_BROWSER = find_chrome() is None or importlib.util.find_spec("websockets") is None
+SLOW_MACHINE = 60  # seconds: how long a busy machine may take to start the server, the browser or a page
 
 
 @pytest.fixture
@@ -908,12 +909,13 @@ def served_kit(tmp_path, monkeypatch):
     server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=free_port(), log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + SLOW_MACHINE
     while not server.started:
         assert time.monotonic() < deadline, "the server did not start"
         time.sleep(0.05)
     base = f"http://127.0.0.1:{server.config.port}"
-    run_id = httpx.post(f"{base}/api/runs", data={"folder": "sample:kit", "cta_url": LINK}, timeout=60).json()
+    answer = httpx.post(f"{base}/api/runs", data={"folder": "sample:kit", "cta_url": LINK}, timeout=3 * SLOW_MACHINE)
+    run_id = answer.json()
     yield base, run_id["pack"]["run_id"]
     server.should_exit = True
     thread.join(10)
@@ -925,7 +927,8 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
     no requirement id, no id code gives a claim ("PP1", "KM2"), no "null" and no "undefined", also once every row and
     fold is opened; the review screen draws its draft, read-only for the team that approves its claims and not at all
     for a team that neither writes nor reads it. Each page is opened from a blank one, so that a page that only
-    changes its address's hash is still loaded afresh."""
+    changes its address's hash is still loaded afresh, and read once it has settled (`rendered`), never after a fixed
+    delay, so a busy machine only makes it slower."""
     from websockets.sync import client as sync_client  # noqa: PLC0415 - only this test talks to a browser
 
     chrome = find_chrome()
@@ -949,8 +952,10 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
     )
     try:
         socket_url = devtools_page(port)
-        with sync_client.connect(socket_url, max_size=2**24, open_timeout=20) as devtools:
+        with sync_client.connect(socket_url, max_size=2**24, open_timeout=SLOW_MACHINE) as devtools:
             call = devtools_caller(devtools)
+            call("Page.enable")
+            call("Page.addScriptToEvaluateOnNewDocument", source=COUNT_REQUESTS)  # before each page's own scripts
             call("Emulation.setDeviceMetricsOverride", width=768, height=1000, deviceScaleFactor=1, mobile=False)
             for path in ["/", f"/#run={run_id}&folder=sample:kit", "/inbox", "/my-work", "/sources", "/signals"]:
                 for team in ("demand_generation", "product_marketing"):
@@ -959,16 +964,16 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
                     call("Page.navigate", url=f"{base}{path}{joiner}team={team}")
                     width, inner, text = rendered(call)
                     assert width <= inner, (path, team, width)
-                    short = call("Runtime.evaluate", expression=TEAM_SHORT, returnByValue=True)["result"]["value"]
+                    short = evaluate(call, TEAM_SHORT)
                     assert short == {"demand_generation": ["DG", True], "product_marketing": ["PM", True]}[team], short
                     if "run=" in path and team == "demand_generation":  # the draft, its checks and the action
                         assert "Sentence 1" in text and "Approve and export" in text and "Checks" in text
                     if "run=" in path and team == "product_marketing":  # it approves the claims: read-only (FR-27)
                         assert "Read-only" in text and "You approve its claims" in text and "Sentence 1" in text
-                        result = call("Runtime.evaluate", expression=READ_ONLY, returnByValue=True)["result"]["value"]
+                        result = evaluate(call, READ_ONLY)
                         assert result == {"locked": True, "fits": True, "approve": False, "ask": 0}, result
-                    opened = call("Runtime.evaluate", expression=OPEN_ALL, returnByValue=True)["result"]["value"]
-                    twice = call("Runtime.evaluate", expression=SHARED_IDS, returnByValue=True)["result"]["value"]
+                    opened = evaluate(call, OPEN_ALL)
+                    twice = evaluate(call, SHARED_IDS)
                     assert twice == [], (path, team, twice)
                     for shown in (text, opened):
                         assert not REQUIREMENT_ID.search(shown) and not CLAIM_ID.search(shown), (path, team)
@@ -984,19 +989,21 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
                 " return [side.left >= draft.right, document.documentElement.scrollWidth <= innerWidth,"
                 " tabs.scrollWidth <= tabs.clientWidth]; })()"
             )
-            for width in (
-                1280,
-                1440,
-            ):  # with the sidebar open: the draft and its checks side by side, its tabs on one line
+            # with the sidebar open: the draft and its checks side by side, and the draft's tabs on one line
+            for width in (1280, 1440):
                 call("Emulation.setDeviceMetricsOverride", width=width, height=1000, deviceScaleFactor=1, mobile=False)
                 call("Page.navigate", url="about:blank")
                 call("Page.navigate", url=f"{base}/#run={run_id}&folder=sample:kit&team=demand_generation")
                 rendered(call)
-                result = call("Runtime.evaluate", expression=side_by_side, returnByValue=True)["result"]["value"]
+                result = evaluate(call, side_by_side)
                 assert result == [True, True, True], width
     finally:
         browser.terminate()
-        browser.wait(10)
+        try:
+            browser.wait(SLOW_MACHINE)
+        except subprocess.TimeoutExpired:  # a browser that does not close in time is stopped
+            browser.kill()
+            browser.wait()
 
 
 # On the review screen: whether every part of the draft is read-only and shows all its text, whether Approve shows,
@@ -1030,9 +1037,31 @@ OPEN_ALL = (
 )
 
 
+# Counts the page's requests still on their way. It runs before the page's own scripts, so it sees every request.
+COUNT_REQUESTS = (
+    "(() => { const original = window.fetch; window.__pending = 0;"
+    " window.fetch = (...args) => { window.__pending += 1;"
+    " return original(...args).finally(() => { window.__pending -= 1; }); }; })();"
+)
+
+# Where the page stands: whether it has settled (its own document loaded with its fonts, no request on its way, the
+# teams read, nothing loading on screen, and its content or the message that replaces it shown), and what it shows.
+SETTLED = (
+    "(() => { const content = document.getElementById('page-content');"
+    " const blocked = document.getElementById('shell-blocked'); const teams = document.getElementById('view-as');"
+    " const loading = document.querySelector('.skeleton')"
+    " || [...document.querySelectorAll('.spinner')].some((spinner) => spinner.getClientRects().length > 0);"
+    " const settled = location.href !== 'about:blank' && document.readyState === 'complete'"
+    " && document.fonts.status === 'loaded' && window.__pending === 0 && Boolean(teams) && !teams.disabled"
+    " && !loading && !(content && content.hidden && blocked && blocked.hidden);"
+    " return { settled, pending: window.__pending, width: document.documentElement.scrollWidth, inner: innerWidth,"
+    " text: document.body ? document.body.innerText : '' }; })()"
+)
+
+
 def devtools_page(port: int) -> str:
     """The DevTools address of the browser's first page, once it is listening."""
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + SLOW_MACHINE
     while time.monotonic() < deadline:
         try:
             targets = httpx.get(f"http://127.0.0.1:{port}/json", timeout=2).json()
@@ -1050,21 +1079,36 @@ def devtools_caller(devtools: Any) -> Any:
         number = next(counter)
         devtools.send(json.dumps({"id": number, "method": method, "params": params}))
         while True:
-            message = json.loads(devtools.recv(timeout=30))
+            message = json.loads(devtools.recv(timeout=SLOW_MACHINE))
             if message.get("id") == number:
                 return message.get("result", {})
 
     return call
 
 
+def evaluate(call: Any, expression: str) -> Any:
+    """What an expression gives in the page; one that throws fails the test with the page's own error."""
+    answer = call("Runtime.evaluate", expression=expression, returnByValue=True)
+    if "exceptionDetails" in answer:
+        raise AssertionError(
+            answer["exceptionDetails"].get("exception", {}).get("description", answer["exceptionDetails"])
+        )
+    return answer["result"].get("value")
+
+
 def rendered(call: Any) -> tuple[int, int, str]:
-    """The page's width, the window's and the text it shows, once its scripts have drawn it."""
-    expression = "[document.documentElement.scrollWidth, innerWidth, document.body.innerText]"
-    for _ in range(40):
-        time.sleep(0.25)
-        state = call("Runtime.evaluate", expression="document.readyState", returnByValue=True)
-        if state.get("result", {}).get("value") == "complete":
-            break
-    time.sleep(1.0)  # the API calls of the page, and the shell's
-    value = call("Runtime.evaluate", expression=expression, returnByValue=True)["result"]["value"]
-    return value[0], value[1], value[2]
+    """The page's width, the window's and the text it shows, once it has settled (`SETTLED`) and reads the same on
+    three looks in a row, a fifth of a second apart, so that a request answered just before a look, or a part fitted
+    on the next frame, has been drawn. A page that does not settle in time fails with where it stood."""
+    deadline = time.monotonic() + SLOW_MACHINE
+    seen, same, state = None, 0, {}
+    while time.monotonic() < deadline:
+        time.sleep(0.2)
+        state = call("Runtime.evaluate", expression=SETTLED, returnByValue=True).get("result", {}).get("value") or {}
+        now = (state["width"], state["inner"], state["text"]) if state.get("settled") else None
+        same = same + 1 if now is not None and now == seen else 0
+        seen = now
+        if same >= 2:
+            return now
+    shown = {key: value for key, value in state.items() if key != "text"} | {"text": state.get("text", "")[:300]}
+    raise AssertionError(f"the page did not settle in {SLOW_MACHINE} s: {shown}")
