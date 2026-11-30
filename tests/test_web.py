@@ -729,7 +729,9 @@ def test_fr24_ask_pmm_stores_the_claim_the_sentence_and_its_sources(client, sett
     assert [stored.id for stored in approvals.requests_for_run(run_id, settings)] == [request["id"]]
     amber = next(check for check in answer.json()["checks"]["checks"] if check["status"] == "amber")
     assert amber["request"]["words"] == f"Sent to {BRIEF_OWNER}: waiting for their approval." and not amber["can_ask"]
-    assert answer.json()["checks"]["approve_label"] == f"Approve and export: blocked, 1 claim waiting on {BRIEF_OWNER}"
+    assert (
+        answer.json()["checks"]["approve_label"] == f"Approve and export: blocked, 1 sentence waiting on {BRIEF_OWNER}"
+    )
 
 
 def test_fr24_only_an_amber_claim_of_the_current_draft_can_be_sent(client, settings):
@@ -828,8 +830,8 @@ def test_fr30_the_inbox_keeps_an_owners_requests_and_shows_decided_ones_on_reque
     request = ask_owner(client, "run-1", amber_id(screen["checks"]))
 
     for_pmm = inbox(client, owner="PMM")["requests"]
-    for_sales = inbox(client, owner="Sales enablement")["requests"]
-    for_either = inbox(client, owner=["Sales enablement", "pmm"])["requests"]
+    for_sales = inbox(client, owner="Lifecycle Marketing")["requests"]
+    for_either = inbox(client, owner=["Lifecycle Marketing", "pmm"])["requests"]
     decide(client, request["id"], "approved")
 
     assert [item["id"] for item in for_pmm] == [item["id"] for item in for_either] == [request["id"]]
@@ -877,7 +879,7 @@ def test_fr30_a_rejection_keeps_approval_blocked_and_tells_the_owner_to_rewrite(
     )
     assert claim["request"]["words"].startswith(f"{BRIEF_OWNER} rejected this sentence on ")
     assert claim["next_step"].startswith("Rewrite or remove this sentence")
-    assert reloaded["approve_label"] == f"Approve and export: blocked, 1 claim rejected by {BRIEF_OWNER}: rewrite it"
+    assert reloaded["approve_label"] == f"Approve and export: blocked, 1 sentence rejected by {BRIEF_OWNER}: rewrite it"
     assert answer.status_code == 409 and answer.json()["message"] == reloaded["approve_label"]
     assert backend.approvals == []
 
@@ -909,7 +911,7 @@ def test_fr30_a_rejected_sentence_moved_in_the_draft_shows_as_rejected_at_once(c
     assert (claim["index"], claim["id"] != request["check_id"]) == (moved, True)  # another place, another check id
     assert (claim["status_words"], claim["can_ask"], claim["blocks"]) == ("Rejected by its owner", False, True)
     assert claim["request"]["words"].startswith(f"{BRIEF_OWNER} rejected this sentence on ")
-    assert checks["approve_label"] == f"Approve and export: blocked, 1 claim rejected by {BRIEF_OWNER}: rewrite it"
+    assert checks["approve_label"] == f"Approve and export: blocked, 1 sentence rejected by {BRIEF_OWNER}: rewrite it"
 
 
 def test_fr30_a_rewritten_sentence_is_a_new_claim_and_the_rejected_words_stay_rejected(client):

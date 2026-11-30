@@ -115,17 +115,36 @@ main { min-width: 0; }
 .shell-brand img { height: 20px; width: auto; }
 .shell-product { font: 600 14px/1.2 var(--font-heading); color: var(--ink-mid); white-space: nowrap; }
 .shell-name { font: 600 16px/1 var(--font-heading); }
-/* the team the pages are viewed as: a workspace switcher, its label above a box with a person's icon */
+/* the team the pages are viewed as: a workspace switcher, a button with the team's avatar that opens the list */
 .switcher { position: relative; display: block; padding: 0 2px; }
-.switcher-label { margin: 0 0 4px 6px; font-size: 12px; font-weight: 400; color: var(--muted); line-height: 1.2; }
-.switcher-box { position: relative; display: flex; align-items: center; gap: 8px; padding: 7px 8px; border: 1px solid var(--line); border-radius: var(--radius-field); background: var(--surface); box-shadow: var(--shadow-card); }
-.switcher-box:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
-.switcher-box > svg { width: 16px; height: 16px; flex: none; color: var(--ink-mid); }
-.switcher-box .select { flex: 1 1 auto; min-width: 0; }
-.switcher select { min-height: 0; padding: 0 18px 0 0; border: 0; background: transparent; font-weight: 600; font-size: 13px; color: var(--ink-strong); box-shadow: none; }
-.switcher select:focus-visible { outline: 0; }
-.switcher .select::after { right: 0; width: 14px; height: 14px; margin-top: -7px; }
-.switcher-short { display: none; }  /* the team's initials, shown when the sidebar folds */
+.switcher-label { display: block; margin: 0 0 4px 6px; font-size: 12px; color: var(--muted); line-height: 1.2; }
+.switcher-button {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-field);
+  background: var(--surface); box-shadow: var(--shadow-card); cursor: pointer; text-align: left; color: var(--ink-strong);
+}
+.switcher-button:hover { border-color: var(--line-strong); }
+.switcher-button[aria-expanded="true"] { border-color: var(--ink-mid); }
+.switcher-button:disabled { cursor: default; }
+.avatar {
+  display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 50%;
+  background: var(--accent-tint); color: var(--accent-text); font-size: 11px; font-weight: 700; letter-spacing: 0.02em;
+}
+.avatar:empty { display: none; }
+.switcher-name { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.switcher-chevron svg { width: 15px; height: 15px; color: var(--ink-mid); transform: rotate(90deg); transition: transform 0.12s ease; }
+.switcher-button[aria-expanded="true"] .switcher-chevron svg { transform: rotate(-90deg); }
+/* the list of teams: a soft card over the page */
+.switcher-menu {
+  position: fixed; z-index: 60; list-style: none; margin: 0; padding: 6px; max-height: 70vh; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--stroke); border-radius: var(--radius-panel);
+  box-shadow: 0 14px 36px rgba(35, 38, 54, 0.14), 0 2px 6px rgba(35, 38, 54, 0.06);
+}
+.switcher-menu [role=option] { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; cursor: pointer; font-size: 13px; color: var(--ink); }
+.switcher-menu [role=option]:hover, .switcher-menu [role=option]:focus { background: var(--card-strong); }
+.switcher-menu [role=option]:focus-visible { outline: 3px solid var(--focus); outline-offset: -1px; }
+.switcher-menu [role=option][aria-selected="true"] { color: var(--ink-strong); font-weight: 600; }
+.switcher-menu [role=option] > svg { width: 16px; height: 16px; flex: none; margin-left: auto; color: var(--accent-text); }
+.option-name { min-width: 0; overflow-wrap: anywhere; }
 .shell-nav ul { list-style: none; display: flex; flex-direction: column; gap: 2px; }
 .shell-nav a {
   display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 8px; border-radius: 8px;
@@ -149,12 +168,11 @@ main { min-width: 0; }
   .shell-product, .switcher-label, .nav-label { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .shell-brand { padding: 4px; }
   .shell-logo img { width: 16px; height: 20px; object-fit: cover; object-position: left center; }
-  .switcher { padding: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-  .switcher-box { padding: 8px; }
-  .switcher-box .select { position: static; }
-  .switcher select { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-  .switcher .select::after { display: none; }
-  .switcher-short { display: block; font-size: 11px; font-weight: 700; color: var(--ink-mid); letter-spacing: 0.02em; }
+  .switcher { padding: 0; display: flex; justify-content: center; }
+  .switcher-label, .switcher-name { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .switcher-chevron { display: none; }
+  .switcher-button { width: auto; padding: 4px; border-color: transparent; background: transparent; box-shadow: none; }
+  .switcher-button .avatar { width: 34px; height: 34px; font-size: 12px; }
   .shell-nav a { position: relative; justify-content: center; padding: 8px; }
   .nav-count { position: absolute; top: 0; right: -2px; min-width: 16px; padding: 0 4px; line-height: 16px; font-size: 11px; }
 }

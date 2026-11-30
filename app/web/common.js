@@ -83,7 +83,6 @@ const ICONS = {
   "check": [["path", {"d": "M20 6 9 17l-5-5"}]],  // check
   "work": [["path", {"d": "M13 5h8"}], ["path", {"d": "M13 12h8"}], ["path", {"d": "M13 19h8"}], ["path", {"d": "m3 17 2 2 4-4"}], ["path", {"d": "m3 7 2 2 4-4"}]],  // list-checks
   "approvals": [["path", {"d": "M14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-6 0c0 2 1 2 1 3.5V13"}], ["path", {"d": "M20 15.5a2.5 2.5 0 0 0-2.5-2.5h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1z"}], ["path", {"d": "M5 22h14"}]],  // stamp
-  "user": [["path", {"d": "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"}], ["circle", {"cx": "12", "cy": "7", "r": "4"}]],  // user
   "send": [["path", {"d": "M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"}], ["path", {"d": "m21.854 2.147-10.94 10.939"}]],  // send
   "calendar": [["path", {"d": "M8 2v3"}], ["path", {"d": "M16 2v3"}], ["rect", {"x": "3", "y": "3", "width": "18", "height": "18", "rx": "2"}], ["path", {"d": "M3 9h18"}]],  // calendar
   "link": [["path", {"d": "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"}], ["path", {"d": "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"}]],  // link
@@ -288,20 +287,23 @@ function rememberedRun() { try { return sessionStorage.getItem(RUN_KEY) || ""; }
 
 // Draw the sidebar, then read the brand and the teams. `app` is the page's app id, `title` its name, and `onTeam`
 // is called with the selected team, or null when the teams could not be read, each time it is chosen. `reads`, when
-// a page gives it, says (as a promise) whether a team that does not use the app may still read this page read-only. The sidebar
-// holds the brand, the team the pages are viewed as (like a workspace switcher) and the apps that team sees; under
-// 1024 px it folds to its icons, each keeping its name for screen readers and as a tooltip.
+// a page gives it, says (as a promise) whether a team that does not use the app may still read this page read-only.
+// The sidebar holds the brand, the team the pages are viewed as (a button that opens the list of teams, like a
+// workspace switcher) and the apps that team sees; under 1024 px it folds to its icons and the team's avatar, each
+// keeping its name for screen readers and as a tooltip.
 function startShell({ app, title, onTeam, reads = null }) {
   Object.assign(shell, { app, onTeam, reads });
   document.title = `${title} · ${shell.product}`;
-  const select = el("select", { id: "view-as", disabled: true, onchange: (event) => chooseTeam(event.target.value) }, el("option", {}, "Loading teams…"));
+  const button = el("button", { type: "button", class: "switcher-button", id: "view-as", disabled: true,
+    "aria-haspopup": "listbox", "aria-expanded": "false", "aria-controls": "team-menu", "aria-labelledby": "view-as-label team-name",
+    onclick: () => (menuOpen() ? closeMenu(false) : openMenu()), onkeydown: buttonKeys },
+    el("span", { class: "avatar", id: "team-short", "aria-hidden": "true" }), el("span", { class: "switcher-name", id: "team-name" }, "Loading teams…"),
+    el("span", { class: "switcher-chevron", "aria-hidden": "true" }, icon("chevron")));
   fill($("shell"),
     el("a", { class: "shell-brand", href: "/my-work", id: "shell-home" }, el("span", { class: "shell-logo", id: "shell-logo" }),
       el("span", { class: "shell-product", id: "shell-product" }, shell.product)),
-    el("div", { class: "switcher", title: "Viewing as" },
-      el("label", { for: "view-as", class: "switcher-label" }, "Viewing as"),
-      el("span", { class: "switcher-box" }, icon("user"), el("span", { class: "select" }, select)),
-      el("span", { class: "switcher-short", id: "team-short", "aria-hidden": "true" })),
+    el("div", { class: "switcher", title: "Viewing as" }, el("span", { class: "switcher-label", id: "view-as-label" }, "Viewing as"), button,
+      el("ul", { class: "switcher-menu", id: "team-menu", role: "listbox", "aria-labelledby": "view-as-label", hidden: true, onkeydown: menuKeys })),
     el("nav", { class: "shell-nav", "aria-label": "Apps" }, el("ul", { id: "shell-apps" })));
   const page = document.querySelector("main .page");
   if (page) page.prepend(el("p", { class: "shell-note", id: "shell-note", role: "status", hidden: true }));
@@ -330,7 +332,7 @@ function showBrand(brand) {
 
 function teamsFailed(error) {
   note(`${error.message} Every app is shown meanwhile.`);
-  fill($("view-as"), el("option", {}, "Every team"));
+  $("team-name").textContent = "Every team";
   drawApps(null);
   if (shell.onTeam) shell.onTeam(null);
 }
@@ -343,7 +345,6 @@ function showTeams(data) {
   const asked = hashParams().get("team") || "";
   const id = [asked, rememberedTeam(), data.default_team].find((candidate) => candidate && known(candidate)) || shell.teams[0].id;
   if (asked && !known(asked)) note(`There is no team “${asked}”, so the page shows ${shell.teams.find((team) => team.id === id).name}.`);
-  fill($("view-as"), ...shell.teams.map((team) => el("option", { value: team.id }, team.name)));
   $("view-as").disabled = false;
   chooseTeam(id);
 }
@@ -351,7 +352,7 @@ function showTeams(data) {
 function chooseTeam(id) {
   shell.team = shell.teams.find((team) => team.id === id) || null;
   if (!shell.team) return;
-  $("view-as").value = id;
+  $("team-name").textContent = shell.team.name;
   $("view-as").closest(".switcher").title = `Viewing as ${shell.team.name}`;
   $("team-short").textContent = initials(shell.team.name);
   writeHash({ team: id });
@@ -366,6 +367,68 @@ function chooseTeam(id) {
 function initials(name) {
   const words = name.split(/\s+/).filter((word) => word && !["and", "of", "the", "&"].includes(word.toLowerCase()));
   return words.slice(0, 3).map((word) => word[0].toUpperCase()).join("");
+}
+
+// ------------------------------------------------------------------ the "Viewing as" menu
+
+// A button that opens the list of teams (a listbox): each with its avatar and name, a tick on the one chosen. Arrow
+// keys, Home and End move in the list, Enter or Space chooses, Escape closes it with the focus back on the button,
+// and a click outside closes it. The list is fixed to the window, under the button or, on the folded sidebar, beside
+// it, so the sidebar's own scroll never clips it.
+function menuOpen() { return !$("team-menu").hidden; }
+
+function openMenu(atLast = false) {
+  const menu = $("team-menu");
+  const button = $("view-as");
+  if (button.disabled) return;
+  fill(menu, shell.teams.map(teamOption));
+  const box = button.getBoundingClientRect();
+  const folded = matchMedia("(max-width: 1023px)").matches;
+  Object.assign(menu.style, { top: `${folded ? box.top : box.bottom + 6}px`, left: `${folded ? box.right + 8 : box.left}px`, width: `${folded ? 248 : Math.max(box.width, 248)}px` });
+  menu.hidden = false;
+  button.setAttribute("aria-expanded", "true");
+  const options = [...menu.querySelectorAll("[role=option]")];
+  (atLast ? options[options.length - 1] : options.find((option) => option.getAttribute("aria-selected") === "true") || options[0]).focus();
+  document.addEventListener("pointerdown", clickOutside, true);
+  window.addEventListener("resize", closeQuietly);
+}
+
+function closeMenu(focusButton = true) {
+  if (!menuOpen()) return;
+  $("team-menu").hidden = true;
+  $("view-as").setAttribute("aria-expanded", "false");
+  document.removeEventListener("pointerdown", clickOutside, true);
+  window.removeEventListener("resize", closeQuietly);
+  if (focusButton) $("view-as").focus();
+}
+
+function closeQuietly() { closeMenu(false); }
+function clickOutside(event) { if (!event.target.closest(".switcher")) closeMenu(false); }
+
+function teamOption(team) {
+  const chosen = Boolean(shell.team && shell.team.id === team.id);
+  return el("li", { role: "option", "aria-selected": String(chosen), tabindex: "-1", "data-team": team.id, onclick: () => pickTeam(team.id) },
+    el("span", { class: "avatar", "aria-hidden": "true" }, initials(team.name)), el("span", { class: "option-name" }, team.name), chosen ? icon("check") : null);
+}
+
+function pickTeam(id) {
+  closeMenu(true);
+  if (!shell.team || id !== shell.team.id) chooseTeam(id);
+}
+
+// Enter and Space open the list as the button's own click; the arrows open it too, on the first or the last team.
+function buttonKeys(event) {
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); openMenu(event.key === "ArrowUp"); }
+}
+
+function menuKeys(event) {
+  const options = [...$("team-menu").querySelectorAll("[role=option]")];
+  const at = options.indexOf(document.activeElement);
+  const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: options.length - 1 }[event.key];
+  if (next !== undefined) { event.preventDefault(); options[Math.max(0, Math.min(options.length - 1, next))].focus(); }
+  else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); if (at >= 0) pickTeam(options[at].dataset.team); }
+  else if (event.key === "Escape") { event.preventDefault(); closeMenu(true); }
+  else if (event.key === "Tab") closeMenu(false);
 }
 
 function appName(id) { return shell.names[id] || (APPS.find((app) => app.id === id) || {}).label || id; }
@@ -386,7 +449,7 @@ function drawApps(team) {
   if (team) refreshCounts();
 }
 
-// How many things wait on the team in each app: claims to approve, its signals, and in My work the lines of
+// How many things wait on the team in each app: sentences to approve, its signals, and in My work the lines of
 // "Waiting for you". Shown only above zero; optional, so a failed count leaves the sidebar as it is.
 async function refreshCounts() {
   const team = shell.team;
@@ -398,7 +461,7 @@ async function refreshCounts() {
   const own = signals ? (signals.counts || {})[team.id] || 0 : 0;
   const waiting = work ? work.for_you.length + (own ? 1 : 0) : 0;
   const counts = { approvals, signals: own, my_work: waiting };
-  for (const [id, words] of [["approvals", "claim to approve|claims to approve"], ["signals", "signal|signals"], ["my_work", "thing waiting|things waiting"]]) {
+  for (const [id, words] of [["approvals", "sentence to approve|sentences to approve"], ["signals", "signal|signals"], ["my_work", "thing waiting|things waiting"]]) {
     const badge = $(`nav-count-${id}`);  // "nav-": a page's own counts are named count-…
     if (!badge) continue;
     const [one, more] = words.split("|");

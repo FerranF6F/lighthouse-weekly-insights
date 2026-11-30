@@ -10,6 +10,7 @@ definition rather than taken from the code under test.
 from __future__ import annotations
 
 import colorsys
+import datetime as dt
 import importlib.util
 import json
 import re
@@ -30,8 +31,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.checks import make_check
-from app.checks.parts import whole_draft
-from app.contracts import CheckResult, CheckStatus, Evidence, Freshness, Signal, SignalKind
+from app.checks.parts import Part, whole_draft
+from app.contracts import ApprovalRequest, CheckResult, CheckStatus, Evidence, Freshness, Signal, SignalKind
 from app.web import pages
 from app.web.export import DEFAULT_BUTTON, hubspot_export
 from app.web.server import create_app
@@ -410,7 +411,8 @@ def test_nfr07_the_tints_of_the_final_style_pass_aa_under_their_text():
     texts = [colours[name] for name in ("charcoal", "charcoal_dark", "charcoal_mid", "text_muted")]
 
     assert min(ratio(text, tint) for text in texts) >= 4.5  # the open app, a "what to do next" box, a figure
-    assert ratio(accent_text, tint) >= 3.0  # their icon in the orange's text shade (WCAG 1.4.11)
+    assert ratio(accent_text, tint) >= 4.5  # their icon, and a team avatar's initials, in the orange's text shade
+    assert ".avatar {" in common and "background: var(--accent-tint); color: var(--accent-text);" in common
     assert min(ratio(text, status["green-tint"]) for text in texts) >= 4.5  # an approved request's card
     for tone in ("warning", "amber", "green"):  # My work's figures: the number and its words on the tile
         assert min(ratio(text, status[f"{tone}-bg"]) for text in texts[:3]) >= 4.5, tone
@@ -462,7 +464,7 @@ def test_fr27_the_sidebar_lists_the_team_s_apps_with_icons_names_and_counts():
     )
     assert "title: appName(app.id)" in common and 'el("span", { class: "nav-label" }, appName(app.id))' in common
     assert "badge.hidden = !counts[id];" in common  # a count shows only above zero
-    assert 'el("label", { for: "view-as", class: "switcher-label" }, "Viewing as")' in common
+    assert 'el("span", { class: "switcher-label", id: "view-as-label" }, "Viewing as")' in common
     assert (
         ":root { --shell-width: 244px; }" in css
         and "--shell-width: 60px;" in css.split("@media (max-width: 1023px)")[1]
@@ -483,7 +485,7 @@ def test_fr27_each_team_sees_only_its_apps_in_the_navigation(client):
 
     assert all(set(team["apps"]) <= apps for team in teams)  # every app a team can see has its place
     seen = {team["id"]: set(team["apps"]) for team in teams}
-    assert "weekly_email" not in seen["field_marketing"] and "approvals" in seen["product_marketing"]
+    assert "weekly_email" not in seen["product_marketing"] and "approvals" in seen["product_marketing"]
     common = (WEB / "common.js").read_text(encoding="utf-8")
     assert "APPS.filter((app) => !team || team.apps.includes(app.id))" in common
 
@@ -657,6 +659,38 @@ def test_fr27_the_review_opens_read_only_for_a_team_my_work_lists_the_run_for(cl
     )
 
 
+def test_fr30_what_waits_on_a_team_is_counted_in_sentences_everywhere(client):
+    inbox = page_script(client.get("/inbox").text)
+    work = page_script(client.get("/my-work").text)
+    common = (WEB / "common.js").read_text(encoding="utf-8")
+
+    assert 'sentences(requests).filter((group) => standing(group) === "pending").length' in inbox  # its cards
+    assert '`${counted(waiting, "sentence", "sentences")} waiting`' in inbox
+    assert '"sentence to approve|sentences to approve"' in common  # the sidebar's badge
+    assert '"Sentences waiting for you"' in work and "Claims waiting" not in work
+
+
+def test_fr30_two_claims_of_one_sentence_wait_on_their_owner_as_one_sentence():
+    draft = example_draft()
+    sentence = draft.body[0]
+    one, other = (
+        make_check(
+            Part("body", sentence.text, 0), "FR-18", rule, CheckStatus.AMBER, span, "Not in the brief.", "", "PMM"
+        )
+        for rule, span in (("product fact", sentence.text[:12]), ("second read", sentence.text))
+    )
+    asked = dt.datetime(2026, 11, 27, 9, 0, tzinfo=dt.UTC)
+    requests = [
+        ApprovalRequest(id=f"r{n}", check_id=check.id, claim=check.span, sentence=sentence.text, owner_team="PMM",
+                        requested_by="weekly_email", created_at=asked)
+        for n, check in enumerate((one, other))
+    ]  # fmt: skip
+
+    view = checks_view(CheckResult(checks=[one, other]), requests, frozenset(), draft)
+
+    assert view["blocking_reasons"] == ["1 sentence waiting on PMM"]  # two claims, one card in the inbox
+
+
 def test_fr27_my_work_opens_on_four_figures_and_lists_recent_activity(client):
     page = client.get("/my-work").text
     script = page_script(page)
@@ -668,6 +702,7 @@ def test_fr27_my_work_opens_on_four_figures_and_lists_recent_activity(client):
     assert '["signals", "bell", ownSignals(signals), "Open signals"]' in script
     assert '"Recent activity"' in script and "events.slice(0, RECENT)" in script  # newest first, a few
     assert 'chip("request", "pending", "Sent for approval")' in script and "request.decided_at" in script
+    assert "for (const group of bySentence(" in script and '"Sentence approved"' in script  # one line a sentence
     assert "if (item.draft_ready_at)" in script and "if (item.approved_at)" in script  # the run's own moments
     assert "if (!item) continue;" in script  # a request of a run this team does not see is left out
 
@@ -730,12 +765,12 @@ def test_fr29_signal_evidence_is_named_in_words_never_by_an_id(tmp_path):
     assert labels and not [label for label in labels if re.search(r"#t?\d|^(?:PP|KM)\d", label)]
     assert {"positioning brief: proof point 1", "positioning brief: key message 2", "call transcript 3"} <= set(labels)
     assert any(label.startswith("blog post: ") for label in labels)
-    (overdue,) = [signal for signal in signals if signal["kind"] == "source_overdue"]
-    assert overdue["evidence"][0]["label"] == "positioning brief: last updated 14 August 2026"
+    overdue = {signal["evidence"][0]["label"] for signal in signals if signal["kind"] == "source_overdue"}
+    assert "positioning brief: last updated 14 August 2026" in overdue  # the brief's, whatever else the team owns
 
 
 @pytest.mark.parametrize("path", ["/api/signals?team=", "/api/approvals?decided=true&team=", "/api/my-work?team="])
-@pytest.mark.parametrize("team", ["product_marketing", "sales_enablement", "demand_generation"])
+@pytest.mark.parametrize("team", ["product_marketing", "demand_generation"])
 def test_nfr07_no_claim_id_reaches_a_page_from_the_os_apis(kit_client, path, team):
     shown = strings_shown(kit_client.get(f"{path}{team}").json())
 
@@ -757,12 +792,15 @@ def test_fr29_every_signal_kind_says_what_to_do_next_in_a_few_words_and_in_a_sen
         assert sentence.endswith(".") and sentence[0].isupper() and short.split()[0] in sentence  # its sentence
 
 
+def owned_signals(client: TestClient) -> list[dict[str, Any]]:
+    """Every signal of the kit once, from the team that owns it, whatever teams the configuration names."""
+    teams = [team["id"] for team in client.get("/api/teams").json()["teams"]]
+    signals = (signal for team in teams for signal in client.get(f"/api/signals?team={team}").json()["signals"])
+    return [signal for signal in signals if not signal["for_information"]]
+
+
 def test_fr29_on_the_kit_every_signal_says_what_to_do_next(kit_client):
-    signals = [
-        signal
-        for team in ("product_marketing", "sales_enablement", "demand_generation")
-        for signal in kit_client.get(f"/api/signals?team={team}").json()["signals"]
-    ]
+    signals = owned_signals(kit_client)
 
     assert signals and all(signal["next_step_short"] and signal["next_step"] for signal in signals)
     assert all("{" not in signal["next_step"] for signal in signals)
@@ -778,7 +816,7 @@ def test_fr29_outdated_answers_whose_fact_has_no_date_still_say_what_to_do():
 
 
 def test_fr29_rep_signals_with_the_same_title_stand_apart_in_their_rows(kit_client):
-    signals = kit_client.get("/api/signals?team=sales_enablement").json()["signals"]
+    signals = owned_signals(kit_client)
 
     guarantees = [signal for signal in signals if signal["title"] == "A rep promised a guaranteed result"]
     assert len(guarantees) == 3 and len({signal["detail"] for signal in guarantees}) == 3
@@ -819,12 +857,31 @@ def test_fr30_an_inbox_card_decides_on_the_right_and_an_approved_one_is_tinted(c
     assert 'sourceList(sources, false, "file")' in script  # its sources as a row of its own
 
 
+def test_fr27_viewing_as_is_a_button_that_opens_a_list_of_the_teams():
+    common = (WEB / "common.js").read_text(encoding="utf-8")
+
+    assert '"aria-haspopup": "listbox", "aria-expanded": "false", "aria-controls": "team-menu"' in common
+    assert '"aria-labelledby": "view-as-label team-name"' in common  # read as "Viewing as Demand Generation"
+    assert 'role: "listbox", "aria-labelledby": "view-as-label", hidden: true, onkeydown: menuKeys' in common
+    assert (
+        'role: "option", "aria-selected": String(chosen), tabindex: "-1"' in common
+        and 'chosen ? icon("check")' in common
+    )
+    assert "{ ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: options.length - 1 }" in common
+    assert 'event.key === "Escape") { event.preventDefault(); closeMenu(true); }' in common  # focus back on the button
+    assert 'document.addEventListener("pointerdown", clickOutside, true);' in common
+    assert "pickTeam(team.id)" in common and "chooseTeam(id);" in common  # the same change as before
+    assert "<select" not in common and 'el("select"' not in common
+
+
 def test_fr27_the_folded_sidebar_still_says_which_team_is_selected():
     common = (WEB / "common.js").read_text(encoding="utf-8")
     css = (WEB / "common.css").read_text(encoding="utf-8")
 
-    assert '$("team-short").textContent = initials(shell.team.name);' in common
-    assert ".switcher-short { display: block;" in css.split("@media (max-width: 1023px)")[1]
+    assert '$("team-short").textContent = initials(shell.team.name);' in common  # the avatar's initials
+    folded = css.split("@media (max-width: 1023px)")[1]
+    assert ".switcher-label, .switcher-name { position: absolute !important;" in folded  # the avatar alone shows
+    assert ".switcher-button .avatar { width: 34px;" in folded
 
 
 def test_fr29_the_signals_page_shows_what_to_do_next_and_what_sets_a_rep_s_signal_apart(client):
@@ -896,6 +953,14 @@ def free_port() -> int:
 
 
 NO_BROWSER = find_chrome() is None or importlib.util.find_spec("websockets") is None
+OUTSIDE_TEAM = """
+[[team]]
+id = "outside"
+name = "Outside team"
+owner_names = ["Outside team"]
+apps = ["my_work", "sources", "signals"]
+"""
+SLOW_MACHINE = 60  # seconds: how long a busy machine may take to start the server, the browser or a page
 
 
 @pytest.fixture
@@ -904,16 +969,21 @@ def served_kit(tmp_path, monkeypatch):
     import uvicorn  # noqa: PLC0415 - only this fixture serves over a socket
 
     monkeypatch.chdir(REPO_ROOT)
-    settings = fast_settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache", sample_folders=(KIT_DIR,))
+    teams = tmp_path / "teams.toml"  # the teams of the configuration, and one that neither writes nor reads the email
+    teams.write_text((REPO_ROOT / "config" / "teams.toml").read_text(encoding="utf-8") + OUTSIDE_TEAM, encoding="utf-8")
+    settings = fast_settings(
+        data_dir=tmp_path / "data", cache_dir=tmp_path / "cache", sample_folders=(KIT_DIR,), teams_config=teams
+    )
     server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=free_port(), log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + SLOW_MACHINE
     while not server.started:
         assert time.monotonic() < deadline, "the server did not start"
         time.sleep(0.05)
     base = f"http://127.0.0.1:{server.config.port}"
-    run_id = httpx.post(f"{base}/api/runs", data={"folder": "sample:kit", "cta_url": LINK}, timeout=60).json()
+    answer = httpx.post(f"{base}/api/runs", data={"folder": "sample:kit", "cta_url": LINK}, timeout=3 * SLOW_MACHINE)
+    run_id = answer.json()
     yield base, run_id["pack"]["run_id"]
     server.should_exit = True
     thread.join(10)
@@ -925,7 +995,8 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
     no requirement id, no id code gives a claim ("PP1", "KM2"), no "null" and no "undefined", also once every row and
     fold is opened; the review screen draws its draft, read-only for the team that approves its claims and not at all
     for a team that neither writes nor reads it. Each page is opened from a blank one, so that a page that only
-    changes its address's hash is still loaded afresh."""
+    changes its address's hash is still loaded afresh, and read once it has settled (`rendered`), never after a fixed
+    delay, so a busy machine only makes it slower."""
     from websockets.sync import client as sync_client  # noqa: PLC0415 - only this test talks to a browser
 
     chrome = find_chrome()
@@ -949,8 +1020,10 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
     )
     try:
         socket_url = devtools_page(port)
-        with sync_client.connect(socket_url, max_size=2**24, open_timeout=20) as devtools:
+        with sync_client.connect(socket_url, max_size=2**24, open_timeout=SLOW_MACHINE) as devtools:
             call = devtools_caller(devtools)
+            call("Page.enable")
+            call("Page.addScriptToEvaluateOnNewDocument", source=COUNT_REQUESTS)  # before each page's own scripts
             call("Emulation.setDeviceMetricsOverride", width=768, height=1000, deviceScaleFactor=1, mobile=False)
             for path in ["/", f"/#run={run_id}&folder=sample:kit", "/inbox", "/my-work", "/sources", "/signals"]:
                 for team in ("demand_generation", "product_marketing"):
@@ -959,24 +1032,35 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
                     call("Page.navigate", url=f"{base}{path}{joiner}team={team}")
                     width, inner, text = rendered(call)
                     assert width <= inner, (path, team, width)
-                    short = call("Runtime.evaluate", expression=TEAM_SHORT, returnByValue=True)["result"]["value"]
+                    short = evaluate(call, TEAM_SHORT)
                     assert short == {"demand_generation": ["DG", True], "product_marketing": ["PM", True]}[team], short
                     if "run=" in path and team == "demand_generation":  # the draft, its checks and the action
                         assert "Sentence 1" in text and "Approve and export" in text and "Checks" in text
                     if "run=" in path and team == "product_marketing":  # it approves the claims: read-only (FR-27)
                         assert "Read-only" in text and "You approve its claims" in text and "Sentence 1" in text
-                        result = call("Runtime.evaluate", expression=READ_ONLY, returnByValue=True)["result"]["value"]
+                        result = evaluate(call, READ_ONLY)
                         assert result == {"locked": True, "fits": True, "approve": False, "ask": 0}, result
-                    opened = call("Runtime.evaluate", expression=OPEN_ALL, returnByValue=True)["result"]["value"]
-                    twice = call("Runtime.evaluate", expression=SHARED_IDS, returnByValue=True)["result"]["value"]
+                    opened = evaluate(call, OPEN_ALL)
+                    twice = evaluate(call, SHARED_IDS)
                     assert twice == [], (path, team, twice)
                     for shown in (text, opened):
                         assert not REQUIREMENT_ID.search(shown) and not CLAIM_ID.search(shown), (path, team)
                         assert not {"null", "undefined", "NaN"} & set(re.findall(r"\w+", shown)), (path, team)
+            call("Page.navigate", url="about:blank")  # "Viewing as", by keyboard
+            call("Page.navigate", url=f"{base}/my-work#team=demand_generation")
+            rendered(call)
+            teams = len(httpx.get(f"{base}/api/teams", timeout=SLOW_MACHINE).json()["teams"])
+            assert evaluate(call, MENU_OPENED) == {"expanded": "true", "options": teams, "focused": "demand_generation"}
+            assert evaluate(call, MENU_CLOSED_BY_ESCAPE) == {"hidden": True, "focused": "view-as"}
+            assert evaluate(call, MENU_PICKS_THE_NEXT_TEAM) == "product_marketing"
+            _, _, text = rendered(call)  # the page reads its data again, for the team chosen
+            assert evaluate(call, TEAM_SHORT) == ["PM", True] and "team=product_marketing" in evaluate(
+                call, "location.hash"
+            )
             call("Page.navigate", url="about:blank")  # a team that neither writes nor reads the email
-            call("Page.navigate", url=f"{base}/#run={run_id}&folder=sample:kit&team=field_marketing")
+            call("Page.navigate", url=f"{base}/#run={run_id}&folder=sample:kit&team=outside")
             _, _, text = rendered(call)
-            assert "Field Marketing does not use" in text and "Sentence 1" not in text
+            assert "Outside team does not use" in text and "Sentence 1" not in text
             side_by_side = (
                 "(() => { const draft = document.getElementById('draft-panel').getBoundingClientRect();"
                 " const side = document.querySelector('.side').getBoundingClientRect();"
@@ -984,19 +1068,21 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
                 " return [side.left >= draft.right, document.documentElement.scrollWidth <= innerWidth,"
                 " tabs.scrollWidth <= tabs.clientWidth]; })()"
             )
-            for width in (
-                1280,
-                1440,
-            ):  # with the sidebar open: the draft and its checks side by side, its tabs on one line
+            # with the sidebar open: the draft and its checks side by side, and the draft's tabs on one line
+            for width in (1280, 1440):
                 call("Emulation.setDeviceMetricsOverride", width=width, height=1000, deviceScaleFactor=1, mobile=False)
                 call("Page.navigate", url="about:blank")
                 call("Page.navigate", url=f"{base}/#run={run_id}&folder=sample:kit&team=demand_generation")
                 rendered(call)
-                result = call("Runtime.evaluate", expression=side_by_side, returnByValue=True)["result"]["value"]
+                result = evaluate(call, side_by_side)
                 assert result == [True, True, True], width
     finally:
         browser.terminate()
-        browser.wait(10)
+        try:
+            browser.wait(SLOW_MACHINE)
+        except subprocess.TimeoutExpired:  # a browser that does not close in time is stopped
+            browser.kill()
+            browser.wait()
 
 
 # On the review screen: whether every part of the draft is read-only and shows all its text, whether Approve shows,
@@ -1016,6 +1102,27 @@ SHARED_IDS = (
     " return [...new Set(ids.filter((id, at) => ids.indexOf(id) !== at))]; })()"
 )
 
+
+# "Viewing as" by keyboard: open the list with the arrow down, close it with Escape, then choose the next team.
+def key(name: str) -> str:
+    return f"document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {{ key: '{name}', bubbles: true }}));"
+
+
+MENU_OPENED = (
+    "(() => { const button = document.getElementById('view-as'); button.focus();"
+    f" {key('ArrowDown')} const menu = document.getElementById('team-menu');"
+    " return { expanded: button.getAttribute('aria-expanded'), options: menu.querySelectorAll('[role=option]').length,"
+    " focused: document.activeElement.dataset.team }; })()"
+)
+MENU_CLOSED_BY_ESCAPE = (
+    f"(() => {{ {key('Escape')} return {{ hidden: document.getElementById('team-menu').hidden,"
+    " focused: document.activeElement.id }; })()"
+)
+MENU_PICKS_THE_NEXT_TEAM = (
+    f"(() => {{ document.getElementById('view-as').click(); {key('ArrowDown')}"
+    f" const team = document.activeElement.dataset.team; {key('Enter')} return team; }})()"
+)
+
 # The team's initials under the folded sidebar's switcher, and whether they show.
 TEAM_SHORT = (
     "(() => { const short = document.getElementById('team-short');"
@@ -1030,9 +1137,31 @@ OPEN_ALL = (
 )
 
 
+# Counts the page's requests still on their way. It runs before the page's own scripts, so it sees every request.
+COUNT_REQUESTS = (
+    "(() => { const original = window.fetch; window.__pending = 0;"
+    " window.fetch = (...args) => { window.__pending += 1;"
+    " return original(...args).finally(() => { window.__pending -= 1; }); }; })();"
+)
+
+# Where the page stands: whether it has settled (its own document loaded with its fonts, no request on its way, the
+# teams read, nothing loading on screen, and its content or the message that replaces it shown), and what it shows.
+SETTLED = (
+    "(() => { const content = document.getElementById('page-content');"
+    " const blocked = document.getElementById('shell-blocked'); const teams = document.getElementById('view-as');"
+    " const loading = document.querySelector('.skeleton')"
+    " || [...document.querySelectorAll('.spinner')].some((spinner) => spinner.getClientRects().length > 0);"
+    " const settled = location.href !== 'about:blank' && document.readyState === 'complete'"
+    " && document.fonts.status === 'loaded' && window.__pending === 0 && Boolean(teams) && !teams.disabled"
+    " && !loading && !(content && content.hidden && blocked && blocked.hidden);"
+    " return { settled, pending: window.__pending, width: document.documentElement.scrollWidth, inner: innerWidth,"
+    " text: document.body ? document.body.innerText : '' }; })()"
+)
+
+
 def devtools_page(port: int) -> str:
     """The DevTools address of the browser's first page, once it is listening."""
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + SLOW_MACHINE
     while time.monotonic() < deadline:
         try:
             targets = httpx.get(f"http://127.0.0.1:{port}/json", timeout=2).json()
@@ -1050,21 +1179,36 @@ def devtools_caller(devtools: Any) -> Any:
         number = next(counter)
         devtools.send(json.dumps({"id": number, "method": method, "params": params}))
         while True:
-            message = json.loads(devtools.recv(timeout=30))
+            message = json.loads(devtools.recv(timeout=SLOW_MACHINE))
             if message.get("id") == number:
                 return message.get("result", {})
 
     return call
 
 
+def evaluate(call: Any, expression: str) -> Any:
+    """What an expression gives in the page; one that throws fails the test with the page's own error."""
+    answer = call("Runtime.evaluate", expression=expression, returnByValue=True)
+    if "exceptionDetails" in answer:
+        raise AssertionError(
+            answer["exceptionDetails"].get("exception", {}).get("description", answer["exceptionDetails"])
+        )
+    return answer["result"].get("value")
+
+
 def rendered(call: Any) -> tuple[int, int, str]:
-    """The page's width, the window's and the text it shows, once its scripts have drawn it."""
-    expression = "[document.documentElement.scrollWidth, innerWidth, document.body.innerText]"
-    for _ in range(40):
-        time.sleep(0.25)
-        state = call("Runtime.evaluate", expression="document.readyState", returnByValue=True)
-        if state.get("result", {}).get("value") == "complete":
-            break
-    time.sleep(1.0)  # the API calls of the page, and the shell's
-    value = call("Runtime.evaluate", expression=expression, returnByValue=True)["result"]["value"]
-    return value[0], value[1], value[2]
+    """The page's width, the window's and the text it shows, once it has settled (`SETTLED`) and reads the same on
+    three looks in a row, a fifth of a second apart, so that a request answered just before a look, or a part fitted
+    on the next frame, has been drawn. A page that does not settle in time fails with where it stood."""
+    deadline = time.monotonic() + SLOW_MACHINE
+    seen, same, state = None, 0, {}
+    while time.monotonic() < deadline:
+        time.sleep(0.2)
+        state = call("Runtime.evaluate", expression=SETTLED, returnByValue=True).get("result", {}).get("value") or {}
+        now = (state["width"], state["inner"], state["text"]) if state.get("settled") else None
+        same = same + 1 if now is not None and now == seen else 0
+        seen = now
+        if same >= 2:
+            return now
+    shown = {key: value for key, value in state.items() if key != "text"} | {"text": state.get("text", "")[:300]}
+    raise AssertionError(f"the page did not settle in {SLOW_MACHINE} s: {shown}")
