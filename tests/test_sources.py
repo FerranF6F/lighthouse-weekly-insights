@@ -452,7 +452,8 @@ def test_fr28_the_rules_show_no_owner_and_their_own_note(page):
 def test_fr28_the_blog_post_shows_its_owner_from_config_and_why_its_freshness_is_unknown(page):  # D-41
     blog = entry(page, "blog_post")
 
-    assert (blog["owner"], blog["owner_team_name"], blog["owner_from"]) == ("Content", "Brand and Content", "config")
+    assert (blog["owner"], blog["owner_from"]) == ("Content", "config")
+    assert (blog["owner_team"], blog["owner_team_name"]) == ("", "")  # "Content" matches no team since D-42
     assert (blog["status"], blog["next_review"]) == ("unknown", None)
     assert blog["status_words"] == "Unknown: no review rhythm is stated or configured."
 
@@ -460,7 +461,7 @@ def test_fr28_the_blog_post_shows_its_owner_from_config_and_why_its_freshness_is
 def test_fr28_the_call_files_and_the_previous_email_show_their_configured_owners(page):
     owners = {source["role"]: (source["owner_team_name"], source["owner_from"]) for source in page["sources"]}
 
-    assert owners["call_export"] == owners["call_transcripts"] == ("Sales enablement", "config")
+    assert owners["call_export"] == owners["call_transcripts"] == ("Product Marketing", "config")  # D-42
     assert owners["previous_email"] == ("Demand Generation", "config")
     assert entry(page, "call_export")["status_words"] == "Overdue: its weekly review was due on 18 November 2026."
 

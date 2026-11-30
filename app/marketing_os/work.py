@@ -18,7 +18,6 @@ yet.
 from __future__ import annotations
 
 import datetime as dt
-from collections import Counter
 from typing import Any
 from urllib.parse import quote
 
@@ -39,7 +38,7 @@ SOURCE_NAMES = {  # a source by its kind, as the Sources page names it (the web 
 
 def my_work(team: Team, config: TeamsConfig, settings: Settings) -> dict[str, Any]:
     """What My work shows for this team (docs/design.md, "Wave 4: screens and API"): the email runs it has a part in,
-    each with its role, the team's own work first and each group newest first, and the claims that wait on its
+    each with its role, the team's own work first and each group newest first, and the sentences that wait on its
     decision. A team that does not write the email sees only the runs of the newest week: the week's runs, the "as
     of" date of the newest run."""
     everything = approvals.inbox(settings)  # read once: every request, for the counts, the roles and the dates
@@ -131,34 +130,40 @@ def _utc(moment: dt.datetime | None) -> str | None:
 
 
 def _waits(requests: list[ApprovalRequest], config: TeamsConfig) -> list[dict[str, Any]]:
-    """The approvals these requests wait on, counted by owner team, in the order first asked. The team's name says
-    whom they wait on; an owner placed by default keeps an entry of its own, with its name and the note, so it is
-    never hidden in another count."""
-    counts: Counter[tuple[str, str, str]] = Counter()
+    """The approvals these requests wait on, by owner team, in the order first asked. One approval is one decision on
+    one sentence, so they are counted in sentences (`sentence_count`), whatever number of claims a sentence carries.
+    The team's name says whom they wait on; an owner placed by default keeps an entry of its own, with its name and
+    the note, so it is never hidden in another count."""
+    groups: dict[tuple[str, str, str], list[ApprovalRequest]] = {}
     shown: dict[tuple[str, str, str], tuple[str, str]] = {}  # the team's name and the owner, as first asked
     for request in requests:
         team, note = _placed(request.owner_team, config)
         owner = request.owner_team.strip() if note else ""
         key = (team.id, owner.casefold(), note)  # owner names compared as the inbox compares them
-        counts[key] += 1
+        groups.setdefault(key, []).append(request)
         shown.setdefault(key, (team.name, owner))
-    return [
-        {
-            "team": key[0],
-            "team_name": shown[key][0],
-            "what": _counted(count, "approval") + _whose(shown[key][1], key[2]),
-            "count": count,
-        }
-        for key, count in counts.items()
-    ]
+    entries = []
+    for key, asked in groups.items():
+        count = sentence_count(asked)
+        what = _counted(count, "approval") + _whose(shown[key][1], key[2])
+        entries.append({"team": key[0], "team_name": shown[key][0], "what": what, "count": count})
+    return entries
+
+
+def sentence_count(requests: list[ApprovalRequest]) -> int:
+    """How many sentences these requests ask about: one per run, sentence and owner, the way the inbox groups its
+    cards. One sentence can carry two claims, a product fact code found and the second read's flag on the whole
+    sentence, and its owner decides them together, so what waits on a team is counted in sentences."""
+    return len({(request.run_id, request.sentence, request.owner_team) for request in requests})
 
 
 def _for_you(team: Team, waiting: list[ApprovalRequest], config: TeamsConfig) -> list[dict[str, Any]]:
-    """The claims that wait on this team's decision, in the order first asked, one entry per owner name, each linked
-    to the inbox filtered by that name. The inbox keeps a request whose owner contains the name, ignoring case
-    (`approvals.of_owners`), so each entry is counted by that same function: its count is what its link opens. A name
-    that contains another of the team's names ("PMM, hotels" and "PMM") is left to that one's entry, so no claim
-    is counted twice. The inbox cannot show only the claims whose owner is not named: their entry says so."""
+    """The sentences that wait on this team's decision, in the order first asked, one entry per owner name, each
+    linked to the inbox filtered by that name. The inbox keeps a request whose owner contains the name, ignoring case
+    (`approvals.of_owners`), so each entry counts the sentences of what that same function keeps: its count is the
+    cards its link opens. A name that contains another of the team's names ("PMM, hotels" and "PMM") is left to that
+    one's entry, so no sentence is counted twice. The inbox cannot show only the sentences whose owner is not named:
+    their entry says so."""
     names: dict[str, tuple[str, str]] = {}  # comparison form -> the name as first asked, and its note
     for request in waiting:
         placed, note = _placed(request.owner_team, config)
@@ -170,13 +175,13 @@ def _for_you(team: Team, waiting: list[ApprovalRequest], config: TeamsConfig) ->
         if any(other and other != key and other in key for other in names):
             continue  # counted in the entry of the shorter name it contains
         if name:
-            count = len(approvals.of_owners(waiting, [name]))
-            words = f"{_counted(count, 'claim')} to approve{_whose(name, note)}"
+            count = sentence_count(approvals.of_owners(waiting, [name]))
+            words = f"{_counted(count, 'sentence')} to approve{_whose(name, note)}"
             link = f"/inbox#owner={quote(name, safe='')}"
         else:
-            count = sum(not request.owner_team.strip() for request in waiting)
+            count = sentence_count([request for request in waiting if not request.owner_team.strip()])
             listed = "it" if count == 1 else "them"
-            words = f"{_counted(count, 'claim')} to approve ({note}): the inbox shows {listed} among every owner's"
+            words = f"{_counted(count, 'sentence')} to approve ({note}): the inbox shows {listed} among every owner's"
             words += " requests"
             link = "/inbox"
         entries.append({"kind": "approval", "count": count, "words": words, "link": link})

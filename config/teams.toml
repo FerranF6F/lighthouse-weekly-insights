@@ -1,5 +1,7 @@
 # Teams of the Marketing OS: which apps each team sees, which owner names map to it, and where signals go.
 # In production this comes from Google Workspace groups and single sign-on (D-05).
+# Two teams take part (D-42): Demand Generation owns the email; Product Marketing approves its claims, owns the brief
+# and runs sales enablement, so the call files' owner "Sales enablement" maps to it.
 
 [[team]]
 id = "demand_generation"
@@ -10,32 +12,8 @@ apps = ["my_work", "weekly_email", "sources", "signals"]
 [[team]]
 id = "product_marketing"
 name = "Product Marketing"
-owner_names = ["PMM", "Product Marketing"]
+owner_names = ["PMM", "Product Marketing", "Sales enablement"]
 apps = ["my_work", "approvals", "sources", "signals"]
-
-[[team]]
-id = "sales_enablement"
-name = "Sales enablement"
-owner_names = ["Sales enablement"]
-apps = ["my_work", "sources", "signals"]
-
-[[team]]
-id = "brand_content"
-name = "Brand and Content"
-owner_names = ["Brand", "Content"]
-apps = ["my_work", "sources", "signals"]
-
-[[team]]
-id = "hospitality_research"
-name = "Hospitality Research"
-owner_names = ["Hospitality Research"]
-apps = ["my_work", "sources", "signals"]
-
-[[team]]
-id = "field_marketing"
-name = "Field Marketing"
-owner_names = ["Field Marketing"]
-apps = ["my_work", "sources", "signals"]
 
 [apps.weekly_email]
 name = "Weekly Insights"
@@ -47,7 +25,7 @@ owner = "demand_generation"
 source_overdue = "source_owner"
 product_fact_not_in_brief = "brief_owner"
 field_contradiction = "brief_owner"
-rep_issue = "sales_enablement"
-outdated_answers = "sales_enablement"
+rep_issue = "product_marketing"
+outdated_answers = "product_marketing"
 action_request = "app_owner"
 source_without_owner = "app_owner"
