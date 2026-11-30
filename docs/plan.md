@@ -8,7 +8,8 @@ Every task names the requirements of `docs/spec.md` it implements. A coder's bri
 of those requirements, the constitution and the contracts.
 
 Status: spec approved (2026-11-27); waves 0, 1 and 2 built and approved by the user (2026-11-28); wave 3 built,
-attacked, fixed and approved by the user, with W4.3 done early (2026-11-29, D-36, D-37).
+attacked, fixed and approved by the user, with W4.3 done early (2026-11-29, D-36, D-37); wave 4 built, reviewed against
+the case (D-41), restyled (D-38) and approved by the user (2026-11-30).
 
 ## Calendar
 
