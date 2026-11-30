@@ -543,6 +543,13 @@ function needsApprovals() {
   return checks.some((check) => check.status === "amber" || check.request);
 }
 
+// A step that can be opened: one the run has reached, and the approvals step once a sentence was sent, so a
+// rejection's note can be read there while the run is back at its draft. It only shows; it changes nothing.
+function reachable(step) {
+  const sent = ((state.checks && state.checks.checks) || []).some((check) => check.request);
+  return step <= stepOfRun() || (step === 3 && sent);
+}
+
 function stepAfter(step) {
   if (step === 1) return state.pack && state.pack.draft ? 2 : 0;
   if (step === 2) return needsApprovals() ? 3 : 4;
@@ -609,7 +616,7 @@ function drawSteps() {
     const done = step < now || (step === 4 && approved);
     const skipped = step === 3 && Boolean(state.pack && state.pack.draft) && !needsApprovals();
     return el("li", { class: done || skipped ? "step-done" : null },
-      el("button", { type: "button", class: "step-button", "aria-current": step === state.step ? "step" : null, disabled: step > now, onclick: () => goStep(step) },
+      el("button", { type: "button", class: "step-button", "aria-current": step === state.step ? "step" : null, disabled: !reachable(step), onclick: () => goStep(step) },
         el("span", { class: "step-mark", "aria-hidden": "true" }, done || skipped ? icon("check") : String(step)), el("span", {}, name),
         done ? el("span", { class: "visually-hidden" }, ", done") : skipped ? el("span", { class: "visually-hidden" }, ", not needed") : null));
   }));
@@ -654,7 +661,7 @@ async function moveOn() {
 
 // A move the bar or Back and Next ask for, kept in the address so a reload opens the same step.
 function goStep(step) {
-  if (!step || step > stepOfRun()) return;
+  if (!step || !reachable(step)) return;
   writeHash({ step: String(step) });
   showStep(step);
   window.scrollTo({ top: 0 });
@@ -699,7 +706,7 @@ function showScreen(data) {
   selectTab($("tab-draft"));
   applyReading();
   const asked = Number(hashParams().get("step"));
-  showStep(asked >= 1 && asked <= stepOfRun() ? asked : stepOfRun());  // the step the address names, if the run is there
+  showStep(asked >= 1 && reachable(asked) ? asked : stepOfRun());  // the step the address names, if it can be opened
   if (pack.approved_at) loadExport();
   if (hashParams().get("earlier")) markEarlier(pack.run_id);
   if (kept) {  // the checks above are the generated draft's: check the owner's edits instead
@@ -875,7 +882,7 @@ function renderChecks(checks) {
   drawApprove();
   fill($("approve-reasons"), ...reasonItems(checks));
   fill($("final-reasons"), ...reasonItems(checks));
-  if (state.pack && !state.pack.approved_at && state.step > stepOfRun()) showStep(stepOfRun());  // an edit sent it back
+  if (state.pack && !state.pack.approved_at && !reachable(state.step)) showStep(stepOfRun());  // an edit sent it back
   else drawSteps();
 }
 
@@ -1237,14 +1244,14 @@ function drawEmails(data) {
 function emailRows(email) {
   const status = email.approved
     ? el("div", {}, chip("work", "approved"), el("div", { class: "small muted" }, `${formatTime(email.approved_at)}${email.approved_by ? ` · by ${email.approved_by}` : ""}`))
-    : chip("work", "no_draft", "Not approved");
+    : chip("request", "closed", "Not approved");
   const open = el("a", { class: "action", href: withTeam(`${email.link}${email.approved ? "&step=4" : ""}`) }, "Open", el("span", { class: "visually-hidden" }, ` the email of the week of ${formatDate(email.week)}`), icon("arrow"));
   const cells = [el("div", { class: "small muted" }, email.subject || "No draft"), email.audience || el("span", { class: "muted" }, "Not named"), email.subject || "", status, open];
   const week = `Week of ${formatDate(email.week, true)}`;
   if (!email.earlier.length) return [el("tr", {}, el("td", {}, el("b", {}, week)), cells.slice(1).map((cell) => el("td", {}, cell)))];
   const [row, detail] = rowThatOpens(week, [el("div", { class: "small muted" }, `Earlier versions (${email.earlier.length})`), ...cells.slice(1)],
     el("ul", { class: "earlier-list plain-list" }, email.earlier.map((item) => el("li", { class: "row" },
-      item.approved ? chip("work", "approved", "Approved") : chip("work", "no_draft", "Not approved"),
+      item.approved ? chip("work", "approved", "Approved") : chip("request", "closed", "Not approved"),
       el("span", {}, item.subject || "No draft"), el("span", { class: "small muted" }, item.words),
       el("a", { class: "action small", href: withTeam(`${item.link}${item.approved ? "&step=4" : ""}&earlier=1`) }, "Open", el("span", { class: "visually-hidden" }, " this earlier version, read-only"), icon("arrow"))))), 5);
   return [row, detail];
@@ -1363,7 +1370,7 @@ window.addEventListener("hashchange", () => {
   if (!runId) { if (params.get("new")) { if (state.pack || $("start").hidden) showStart(); } else showList(); return; }
   if (state.pack && runId === state.pack.run_id) {  // the same run: the step the address names, if the run is there
     const asked = Number(params.get("step"));
-    if (asked && asked !== state.step && asked <= stepOfRun()) showStep(asked);
+    if (asked && asked !== state.step && reachable(asked)) showStep(asked);
     return;
   }
   if (state.reading) { state.reading = null; applyReading(); }  // whether the team may read the new run is asked again

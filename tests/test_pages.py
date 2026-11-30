@@ -924,7 +924,8 @@ def test_fr22_the_email_app_is_a_wizard_of_four_steps_from_the_run_s_state(clien
     script = page_script(page)
 
     assert '<nav class="steps" id="steps" aria-label="Steps of this week\'s email" hidden>' in page
-    assert '"aria-current": step === state.step ? "step" : null, disabled: step > now' in script  # a done step opens
+    assert '"aria-current": step === state.step ? "step" : null, disabled: !reachable(step)' in script  # done ones open
+    assert "return step <= stepOfRun() || (step === 3 && sent);" in script  # and the approvals, once something is sent
     steps = ('[1, "Files", "step-files"]', '[2, "Draft & checks", "step-draft"]', '[3, "Approvals", "step-approvals"]')
     assert all(step in script for step in (*steps, '[4, "Approve & export", "step-export"]'))
     assert "for (const [step, , id] of STEPS) $(id).hidden = step !== state.step;" in script  # only the current one
@@ -933,7 +934,7 @@ def test_fr22_the_email_app_is_a_wizard_of_four_steps_from_the_run_s_state(clien
     assert "if (step === 2) return needsApprovals() ? 3 : 4;" in script  # step 3 is skipped when nothing is amber
     assert '$("step-next").disabled = !next || next > now;' in script  # Next only as far as the run has come
     assert "const locked = reading || Boolean(state.pack && state.pack.approved_at);" in script  # an approved draft
-    assert "if (!step || step > stepOfRun()) return;" in script and "writeHash({ step: String(step) });" in script
+    assert "if (!step || !reachable(step)) return;" in script and "writeHash({ step: String(step) });" in script
     assert page.index('id="step-export"') < page.index('id="approve"')  # approval belongs to the last step
 
 
