@@ -194,9 +194,31 @@ def test_fr27_after_an_ask_pmm_demand_generation_sees_the_draft_waiting_on_pmm(c
             {"team": "product_marketing", "team_name": "Product Marketing", "what": "1 approval", "count": 1}
         ],
         "updated_at": item["updated_at"],
+        "draft_ready_at": STARTED.isoformat(),
+        "approved_at": None,
         "link": "/#run=run-1",
         "role": "owner",  # the team works on the app
         "role_words": "",
+    }
+
+
+def test_fr27_each_item_says_when_its_draft_was_ready_and_when_it_was_approved(client, settings):
+    store_run(settings, "run-no-draft", minutes=0, error="The model could not be reached, so there is no draft.")
+    ready = store_run(settings, "run-ready", minutes=10)
+    an_hour_east = dt.timezone(dt.timedelta(hours=1))  # a time stored with another offset is still given in UTC
+    ready_at = dt.datetime(2026, 11, 27, 10, 10, tzinfo=an_hour_east)
+    runs.save_pack(
+        ready.model_copy(update={"run": ready.run.model_copy(update={"draft_ready_at": ready_at})}), settings
+    )
+    store_run(settings, "run-approved", minutes=20)
+    runs.record_approval("run-approved", [], dt.datetime(2026, 11, 27, 10, 30, tzinfo=dt.UTC), settings)
+
+    times = {item["run_id"]: (item["draft_ready_at"], item["approved_at"]) for item in my_work(client)["items"]}
+
+    assert times == {
+        "run-no-draft": (None, None),
+        "run-ready": ("2026-11-27T09:10:00+00:00", None),
+        "run-approved": ("2026-11-27T09:20:00+00:00", "2026-11-27T10:30:00+00:00"),
     }
 
 
