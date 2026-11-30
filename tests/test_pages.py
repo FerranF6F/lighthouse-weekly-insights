@@ -973,7 +973,8 @@ def test_fr33_moving_on_from_the_draft_has_the_changed_sentences_read_first(clie
     assert "goStep(target || stepAfter(state.step));" in script
     assert "state.step === 2 && state.checks && state.checks.changed" in script
     assert "/api/runs/${encodeURIComponent(state.pack.run_id)}/read`, state.texts" in script
-    assert "if (stepOfRun() <= 2) {" in script  # a new claim keeps the owner on the draft, with it in view
+    assert "if ([...amberIds(data.checks)].some((id) => !before.has(id))) {" in script  # only a claim the read found
+    assert "if (stepOfRun() <= 2) {" not in script  # keeps the owner on the draft: earlier ones do not stop the bar
 
 
 def test_fr30_a_rejection_s_note_shows_in_the_draft_and_the_approvals_step_and_is_asked_in_the_inbox(client):

@@ -637,16 +637,23 @@ function showStep(step) {
   if (step === 4) drawFinal();
 }
 
-// Next, or a later step in the bar. From the draft, sentences the AI has not read yet are read first (D-45): a new
-// claim keeps the owner on the draft with it in view; a read that cannot run says so and stays.
+// The ids of a checks view's claims that need approval.
+function amberIds(checks) {
+  return new Set(((checks && checks.checks) || []).filter((check) => check.status === "amber").map((check) => check.id));
+}
+
+// Next, or a later step in the bar. From the draft, sentences the AI has not read yet are read first (D-45): a claim
+// the read found keeps the owner on the draft with it in view; a read that cannot run says so and stays. Otherwise
+// the move goes on, to any step the bar can open.
 async function moveOn(target) {
   if (state.step === 2 && state.checks && state.checks.changed && !state.reading && state.pack && !state.pack.approved_at) {
     setBusy(true);
     setStatus("checks-status", "The AI is reading your changed sentences…");
+    const before = amberIds(state.checks);
     try {
       const data = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/read`, state.texts);
       renderChecks(data.checks);
-      if (stepOfRun() <= 2) { setStatus("checks-status", "The AI read your changes and found something to look at: see the checks.", true); return; }
+      if ([...amberIds(data.checks)].some((id) => !before.has(id))) { setStatus("checks-status", "The AI read your changes and found something to look at: see the checks.", true); return; }
       setStatus("checks-status", "");
     } catch (error) {
       if (error.data && error.data.checks) renderChecks(error.data.checks);
