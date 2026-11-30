@@ -3,9 +3,11 @@ and what waits on the team itself.
 
 A team that sees the email app gets its latest runs, newest first, each with where it stands: no draft, draft ready,
 waiting on other teams' approvals, or approved. The teams that approve a run's claims or own a source it reads see
-the runs of the newest week too, read-only, with the reason in plain words, so they learn of the week's email while
-it is still a draft, before it goes out (D-41); each item's `role` tells these apart. Past weeks stay with the team
-that writes the email.
+the runs of the newest week too, with the reason in plain words, so they learn of the week's email while it is still a
+draft, before it goes out (D-41); each item's `role` tells these apart. Each item leads to the team's own page, never
+into an app the team does not use (D-48): the run for the team that writes it, the run's requests in the approvals
+inbox for a team that approves its claims, the source it owns on the Sources page for a source's owner. Past weeks
+stay with the team that writes the email.
 
 A request waits on its owner while it is pending and its run is not approved (`approvals.waiting`), the rule the inbox
 lists by, so My work and the inbox always count the same. A request names its owner as the week's brief does ("PMM,
@@ -50,7 +52,8 @@ def my_work(team: Team, config: TeamsConfig, settings: Settings) -> dict[str, An
         asked = [request for request in everything if request.run_id == pack.run.run_id]
         role, why = _role(team, pack, asked, config)
         if role == "owner" or (role and pack.run.as_of == week):
-            items.append({**_item(pack, asked, waiting, config), "role": role, "role_words": why})
+            item = _item(pack, asked, waiting, config)
+            items.append({**item, "role": role, "role_words": why, "link": _link(role, team, pack, config)})
     # With one app a team is owner of every run or of none; the sort orders the list once a second app mixes roles.
     items.sort(key=lambda item: item["role"] != "owner")  # stable: owner items first, each group still newest first
     return {"team": {"id": team.id, "name": team.name}, "items": items, "for_you": _for_you(team, waiting, config)}
@@ -76,6 +79,19 @@ def _role(team: Team, pack: ReviewPack, asked: list[ApprovalRequest], config: Te
         return "", ""
     words = " and ".join(reasons)
     return "approver" if approves else "source_owner", words[0].upper() + words[1:]
+
+
+def _link(role: str, team: Team, pack: ReviewPack, config: TeamsConfig) -> str:
+    """Where a team's item leads, by its role: its own page, never an app it does not use (D-48). The run, for the
+    team that writes it; the run's requests in the approvals inbox, for a team that approves its claims; the first
+    source of the run it owns, on the Sources page, for a source's owner."""
+    run = quote(pack.run.run_id, safe="")
+    if role == "approver":
+        return f"/inbox#run={run}"
+    if role == "source_owner":
+        owned = next((source.file_name for source in pack.sources if _owns(team, source.owner, config)), "")
+        return f"/sources#file={quote(owned, safe='')}" if owned else "/sources"
+    return f"/#run={run}"
 
 
 def _source_name(role: AssetRole) -> str:

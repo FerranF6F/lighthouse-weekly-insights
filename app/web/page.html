@@ -137,15 +137,13 @@
   .reasons li { display: flex; gap: 8px; align-items: flex-start; }
   .reasons svg { width: 16px; height: 16px; margin-top: 2px; flex: none; color: var(--red-ink); }
   .reasons li.ok svg { color: var(--green-ink); }
-  .inbox-link { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; padding: var(--space-2) var(--space-4); border-top: 1px solid var(--stroke); margin: 0; }
-  /* a run read by a team that approves its claims or owns a source it reads: nothing that changes it is shown */
+  /* an earlier version of the week's email (D-44): nothing that changes it is shown */
   .reading-note { display: flex; gap: 8px; align-items: flex-start; margin-bottom: var(--space-3); color: var(--ink-mid); }
   .reading-note svg { width: 18px; height: 18px; flex: none; margin-top: 2px; }
   body.reading #new-run, body.reading #edit-hint, body.reading #approve-box, body.reading #approve-reasons,
   body.reading #rerun, body.reading .angle-line details, body.reading .finding-actions .button { display: none; }
   /* an approved run no longer changes: its steps show what it was, nothing that edits it */
   body.approved #edit-hint, body.approved #rerun, body.approved .angle-line details, body.approved .finding-actions .button { display: none; }
-  .inbox-link svg { width: 14px; height: 14px; }
   /* the checks by group: a row that opens, with how many findings it holds (or checks, when all pass) */
   .check-group { border-top: 1px solid var(--stroke); }
   .check-group > summary { display: flex; align-items: center; gap: 8px; padding: 11px var(--space-4); }
@@ -206,7 +204,6 @@
 <header class="shell" id="shell"></header>
 <main id="main" tabindex="-1">
 <div class="page">
-  <div id="shell-blocked" hidden></div>
   <div id="page-content">
     <div class="page-head">
       <div><h1 id="page-title">Weekly Insights</h1><p class="meta" id="run-meta"></p></div>
@@ -343,7 +340,6 @@
                 <div class="status-line" id="checks-status" role="status" aria-live="polite"></div>
               </div>
               <div class="findings" id="checks"></div>
-              <p class="inbox-link"><span id="inbox-icon"></span><a href="/inbox" target="_blank" rel="noopener">Approvals inbox</a>&nbsp;(new tab)</p>
             </section>
           </aside>
         </div>
@@ -1225,7 +1221,7 @@ async function loadEmails() {
   } catch (error) {
     fill($("emails"), errorState({ title: "The emails could not be loaded", text: error.message, retry: loadEmails }));
   }
-  const open = ((await work) || { items: [] }).items.find((item) => !readOnlyItem(item) && item.status !== "approved");
+  const open = ((await work) || { items: [] }).items.find((item) => item.role === "owner" && item.status !== "approved");
   if (open && !$("emails-view").hidden) {
     fill($("in-progress"), callout("warning", `${open.title} is in progress:`, open.status_words,
       el("a", { class: "action", href: withTeam(open.link) }, "Continue", icon("arrow"))));
@@ -1317,45 +1313,25 @@ async function reopen() {
   }
 }
 
-// ------------------------------------------------------------------ read-only, for the teams that only read it
+// ------------------------------------------------------------------ read-only
 
-// A team that approves the email's claims or owns a source it reads opens the week's run from My work, read-only
-// (FR-27): the run the address names, when My work lists it for that team. The page then shows nothing that changes
-// the run (no edit, no other angle, no Ask, no approval), and says why the team sees it and who writes it.
-async function readsRun(team) {
-  const runId = hashParams().get("run");
-  if (!runId) return false;
-  const work = await api("GET", `/api/my-work?team=${encodeURIComponent(team.id)}`);
-  const item = (work.items || []).find((entry) => entry.run_id === runId && readOnlyItem(entry));
-  if (!item || shell.team !== team) return false;
-  const writers = shell.teams.filter((other) => other.apps.includes("weekly_email")).map((other) => other.name);
-  state.reading = { why: item.role_words || "", writers: writers.length ? `Written and sent by ${writers.join(", ")}.` : "" };
-  applyReading();
-  return true;
-}
-
+// An earlier version (`markEarlier`) shows nothing that changes the run (no edit, no other angle, no Ask, no
+// approval) and says why; an approved run keeps its draft as approved.
 function applyReading() {
   const reading = Boolean(state.reading);
   document.body.classList.toggle("reading", reading);
   fill($("reading"), reading ? [icon("lock"), el("span", {}, el("b", {}, "Read-only"), state.reading.why ? ` · ${state.reading.why}` : "",
     state.reading.writers ? el("span", { class: "muted" }, ` · ${state.reading.writers}`) : null)] : null);
   $("reading").hidden = !reading;
-  // A team that only reads, and an approved run, whose draft no longer changes: nothing in the draft can be edited.
+  // An earlier version, and an approved run, whose draft no longer changes: nothing in the draft can be edited.
   const locked = reading || Boolean(state.pack && state.pack.approved_at);
   document.querySelectorAll("#draft textarea").forEach((input) => { input.readOnly = locked; });
   if (locked) document.querySelectorAll("#assets select, .angle input").forEach((input) => { input.disabled = true; });
-  // The draft may have been drawn while the page was hidden, waiting to know whether the team may read it: fit each
-  // part to its text once the page shows, which is just after this.
+  // The draft may have been drawn before this: fit each part to its text again once the page has laid it out.
   requestAnimationFrame(() => document.querySelectorAll("#draft textarea").forEach(fit));
 }
 
-// A team that writes the email, chosen after one that only read it, gets every action back.
-function writesRun(team) {
-  if (state.reading && (!team || team.apps.includes("weekly_email"))) { state.reading = null; applyReading(); reopen(); }
-}
-
-startShell({ app: "weekly_email", title: "Weekly Insights", reads: readsRun, onTeam: writesRun });
-fill($("inbox-icon"), icon("external"));
+startShell({ app: "weekly_email", title: "Weekly Insights" });
 setUpTabs(document.querySelector(".tabs"));
 $("new-run").addEventListener("click", askNewWeek);
 $("add-files").addEventListener("click", () => $("files").click());
@@ -1388,8 +1364,7 @@ window.addEventListener("hashchange", () => {
     if (asked && asked !== state.step && reachable(asked)) showStep(asked);
     return;
   }
-  if (state.reading) { state.reading = null; applyReading(); }  // whether the team may read the new run is asked again
-  if (shell.team) guard();
+  if (state.reading) { state.reading = null; applyReading(); }  // an earlier version's lock goes with it
   reopen();
 });
 loadSetup().catch((error) => setStatus("status", error.message, true)).then(reopen);

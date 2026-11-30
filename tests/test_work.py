@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -321,7 +321,7 @@ def test_fr27_a_team_the_configuration_does_not_give_the_email_app_does_not_see_
 # ---------------------------------------------------------------- My work: read-only, for approvers and source owners
 
 
-def test_fr27_pmm_sees_the_run_read_only_as_an_approver_after_an_ask(client, settings):
+def test_fr27_pmm_sees_the_run_as_an_approver_after_an_ask_and_its_item_leads_to_its_inbox(client, settings):
     store_run(settings)
     ask(settings, BRIEF_OWNER)
 
@@ -329,7 +329,8 @@ def test_fr27_pmm_sees_the_run_read_only_as_an_approver_after_an_ask(client, set
     (item,) = my_work(client, "product_marketing")["items"]
 
     assert (item["role"], item["role_words"]) == ("approver", "You approve its claims")
-    assert {**item, "role": "owner", "role_words": ""} == owners  # the same run and link: only the role differs
+    assert item["link"] == "/inbox#run=run-1" and owners["link"] == "/#run=run-1"  # never into the email app (D-48)
+    assert {**item, "role": "owner", "role_words": "", "link": owners["link"]} == owners  # the same run otherwise
 
 
 def test_fr27_an_amber_claim_shows_the_run_to_its_approver_before_anyone_asks(client, settings):
@@ -350,10 +351,13 @@ def test_fr27_an_approver_still_sees_the_run_after_deciding_and_after_approval(c
     assert (item["status"], item["role"]) == ("approved", "approver")
 
 
-def test_fr27_the_owner_of_a_source_the_run_reads_sees_it_read_only(client, settings):
-    store_run(settings, sources=KIT_OWNERS)
+def test_fr27_the_owner_of_a_source_the_run_reads_sees_it_and_its_item_leads_to_that_source(client, settings):
+    stored = store_run(settings, sources=KIT_OWNERS)
 
     (pmm,) = my_work(client, "product_marketing")["items"]
+
+    brief = next(source.file_name for source in stored.sources if source.role is AssetRole.BRIEF)
+    assert pmm["link"] == f"/sources#file={quote(brief, safe='')}"  # its first source the run reads, in view (D-48)
 
     assert (pmm["role"], pmm["role_words"]) == (
         "source_owner",

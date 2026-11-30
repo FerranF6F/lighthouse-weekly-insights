@@ -1076,11 +1076,10 @@ class Links(HTMLParser):
             self.links.append(dict(attrs))
 
 
-def test_fr30_the_review_page_opens_the_inbox_in_another_tab(client):
-    (link,) = [link for link in Links(client.get("/").text).links if link.get("href") == "/inbox"]
+def test_fr27_the_review_page_links_to_no_app_its_team_does_not_use(client):
+    links = [link.get("href") for link in Links(client.get("/").text).links]
 
-    assert link.get("target") == "_blank"  # the review tab, with the owner's edits, stays open
-    assert "noopener" in (link.get("rel") or "").split()
+    assert "/inbox" not in links  # the team that writes the email does not use Approvals (D-48)
 
 
 def test_fr30_the_review_tab_checks_again_when_shown_and_keeps_edits_by_run_and_draft(client):

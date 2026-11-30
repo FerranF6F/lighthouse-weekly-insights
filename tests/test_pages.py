@@ -459,7 +459,7 @@ def test_fr27_the_sidebar_lists_the_team_s_apps_with_icons_names_and_counts():
 
     assert all(app["icon"] in js_icons() for app in js_data("APPS"))
     assert (
-        'el("nav", { class: "shell-nav", "aria-label": "Apps" }' in common
+        'el("nav", { class: "shell-nav", "aria-label": "Pages", id: "shell-apps" })' in common
         and '"aria-current": app.id === shell.app' in common
     )
     assert "title: appName(app.id)" in common and 'el("span", { class: "nav-label" }, appName(app.id))' in common
@@ -470,6 +470,27 @@ def test_fr27_the_sidebar_lists_the_team_s_apps_with_icons_names_and_counts():
         and "--shell-width: 60px;" in css.split("@media (max-width: 1023px)")[1]
     )
     assert "background: var(--card); border-right: 1px solid var(--stroke);" in css  # a calm surface, a hairline
+
+
+def test_fr27_the_sidebar_shows_my_work_then_the_team_s_apps_then_the_pages_every_app_shares():
+    common, css = (WEB / "common.js").read_text(encoding="utf-8"), (WEB / "common.css").read_text(encoding="utf-8")
+    groups = {app["id"]: app["group"] for app in js_data("APPS")}
+
+    assert list(groups) == ["my_work", "weekly_email", "approvals", "sources", "signals"]
+    assert groups == {
+        "my_work": "",
+        "weekly_email": "apps",
+        "approvals": "apps",
+        "sources": "shared",
+        "signals": "shared",
+    }
+    labels = js_data("GROUPS")
+    assert labels == {"": "", "apps": "Your apps", "shared": "Shared"}  # quiet words in sentence case (D-38)
+    assert all(label[:1].isupper() and label[1:] == label[1:].lower() for label in labels.values() if label)
+    assert 'label ? el("p", { class: "nav-group-label", id }, label) : null' in common
+    assert 'el("ul", { "aria-labelledby": label ? id : null }, pages.map(link))' in common  # each group is named
+    label_rule = re.search(r"\.nav-group-label \{([^}]*)\}", css).group(1)
+    assert "font-size: 12.5px" in label_rule and "color: var(--muted)" in label_rule and "uppercase" not in css
 
 
 def test_nfr07_the_page_and_the_server_word_a_check_status_the_same():
@@ -598,7 +619,8 @@ def test_nfr07_every_page_wears_the_shell_and_works_by_keyboard(client, path):
 
     assert '<html lang="en">' in page and 'name="viewport"' in page
     assert '<link rel="stylesheet" href="/brand.css">' in page and '<script src="/assets/common.js"></script>' in page
-    assert '<header class="shell" id="shell"></header>' in page and 'id="shell-blocked"' in page
+    assert '<header class="shell" id="shell"></header>' in page and 'id="page-content"' in page
+    assert "shell-blocked" not in page  # no page that says a team does not use an app: it lands on its My work
     assert 'startShell({ app: "' in page and f'title: "{PAGES[path]}"' in page
     assert ("a", {"class": "skip-link", "href": "#main"}) in tags and ("main", {"id": "main", "tabindex": "-1"}) in tags
     labelled = {attrs.get("for") for tag, attrs in tags if tag == "label"}
@@ -627,36 +649,45 @@ def test_fr27_my_work_is_a_task_list_from_its_api(client):
     assert 'chip("work", item.status)' in script  # the status from the shared table
 
 
-def test_fr27_my_work_lists_the_runs_a_team_only_reads_after_its_own_quieter_and_says_why(client):
+def test_fr27_my_work_lists_another_team_s_work_after_its_own_and_leads_to_the_team_s_own_page(client):
     script = page_script(client.get("/my-work").text)
     page = client.get("/my-work").text
 
-    assert (
-        "...rows.filter((row) => !readOnlyItem(row.latest)), ...rows.filter((row) => readOnlyItem(row.latest))"
-        in script
-    )
-    assert 'reader && item.role_words ? el("div", { class: "reason" }, item.role_words) : null' in script  # as sent
-    assert '"View", el("span", { class: "visually-hidden" }, " read-only")' in script  # opens the review read-only
-    assert ".work-item.reader .what { color: var(--ink-mid); }" in page  # quieter than the team's own
+    assert "...rows.filter((row) => !sharedItem(row.latest)), ...rows.filter((row) => sharedItem(row.latest))" in script
+    assert 'shared && item.role_words ? el("div", { class: "reason" }, item.role_words) : null' in script  # as sent
+    assert 'const SHARED_ACTIONS = { approver: "Open in Approvals", source_owner: "Open in Sources" };' in script
+    assert "href: withTeam(item.link) }, SHARED_ACTIONS[item.role]" in script  # the server's link, by role
+    assert "read-only" not in script  # nothing opens another team's app read-only (D-48)
+    assert ".work-item.shared .what { color: var(--ink-mid); }" in page  # quieter than the team's own
 
 
-def test_fr27_the_review_opens_read_only_for_a_team_my_work_lists_the_run_for(client):
+def test_fr27_switching_team_opens_its_my_work_and_a_team_never_enters_an_app_it_does_not_use(client):
     page = client.get("/").text
     script = page_script(page)
     common = (WEB / "common.js").read_text(encoding="utf-8")
 
-    assert 'startShell({ app: "weekly_email", title: "Weekly Insights", reads: readsRun' in script
-    assert "entry.run_id === runId && readOnlyItem(entry)" in script  # only a run My work lists for the team
-    assert "why: item.role_words" in script  # why the team sees it, in the server's words
+    assert "if (!shell.team || id !== shell.team.id) switchTeam(id);" in common  # "Viewing as"...
+    assert ") switchTeam(wanted);" in common  # ...or the address
+    assert 'if (shell.app === "my_work") { chooseTeam(id); return; }' in common  # My work reads the team's data
+    assert "location.assign(`/my-work#${new URLSearchParams({ team: id })}`);" in common  # any other page opens it
+    assert 'const allowed = shell.app === "my_work" || shell.team.apps.includes(shell.app);' in common
+    assert "location.replace(`/my-work#${new URLSearchParams({ team: shell.team.id, from: shell.app })}`);" in common
+    assert "if (guard() && shell.onTeam) shell.onTeam(shell.team);" in common  # a page left loads nothing
+    assert "is not one of ${shell.team.name}'s apps, so its My work opened." in common  # My work says why
+    assert "reads" not in common.split("function startShell")[1].split(")")[0]  # nobody reads an app read-only
+    assert 'startShell({ app: "weekly_email", title: "Weekly Insights" });' in script and "readsRun" not in script
+    assert 'href="/inbox"' not in page  # the email app links to no app its team does not use
+
+
+def test_fr23_an_earlier_version_still_opens_read_only(client):
+    page = client.get("/").text
+    script = page_script(page)
+
     for hidden in ("#new-run", "#edit-hint", "#approve", "#approve-reasons", "#rerun", ".angle-line details"):
         assert f"body.reading {hidden}" in page  # nothing that changes the run
     assert "body.reading .finding-actions .button { display: none; }" in page  # no Ask; "Show in the draft" stays
     assert "input.readOnly = locked;" in script and "!state.reading) recheck();" in script
-    assert "!state.reading ? keptEdits(pack) : null" in script  # another team never sees the owner's unsent edits
-    assert (
-        "shell.reads ? Promise.resolve(shell.reads(team))" in common
-        and "if (readable) content.hidden = false;" in common
-    )
+    assert "!state.reading ? keptEdits(pack) : null" in script  # an earlier version shows what was sent
 
 
 def test_fr30_what_waits_on_a_team_is_counted_in_sentences_everywhere(client):
@@ -734,12 +765,20 @@ def test_fr28_the_sources_page_is_a_table_whose_rows_open_on_the_notes(client):
     assert 'chip("freshness", source.status)' in script and '"No owner"' in script
 
 
-def test_nfr07_the_inbox_names_a_run_by_its_app_and_week_and_keeps_its_link(client):
+def test_nfr07_the_inbox_names_a_run_by_its_app_and_week_and_links_into_no_app(client):
     script = page_script(client.get("/inbox").text)
 
     assert "`${request.asked_by} · ${formatDate(request.run.as_of, true)}`" in script
-    assert 'el("a", { href: run.link, target: "_blank", rel: "noopener" }, runName(first))' in script
-    assert "run.id)" not in script  # the id stays in the link, never in its text
+    assert 'el("p", { class: "meta run-line" }, el("span", {}, runName(first)),' in script
+    assert "run.link" not in script  # the team that decides does not use the app that wrote the email (D-48)
+
+
+def test_fr27_product_marketing_s_item_for_the_email_opens_the_inbox_on_that_email_s_sentences(client):
+    script = page_script(client.get("/inbox").text)
+
+    assert 'state.run = params.get("run") || "";' in script  # /inbox#run=…, as My work links it
+    assert "state.run ? data.requests.filter((request) => request.run.id === state.run) : data.requests" in script
+    assert "`Showing the sentences of ${name}.`" in script and '"Show every email"' in script
 
 
 def test_fr29_the_signals_page_lists_the_team_s_own_then_the_rest_for_information(client):
@@ -1131,6 +1170,11 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
             call("Page.enable")
             call("Page.addScriptToEvaluateOnNewDocument", source=COUNT_REQUESTS)  # before each page's own scripts
             call("Emulation.setDeviceMetricsOverride", width=768, height=1000, deviceScaleFactor=1, mobile=False)
+            not_its_own = {
+                ("/", "product_marketing"),
+                (f"/#run={run_id}&folder=sample:kit", "product_marketing"),
+                ("/inbox", "demand_generation"),
+            }
             for path in ["/", f"/#run={run_id}&folder=sample:kit", "/inbox", "/my-work", "/sources", "/signals"]:
                 for team in ("demand_generation", "product_marketing"):
                     joiner = "&" if "#" in path else "#"
@@ -1143,10 +1187,9 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
                     if "run=" in path and team == "demand_generation":  # the draft and its checks, at step 2
                         assert "Sentence 1" in text and "Checks" in text and "Draft & checks" in text
                         assert evaluate(call, CURRENT_STEP) == "2"
-                    if "run=" in path and team == "product_marketing":  # it approves the claims: read-only (FR-27)
-                        assert "Read-only" in text and "You approve its claims" in text and "Sentence 1" in text
-                        result = evaluate(call, READ_ONLY)
-                        assert result == {"locked": True, "fits": True, "approve": False, "ask": 0}, result
+                    if (path, team) in not_its_own:  # an app the team does not use: its My work opens (FR-27)
+                        assert evaluate(call, "location.pathname") == "/my-work" and "Sentence 1" not in text
+                        assert "is not one of" in text and "My work opened" in text
                     opened = evaluate(call, OPEN_ALL)
                     twice = evaluate(call, SHARED_IDS)
                     assert twice == [], (path, team, twice)
@@ -1167,7 +1210,15 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
             call("Page.navigate", url="about:blank")  # a team that neither writes nor reads the email
             call("Page.navigate", url=f"{base}/#run={run_id}&folder=sample:kit&team=outside")
             _, _, text = rendered(call)
-            assert "Outside team does not use" in text and "Sentence 1" not in text
+            assert evaluate(call, "location.pathname") == "/my-work" and "Sentence 1" not in text
+            assert "Weekly Insights is not one of Outside team's apps, so its My work opened." in text
+            call("Page.navigate", url="about:blank")  # another team, picked on a shared page: its My work opens
+            call("Page.navigate", url=f"{base}/sources#team=demand_generation")
+            rendered(call)
+            assert evaluate(call, MENU_PICKS_THE_NEXT_TEAM) == "product_marketing"
+            until(call, "location.pathname === '/my-work'")
+            rendered(call)
+            assert evaluate(call, "new URLSearchParams(location.hash.slice(1)).get('team')") == "product_marketing"
             side_by_side = (
                 "(() => { const draft = document.getElementById('draft-panel').getBoundingClientRect();"
                 " const side = document.querySelector('.side').getBoundingClientRect();"
@@ -1242,17 +1293,6 @@ def walk_the_steps(call: Any, base: str, run_id: str) -> None:
     assert evaluate(call, SHOWN_STEPS) == ["step-draft"] and evaluate(call, locked)  # an approved draft is not edited
 
 
-# On the review screen: whether every part of the draft is read-only and shows all its text, whether Approve shows,
-# and how many Ask buttons show (a button that does not show has no box).
-READ_ONLY = (
-    "(() => ({ locked: [...document.querySelectorAll('#draft textarea')].every((input) => input.readOnly),"
-    " fits: [...document.querySelectorAll('#draft textarea')]"
-    ".every((input) => input.scrollHeight <= input.clientHeight + 4),"
-    " approve: document.getElementById('approve').getClientRects().length > 0,"
-    " ask: [...document.querySelectorAll('#checks button')].filter((b) => b.textContent.startsWith('Ask ')"
-    " && b.getClientRects().length > 0).length }))()"
-)
-
 # The ids two elements of the page share, once its scripts have drawn it.
 SHARED_IDS = (
     "(() => { const ids = [...document.querySelectorAll('[id]')].map((node) => node.id);"
@@ -1302,15 +1342,16 @@ COUNT_REQUESTS = (
 )
 
 # Where the page stands: whether it has settled (its own document loaded with its fonts, no request on its way, the
-# teams read, nothing loading on screen, and its content or the message that replaces it shown), and what it shows.
+# teams read, nothing loading on screen, and its content shown: a page a team does not use hides it as it leaves for
+# the team's My work), and what it shows.
 SETTLED = (
     "(() => { const content = document.getElementById('page-content');"
-    " const blocked = document.getElementById('shell-blocked'); const teams = document.getElementById('view-as');"
+    " const teams = document.getElementById('view-as');"
     " const loading = document.querySelector('.skeleton')"
     " || [...document.querySelectorAll('.spinner')].some((spinner) => spinner.getClientRects().length > 0);"
     " const settled = location.href !== 'about:blank' && document.readyState === 'complete'"
     " && document.fonts.status === 'loaded' && window.__pending === 0 && Boolean(teams) && !teams.disabled"
-    " && !loading && !(content && content.hidden && blocked && blocked.hidden);"
+    " && !loading && !(content && content.hidden);"
     " return { settled, pending: window.__pending, width: document.documentElement.scrollWidth, inner: innerWidth,"
     " text: document.body ? document.body.innerText : '' }; })()"
 )
@@ -1351,6 +1392,19 @@ def evaluate(call: Any, expression: str) -> Any:
             answer["exceptionDetails"].get("exception", {}).get("description", answer["exceptionDetails"])
         )
     return answer["result"].get("value")
+
+
+def until(call: Any, expression: str) -> None:
+    """Wait until an expression is true in the page; a page still loading counts as not yet."""
+    deadline = time.monotonic() + SLOW_MACHINE
+    while True:
+        try:
+            if evaluate(call, expression):
+                return
+        except (AssertionError, KeyError):  # the page is between two documents
+            pass
+        assert time.monotonic() < deadline, f"never true in the page: {expression}"
+        time.sleep(0.1)
 
 
 def rendered(call: Any) -> tuple[int, int, str]:
