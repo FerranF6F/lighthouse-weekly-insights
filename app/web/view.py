@@ -437,8 +437,10 @@ def approve_label(blocking: list[Check], requests: dict[str, ApprovalRequest]) -
 
 
 def blocking_reasons(blocking: list[Check], requests: dict[str, ApprovalRequest]) -> list[str]:
-    """Why approval is blocked, one plain reason per kind of blocker ("1 red check to fix", "1 claim waiting on
-    PMM"); empty when nothing blocks."""
+    """Why approval is blocked, one plain reason per kind of blocker ("1 red check to fix", "1 sentence waiting on
+    PMM"); empty when nothing blocks. What waits on an owner, or was rejected by one, is counted in sentences, as the
+    inbox groups its cards (one per sentence and owner): a sentence can carry two claims, decided together. The
+    claims still to send are counted as claims, since each one is sent on its own."""
     reasons: list[str] = []
     reds = sum(check.status is CheckStatus.RED for check in blocking)
     if reds:
@@ -449,14 +451,22 @@ def blocking_reasons(blocking: list[Check], requests: dict[str, ApprovalRequest]
     rejected = [check for check in ambers if check.id in requests and requests[check.id].status == "rejected"]
     if pending:
         owners = sorted({check.approver or "the brief's owner" for check in pending})
-        reasons.append(f"{_count(len(pending), 'claim', 'claims')} waiting on {', '.join(owners)}")
+        reasons.append(
+            f"{_count(_sentences(pending, requests), 'sentence', 'sentences')} waiting on {', '.join(owners)}"
+        )
     if unsent:
         reasons.append(f"{_count(len(unsent), 'claim', 'claims')} to send for approval or rewrite")
     if rejected:
         owners = sorted({requests[check.id].owner_team or "the brief's owner" for check in rejected})
-        them = "it" if len(rejected) == 1 else "them"
-        reasons.append(f"{_count(len(rejected), 'claim', 'claims')} rejected by {', '.join(owners)}: rewrite {them}")
+        count = _sentences(rejected, requests)
+        them = "it" if count == 1 else "them"
+        reasons.append(f"{_count(count, 'sentence', 'sentences')} rejected by {', '.join(owners)}: rewrite {them}")
     return reasons
+
+
+def _sentences(checks: list[Check], requests: dict[str, ApprovalRequest]) -> int:
+    """How many sentences these claims are in, one per part of the draft and owner, as the inbox counts its cards."""
+    return len({(check.part, check.index, requests[check.id].owner_team) for check in checks})
 
 
 def _check(check: Check, request: ApprovalRequest | None, blocks: bool) -> dict[str, Any]:

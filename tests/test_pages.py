@@ -10,6 +10,7 @@ definition rather than taken from the code under test.
 from __future__ import annotations
 
 import colorsys
+import datetime as dt
 import importlib.util
 import json
 import re
@@ -30,8 +31,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.checks import make_check
-from app.checks.parts import whole_draft
-from app.contracts import CheckResult, CheckStatus, Evidence, Freshness, Signal, SignalKind
+from app.checks.parts import Part, whole_draft
+from app.contracts import ApprovalRequest, CheckResult, CheckStatus, Evidence, Freshness, Signal, SignalKind
 from app.web import pages
 from app.web.export import DEFAULT_BUTTON, hubspot_export
 from app.web.server import create_app
@@ -655,6 +656,38 @@ def test_fr27_the_review_opens_read_only_for_a_team_my_work_lists_the_run_for(cl
         "shell.reads ? Promise.resolve(shell.reads(team))" in common
         and "if (readable) content.hidden = false;" in common
     )
+
+
+def test_fr30_what_waits_on_a_team_is_counted_in_sentences_everywhere(client):
+    inbox = page_script(client.get("/inbox").text)
+    work = page_script(client.get("/my-work").text)
+    common = (WEB / "common.js").read_text(encoding="utf-8")
+
+    assert 'sentences(requests).filter((group) => standing(group) === "pending").length' in inbox  # its cards
+    assert '`${counted(waiting, "sentence", "sentences")} waiting`' in inbox
+    assert '"sentence to approve|sentences to approve"' in common  # the sidebar's badge
+    assert '"Sentences waiting for you"' in work and "Claims waiting" not in work
+
+
+def test_fr30_two_claims_of_one_sentence_wait_on_their_owner_as_one_sentence():
+    draft = example_draft()
+    sentence = draft.body[0]
+    one, other = (
+        make_check(
+            Part("body", sentence.text, 0), "FR-18", rule, CheckStatus.AMBER, span, "Not in the brief.", "", "PMM"
+        )
+        for rule, span in (("product fact", sentence.text[:12]), ("second read", sentence.text))
+    )
+    asked = dt.datetime(2026, 11, 27, 9, 0, tzinfo=dt.UTC)
+    requests = [
+        ApprovalRequest(id=f"r{n}", check_id=check.id, claim=check.span, sentence=sentence.text, owner_team="PMM",
+                        requested_by="weekly_email", created_at=asked)
+        for n, check in enumerate((one, other))
+    ]  # fmt: skip
+
+    view = checks_view(CheckResult(checks=[one, other]), requests, frozenset(), draft)
+
+    assert view["blocking_reasons"] == ["1 sentence waiting on PMM"]  # two claims, one card in the inbox
 
 
 def test_fr27_my_work_opens_on_four_figures_and_lists_recent_activity(client):

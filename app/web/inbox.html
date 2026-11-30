@@ -141,9 +141,10 @@ function standing(group) {
   return statuses.includes("approved") ? "approved" : "closed";
 }
 
+// What waits is counted in sentences, one per card, as My work and the sidebar count it; a card lists its claims.
 function renderRequests(requests) {
-  const waiting = requests.filter((request) => request.status === "pending").length;
-  fill($("summary"), el("span", {}, waiting ? `${counted(waiting, "claim", "claims")} waiting` : "Nothing waiting"));
+  const waiting = sentences(requests).filter((group) => standing(group) === "pending").length;
+  fill($("summary"), el("span", {}, waiting ? `${counted(waiting, "sentence", "sentences")} waiting` : "Nothing waiting"));
   if (!requests.length) {
     fill($("requests"), emptyState({ iconName: "inbox", title: "Nothing to decide", text: emptyWords() }));
     return;

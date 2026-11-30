@@ -386,7 +386,7 @@ function drawApps(team) {
   if (team) refreshCounts();
 }
 
-// How many things wait on the team in each app: claims to approve, its signals, and in My work the lines of
+// How many things wait on the team in each app: sentences to approve, its signals, and in My work the lines of
 // "Waiting for you". Shown only above zero; optional, so a failed count leaves the sidebar as it is.
 async function refreshCounts() {
   const team = shell.team;
@@ -398,7 +398,7 @@ async function refreshCounts() {
   const own = signals ? (signals.counts || {})[team.id] || 0 : 0;
   const waiting = work ? work.for_you.length + (own ? 1 : 0) : 0;
   const counts = { approvals, signals: own, my_work: waiting };
-  for (const [id, words] of [["approvals", "claim to approve|claims to approve"], ["signals", "signal|signals"], ["my_work", "thing waiting|things waiting"]]) {
+  for (const [id, words] of [["approvals", "sentence to approve|sentences to approve"], ["signals", "signal|signals"], ["my_work", "thing waiting|things waiting"]]) {
     const badge = $(`nav-count-${id}`);  // "nav-": a page's own counts are named count-…
     if (!badge) continue;
     const [one, more] = words.split("|");
