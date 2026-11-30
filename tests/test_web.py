@@ -1270,9 +1270,35 @@ def test_fr24_one_ask_sends_every_unsent_amber_of_its_sentence_and_owner_and_cou
         2,  # two claims, one sentence, one owner: one Ask
     )
     assert "1 sentence to send for approval or rewrite" in read["blocking_reasons"]  # counted in sentences
+    assert sum(check["status"] == "amber" for check in read["checks"]) == 2 and read["counts"]["amber"] == 1  # the pill
     assert {request["check_id"] for request in asked["requests"]} == set(group["check_ids"])
     assert asked["checks"]["to_send"] == [] and "1 sentence waiting on" in asked["checks"]["approve_label"]
     assert {request["sentence"] for request in inbox(client)["requests"]} == {sentence}  # one card in the inbox
+
+
+@pytest.mark.parametrize(("refusal", "status"), [(approvals.RejectedClaimError, 200), (ValueError, 409)])
+def test_fr24_an_ask_skips_only_a_claim_of_its_sentence_already_rejected(client, backend, monkeypatch, refusal, status):
+    start(client)
+    edited = texts(
+        body={APPROVAL_MODE_INDEX: f"{example_draft().body[APPROVAL_MODE_INDEX].text} {SECOND_READ_SENTENCE}"}
+    )
+    (group,) = client.post("/api/runs/run-1/read", json=edited).json()["checks"]["to_send"]
+    asked, other = group["check_ids"]
+    real = approvals.request_approval
+
+    def refusing(run_id, check, *args, **kwargs):
+        if check.id == other:
+            raise refusal("Refused for this test.")
+        return real(run_id, check, *args, **kwargs)
+
+    monkeypatch.setattr(approvals, "request_approval", refusing)
+    response = client.post("/api/runs/run-1/ask", json={"check_id": asked, "texts": edited})
+
+    assert response.status_code == status
+    if status == 200:  # the rejected claim waits for a rewrite; the other is sent
+        assert [request["check_id"] for request in response.json()["requests"]] == [asked]
+    else:  # any other refusal is shown, never hidden
+        assert response.json()["detail"] == "Refused for this test."
 
 
 def test_fr24_a_claim_whose_owner_matches_no_team_stays_amber_offers_no_ask_and_cannot_be_sent(unowned):

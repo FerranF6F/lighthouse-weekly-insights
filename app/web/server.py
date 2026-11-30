@@ -216,10 +216,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         check = next((check for check in result.checks if check.id == ask.check_id), None)
         if check is None:
             raise HTTPException(409, "This claim is no longer in the draft: its sentence changed. Ask from the checks.")
+        config = readable_teams(settings)  # read once, for every claim this Ask sends
         sentence, source_ids = sentence_of(draft, check)
         try:
             request = approvals.request_approval(
-                run_id, check, sentence, source_ids, requested_by=APP_ID, settings=settings
+                run_id, check, sentence, source_ids, requested_by=APP_ID, settings=settings, config=config
             )
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
@@ -227,16 +228,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         approved = approvals.approved_ids(approvals.requests_for_run(run_id, settings))
         for other in result.blocking(approved):
             same = (other.part, other.index, other.approver) == (check.part, check.index, check.approver)
-            if other.id != check.id and same and other.status is CheckStatus.AMBER:
-                try:
-                    other_sentence, other_sources = sentence_of(draft, other)
-                    sent.append(
-                        approvals.request_approval(
-                            run_id, other, other_sentence, other_sources, requested_by=APP_ID, settings=settings
-                        )
-                    )
-                except ValueError:  # already rejected in this sentence: that claim stays for a rewrite
-                    continue
+            if other.id == check.id or not same or other.status is not CheckStatus.AMBER:
+                continue
+            other_sentence, other_sources = sentence_of(draft, other)
+            try:
+                made = approvals.request_approval(
+                    run_id, other, other_sentence, other_sources, requested_by=APP_ID, settings=settings, config=config
+                )
+            except approvals.RejectedClaimError:  # its owner rejected these words: that claim waits for a rewrite
+                continue
+            except ValueError as error:  # any other refusal is the owner's to read
+                raise HTTPException(409, str(error)) from error
+            sent.append(made)
         return {
             "request": request.model_dump(mode="json"),
             "requests": [made.model_dump(mode="json") for made in sent],
