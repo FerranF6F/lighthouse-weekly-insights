@@ -413,3 +413,17 @@ sent for approval, and a request stored before this rule with such an owner cann
 brief's owner in `config/sources.toml`, and the server refuses an ask. Signals keep their fallback to the email's
 owner (FR-29), since a signal asks for action, not for approval. Why: an approval means that someone other than the
 writer agreed; on the kit and on week-b the brief's owner maps to Product Marketing, so the demo is unchanged.
+
+**D-50 · Doubts about meaning go to a person, and one sentence is one request, asked for by the user.** Testing the
+demo, the user rewrote "n=310" as "a sample of 310 hotels" and could not go on: the sentence was red, as if the limit
+were gone. The case asks for the qualifier ("Always include the qualifier"; "Every number needs a source and its
+qualifier"), not its exact words, but whether other words keep the same limit is a judgement ("more than 40 rooms" is
+not "40+ rooms"), so neither code nor the model may decide it. Now, when a limiting element's words are missing but
+every number in it is in the sentence, the number is amber for the brief's owner, who approves that wording or asks
+for the brief's; missing with its numbers, it stays red. The user also saw five Ask buttons in the draft step for
+three cards in the inbox, because one sentence can carry two claims: the claims of one sentence that share an owner
+are now sent with one Ask and counted in sentences everywhere. Two cheap code checks are added as warnings, which
+block nothing: a body sentence that does not end like a sentence (a cut-off "… approval mode gi"), and a draft whose
+button has no link. Why: a doubt should reach the person who owns the message instead of being an error; the owner
+should see the same unit, the sentence, on every screen; and code should catch what it can catch for certain. In
+production, PMM would approve an email-friendly qualifier once, kept in the brief, so it is green every week after.

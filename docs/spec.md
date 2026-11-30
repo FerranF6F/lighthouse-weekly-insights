@@ -180,14 +180,19 @@ approved wording appears verbatim in the draft, whatever the parts declare; exac
 text starts with a verb; exact greeting and sign-off, compared after turning line breaks into spaces and ignoring a
 final period. Limits come from the rules (FR-03). A call to action whose first word is not a known verb is a warning
 ("check that the button starts with a verb"), and so is a word of four or more capital letters in the subject
-("check the capitals"). Acceptance: the example draft in `docs/design.md` passes every format
+("check the capitals"). A body sentence that does not end with a full stop, a question mark or an exclamation mark
+is a warning that it may be unfinished, and so is a draft whose button has no link, since it would export as plain
+text (D-50). Acceptance: the example draft in `docs/design.md` passes every format
 check; a 50-character subject fails; the previous email's body (about 104 words) fails the 120–150 range (kit).
 
 **FR-16 · Numbers that state a result are approved and fully qualified.** Code finds every number, in digits or in
 words.
 - A number that states a result (a percentage; a multiple such as "three times", "twice" or "half"; a money amount)
   must match a proof point, and its sentence must contain every limiting element of that proof point; if one is
-  missing, it is red and the reason names it. A result number that matches no proof point is amber when a source the
+  missing, it is red and the reason names it. When an element's words are missing but every number in it is in the
+  sentence ("a sample of 310 hotels" for "n=310"), the element may be kept in other words, which code cannot judge
+  ("more than 40 rooms" is not "40+ rooms"): the number is amber for the brief's owner, and the reason names the
+  element and asks to approve this wording or to use the brief's (D-50). A result number that matches no proof point is amber when a source the
   sentence cites contains it (sourced, not approved) and red when none does.
 - A result number matches a proof point by the numbers of its wording, not of its qualifier. It is green only when
   the sentence also keeps the proof point's wording verbatim (its final period aside); with every limiting element
@@ -262,7 +267,8 @@ deleted (D-44). Acceptance: two approved runs of one week and audience show as o
 earlier under it.
 
 **FR-24 · Ask PMM.** An amber claim can be sent to its owner as an approval request with the claim, the sentence and
-its source. When the claim's owner matches no team, or is the team that owns the app, it cannot be sent, since the team that
+its source. The amber claims of one sentence that share an owner are sent together, with one Ask, and the draft
+step counts them in sentences, as the inbox and My work do (D-50). When the claim's owner matches no team, or is the team that owns the app, it cannot be sent, since the team that
 wrote the email would approve its own claim: the check says to rewrite the sentence or to name the brief's owner in
 the configuration (D-49). A request stored before that rule, with such an owner, cannot be decided either.
 Acceptance: the request appears in the owner's inbox (FR-30) with those three parts; with a brief whose owner matches
