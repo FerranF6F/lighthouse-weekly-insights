@@ -44,6 +44,10 @@ TEAMS_UNREADABLE = (
 )
 
 
+class RejectedClaimError(ValueError):
+    """Asking again for a claim its owner already rejected in the same sentence: only a rewrite goes on from there."""
+
+
 def no_team_reason(owner: str, config: TeamsConfig, app: str) -> str:
     """Why a claim of the `app` whose owner (the brief's) is `owner` can be neither sent for approval nor decided, in
     plain words with what to do, or "" when a team other than the writer approves it (D-49). An owner that matches no
@@ -83,8 +87,8 @@ def request_approval(
     Raises ValueError for a check that is not an amber claim, because only an amber claim waits on its owner; for a
     claim whose owner matches no team or is the team that owns the asking app, which no team may approve (D-49,
     `no_team_reason`; `config` is the teams configuration, read from `settings` when not given); and when the owner
-    already rejected the same claim in the same sentence in this run, wherever the sentence now stands in the draft:
-    asking again never reopens a rejection; a rewritten sentence is a new claim."""
+    already rejected the same claim in the same sentence in this run, wherever the sentence now stands in the draft
+    (`RejectedClaimError`): asking again never reopens a rejection; a rewritten sentence is a new claim."""
     if check.status is not CheckStatus.AMBER:
         raise ValueError("Only a claim waiting on its owner (amber) can be sent for approval.")
     reason = no_team_reason(check.approver, _teams(settings, config), requested_by)
@@ -128,7 +132,7 @@ def request_approval(
         row = rejected or connection.execute(f"SELECT {_COLUMNS} FROM {TABLE} WHERE id = ?", (request.id,)).fetchone()
     stored = _request(row)
     if stored.status == "rejected":
-        raise ValueError(
+        raise RejectedClaimError(
             f"{decision_words(stored)}. Rewrite it or remove it: the new sentence is checked again and, if it still "
             "needs approval, can be sent again."
         )
