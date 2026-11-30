@@ -521,6 +521,15 @@ def test_nfr07_no_requirement_id_appears_on_a_page(client, path):
     assert not CODE_WORDS.search(shown + code)  # the app, not "code", on the screen
 
 
+@pytest.mark.parametrize("path", PAGES)
+def test_nfr07_no_two_elements_of_a_page_share_an_id(client, path):
+    ids = [attrs["id"] for _, attrs in Shown(client.get(path).text).tags if attrs.get("id")]
+    common = (WEB / "common.js").read_text(encoding="utf-8")
+
+    assert len(ids) == len(set(ids)), sorted(id_ for id_ in ids if ids.count(id_) > 1)
+    assert "id: `nav-count-${app.id}`" in common and not [id_ for id_ in ids if id_.startswith("nav-count-")]
+
+
 def test_nfr07_no_requirement_id_reaches_the_screen_on_the_kit(tmp_path):
     settings = fast_settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache", sample_folders=(KIT_DIR,))
     client = TestClient(create_app(settings))
@@ -782,6 +791,10 @@ def test_fr29_the_signals_page_searches_titles_and_quotes_in_the_page(client):
 
     assert "[signal.title, signal.detail, ...signal.evidence.map((item) => item.quote)]" in script
     assert "searchable(signal).includes(words)" in script and "api(" not in script.split("function searchable")[1]
+    page = client.get("/signals").text
+    assert 'id="search-count" role="status" aria-live="polite"' in page  # how many match, read out
+    assert 'counted(matches, "signal matches", "signals match")' in script
+    assert 'panel.removeAttribute("tabindex"); else panel.tabIndex = 0;' in script  # a message alone takes the focus
 
 
 def test_fr29_an_open_signal_links_to_its_source_on_the_sources_page(client):
@@ -819,6 +832,7 @@ def test_fr29_the_signals_page_shows_what_to_do_next_and_what_sets_a_rep_s_signa
 
     assert "`Next: ${signal.next_step_short}`" in script and "information ? null" in script  # in the team's own rows
     assert '"What to do next"' in script and 'el("p", {}, signal.next_step)' in script  # in a sentence, when open
+    assert 'el("h3", {}, who)' not in script  # bold words, not a heading under the page's h1
     assert 'signal.detail ? el("span", { class: "kind" }, signal.detail) : null' in script
 
 
@@ -954,6 +968,8 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
                         result = call("Runtime.evaluate", expression=READ_ONLY, returnByValue=True)["result"]["value"]
                         assert result == {"locked": True, "fits": True, "approve": False, "ask": 0}, result
                     opened = call("Runtime.evaluate", expression=OPEN_ALL, returnByValue=True)["result"]["value"]
+                    twice = call("Runtime.evaluate", expression=SHARED_IDS, returnByValue=True)["result"]["value"]
+                    assert twice == [], (path, team, twice)
                     for shown in (text, opened):
                         assert not REQUIREMENT_ID.search(shown) and not CLAIM_ID.search(shown), (path, team)
                         assert not {"null", "undefined", "NaN"} & set(re.findall(r"\w+", shown)), (path, team)
@@ -992,6 +1008,12 @@ READ_ONLY = (
     " approve: document.getElementById('approve').getClientRects().length > 0,"
     " ask: [...document.querySelectorAll('#checks button')].filter((b) => b.textContent.startsWith('Ask ')"
     " && b.getClientRects().length > 0).length }))()"
+)
+
+# The ids two elements of the page share, once its scripts have drawn it.
+SHARED_IDS = (
+    "(() => { const ids = [...document.querySelectorAll('[id]')].map((node) => node.id);"
+    " return [...new Set(ids.filter((id, at) => ids.indexOf(id) !== at))]; })()"
 )
 
 # The team's initials under the folded sidebar's switcher, and whether they show.

@@ -30,7 +30,7 @@
   .next-box { display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-2) var(--space-3); border-radius: var(--radius-field); background: var(--accent-tint); margin-left: 22px; }
   .next-box > svg { width: 18px; height: 18px; flex: none; margin-top: 1px; color: var(--accent-text); }
   .next-box .next-words { flex: 1 1 auto; min-width: 0; }
-  .next-box h3 { font-size: 13.5px; margin-bottom: 2px; }
+  .next-box .next-title { margin: 0 0 2px; font-weight: 600; color: var(--ink-strong); }
   .next-box p { margin: 0; color: var(--ink); }
   .next-box .button { flex: none; align-self: center; }
   .evidence { list-style: none; display: flex; flex-direction: column; gap: var(--space-2); margin-left: 22px; }
@@ -61,6 +61,7 @@
         <input type="search" id="search" placeholder="Search signals…" autocomplete="off">
       </div>
     </div>
+    <p class="visually-hidden" id="search-count" role="status" aria-live="polite"></p>
     <div role="tabpanel" id="open-panel" aria-labelledby="tab-open"></div>
     <div role="tabpanel" id="info-panel" aria-labelledby="tab-info" hidden></div>
   </div>
@@ -105,6 +106,12 @@ function render() {
   const found = (list) => (words ? list.filter((signal) => searchable(signal).includes(words)) : list);
   fill($("open-panel"), own.length ? table(found(own), false, words) : emptyState({ iconName: "bell", heading: "h2", title: `No signal for ${name}` }));
   fill($("info-panel"), info.length ? table(found(info), true, words) : emptyState({ iconName: "bell", heading: "h2", title: "Nothing to know about the sources your apps use" }));
+  // A panel that holds only a message takes the focus itself, so the keyboard reaches what it says.
+  for (const panel of [$("open-panel"), $("info-panel")]) {
+    if (panel.querySelector("table")) panel.removeAttribute("tabindex"); else panel.tabIndex = 0;
+  }
+  const matches = found(own).length + found(info).length;
+  $("search-count").textContent = words ? counted(matches, "signal matches", "signals match") : "";
 }
 
 function table(shown, information, words) {
@@ -137,7 +144,7 @@ function opened(signal) {
         "Open source", icon("external"), el("span", { class: "visually-hidden" }, ` ${signal.source_file} (new tab)`))
     : null;
   return el("div", { class: "stack" },
-    el("div", { class: "next-box" }, icon("target"), el("div", { class: "next-words" }, el("h3", {}, who), el("p", {}, signal.next_step)), source),
+    el("div", { class: "next-box" }, icon("target"), el("div", { class: "next-words" }, el("p", { class: "next-title" }, who), el("p", {}, signal.next_step)), source),
     signal.note ? el("p", { class: "small" }, signal.note) : null,
     el("ul", { class: "evidence", "aria-label": "Evidence" }, signal.evidence.map((item) => el("li", {},
       quoted(item) ? el("blockquote", {}, `“${item.quote}”`) : null,
