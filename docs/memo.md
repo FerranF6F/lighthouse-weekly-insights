@@ -32,9 +32,10 @@ becomes an export; visuals, translation, the audience and the send stay with peo
 The model proposes; plain code verifies. The brief becomes a closed list of proof points with their limits, banned
 words and the blog post's product facts. Every sentence cites its sources. A result number must come from a proof
 point and keep all its limits ("average", "first six months", "n=310"); otherwise it is red, or amber when a source
-has it but the brief does not. Recognised guarantees, roadmap statements and competitors are red. The second read can
-add amber, never clear it. Amber blocks approval until the claim's owner approves that exact sentence; an edit
-reopens it. Text in the files is data: lines addressed to the writer are removed and shown to the owner.
+has it but the brief does not, or when a limit seems kept in other words, which only its owner can judge. Recognised
+guarantees, roadmap statements and competitors are red. The second read can add amber, never clear it; a changed
+sentence is read again. Amber blocks approval until the claim's owner, never the writer's team, approves that exact
+sentence; an edit reopens it. Text in the files is data: lines addressed to the writer are removed and shown to the owner.
 
 ## 4. What I would change before 30 marketers depend on it
 
