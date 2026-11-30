@@ -932,6 +932,7 @@ def test_fr22_the_email_app_is_a_wizard_of_four_steps_from_the_run_s_state(clien
     assert "return amber.length ? 3 : 4;" in script  # waiting on owners is step 3; nothing blocking, step 4
     assert "if (step === 2) return needsApprovals() ? 3 : 4;" in script  # step 3 is skipped when nothing is amber
     assert '$("step-next").disabled = !next || next > now;' in script  # Next only as far as the run has come
+    assert "const locked = reading || Boolean(state.pack && state.pack.approved_at);" in script  # an approved draft
     assert "if (!step || step > stepOfRun()) return;" in script and "writeHash({ step: String(step) });" in script
     assert page.index('id="step-export"') < page.index('id="approve"')  # approval belongs to the last step
 
@@ -1169,6 +1170,10 @@ def walk_the_steps(call: Any, base: str, run_id: str) -> None:
     evaluate(call, "document.querySelector('#emails a.action').click()")
     _, _, text = rendered(call)
     assert evaluate(call, SHOWN_STEPS) == ["step-export"] and "Approved · ready for HubSpot" in text
+    evaluate(call, "document.querySelectorAll('.step-button')[1].click()")  # its draft, opened again from the bar
+    rendered(call)
+    locked = "[...document.querySelectorAll('#draft textarea')].every((input) => input.readOnly)"
+    assert evaluate(call, SHOWN_STEPS) == ["step-draft"] and evaluate(call, locked)  # an approved draft is not edited
 
 
 # On the review screen: whether every part of the draft is read-only and shows all its text, whether Approve shows,

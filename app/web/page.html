@@ -891,6 +891,7 @@ async function approve() {
     state.pack.approved_at = new Date().toISOString();
     forgetEdits();  // approved: the record holds them now
     document.body.classList.add("approved");
+    applyReading();  // its draft no longer changes
     renderAngles(state.pack);
     renderBanners(state.pack);
     renderChecks(data.checks);
@@ -1150,8 +1151,10 @@ function applyReading() {
   fill($("reading"), reading ? [icon("lock"), el("span", {}, el("b", {}, "Read-only"), state.reading.why ? ` · ${state.reading.why}` : "",
     state.reading.writers ? el("span", { class: "muted" }, ` · ${state.reading.writers}`) : null)] : null);
   $("reading").hidden = !reading;
-  document.querySelectorAll("#draft textarea").forEach((input) => { input.readOnly = reading; });
-  if (reading) document.querySelectorAll("#assets select, .angle input").forEach((input) => { input.disabled = true; });
+  // A team that only reads, and an approved run, whose draft no longer changes: nothing in the draft can be edited.
+  const locked = reading || Boolean(state.pack && state.pack.approved_at);
+  document.querySelectorAll("#draft textarea").forEach((input) => { input.readOnly = locked; });
+  if (locked) document.querySelectorAll("#assets select, .angle input").forEach((input) => { input.disabled = true; });
   // The draft may have been drawn while the page was hidden, waiting to know whether the team may read it: fit each
   // part to its text once the page shows, which is just after this.
   requestAnimationFrame(() => document.querySelectorAll("#draft textarea").forEach(fit));
