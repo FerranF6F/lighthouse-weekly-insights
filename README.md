@@ -1,13 +1,16 @@
 # Weekly Insights email · prototype
 
 The email owner drops in the week's files: the positioning brief, the blog post, the email rules, the call transcripts
-and the previous email. The app **writes** the Weekly Insights draft and hands it over with the checks of its own
-draft: every sentence shows its sources, and every claim the brief does not approve is amber until its owner
-approves it. The owner edits, approves and exports a HubSpot-ready email.
+and the previous email. The app **writes** the Weekly Insights draft and hands it over with the checks it ran on its
+own draft: every sentence shows its sources; a claim that breaks the brief or the rules is red until it is rewritten,
+and one the brief does not cover is amber until its owner approves it. The owner edits, approves and exports a
+HubSpot-ready email. An AI model (Gemini) reads the brief and the calls and writes the draft; plain code does the
+counting, the checks and the approval rules.
 
-Around that one app sits a thin Marketing OS: each team sees its own work, every source has an owner and a review
-date, signals from the week (customers contradicting the brief, a rep promising a guaranteed result, an overdue
-source) go to the team that owns them, and PMM approves claims in its own inbox.
+Around that one app sits a thin Marketing OS: each team sees its own work, every source shows its owner (or that it
+has none) and when it is due for review, signals from the week (customers contradicting the brief, a rep promising a
+guaranteed result, an overdue source) go to the team that owns them, and Product Marketing (PMM) approves claims in
+its own inbox.
 
 ## Run it in five minutes
 
@@ -20,14 +23,18 @@ pip install -r requirements.txt
 copy .env.example .env
 ```
 
-On macOS or Linux, use `source .venv/bin/activate` and `cp .env.example .env`.
+On macOS or Linux, use `source .venv/bin/activate` and `cp .env.example .env`. If PowerShell refuses to run the
+activation script, first run `Set-ExecutionPolicy -Scope Process RemoteSigned`.
 
-**Without a model key (offline).** In `.env`, set `LLM_PROVIDER=fake` and `AS_OF_DATE=2026-11-27`. The fake model
-replays the answers the real model gave on the starter kit, so the kit runs end to end with no key and no network.
-On any other files it stops and says that it needs the real model.
+**Without a model key (offline).** In `.env`, set `LLM_PROVIDER=fake` and uncomment `AS_OF_DATE=2026-11-27`, the
+week the starter kit (`kit/`) describes. The fake model replays the answers the real model gave on the kit, so the kit
+runs end to end with no key and no network. Approve the draft as written: an edited sentence needs the real model to
+read it again, so offline its approval stays blocked. On any other files the fake model stops and says that it needs
+the real model.
 
-**With the real model.** Keep `LLM_PROVIDER=gemini` and set `GEMINI_API_KEY`. The free tier allows about five
-requests a minute, which is too slow; a key with billing enabled runs the kit in about 30 seconds.
+**With the real model.** Keep `LLM_PROVIDER=gemini` and set `GEMINI_API_KEY`. The free tier (about five requests a
+minute) may stop a run halfway; a key with billing enabled runs the kit in about 30 seconds. Restart the app after
+changing `.env`.
 
 Then start the app and open http://127.0.0.1:8000:
 
@@ -37,16 +44,18 @@ uvicorn app.web.server:create_app --factory
 
 ## A walk through it
 
-1. **Start a run.** Choose "Use a sample week" and the kit (or upload the week's files), then press "Write the draft".
-   The app shows which file it took for what, and asks when it is not sure.
+1. **Start a run.** Choose "Use a sample week" and the kit (or upload the week's files), type the button's link (any
+   https address), then press "Write the draft". The app shows which file it took for what, and asks when it is not
+   sure.
 2. **Review.** The draft, sentence by sentence, each with its sources. The checks on the right say what passes, what
    to check by hand and what needs approval. The tabs show why this angle was chosen and what was left out.
 3. **Ask PMM.** An amber claim, such as a product fact the brief does not cover, goes to its owner. "Approve and
    export" stays off while anything blocks.
 4. **View as Product Marketing.** In the sidebar, switch team. My work and the Approvals inbox show what waits on
    PMM; approve the claims.
-5. **Back as Demand Generation.** The claims are green. Approve and export: the HTML body, subject and preview, ready
-   to paste into HubSpot.
+5. **Back as Demand Generation.** The claims are green. Approve and export: the subject, preview and HTML body to
+   paste into HubSpot, and a "Before you send" list of what stays with people, such as the checks the app cannot make,
+   the visuals and the audience.
 6. **Sources and Signals.** Every source with its owner and freshness. Each team's signals with what to do next. Run
    the kit a second time: a signal seen again is counted, not repeated.
 
@@ -54,6 +63,10 @@ uvicorn app.web.server:create_app --factory
 
 - **On screen:** upload the files, or list more folders in `SAMPLE_FOLDERS` in `.env`. Nothing in the code is tied to
   the kit; file roles are recognised from their content, and the owner can correct them.
+- **A week it has never seen:** `fixtures/redteam/week-b/assets` holds another company's brief, rules, blog post and
+  calls, written by a red team that never read the code. With the real model:
+  `python -m app.cli run fixtures/redteam/week-b/assets --as-of 2027-02-05`, or add the folder to `SAMPLE_FOLDERS`.
+  Its documents are dated 2027, so with an earlier "as of" date their freshness shows as unknown.
 - **On the command line,** without the screen: `python -m app.cli run FOLDER` writes the review pack as JSON and as a
   short summary to `out/`. `python -m app.cli --help` lists the options and the exit codes.
 - **Other teams and sources:** `config/teams.toml` (teams, the apps each sees, who owns each kind of signal),
@@ -66,18 +79,25 @@ uvicorn app.web.server:create_app --factory
 
 | Real | Simulated or left out |
 |---|---|
-| Drafting, checks, sources and signals on any week's files | "View as" stands in for single sign-on: it is not access control |
+| Drafting, checks, sources and signals on another week's .docx and .xlsx files, in English | "View as" stands in for single sign-on: it is not access control |
 | The approval hand-off, stored in SQLite, surviving a restart | HubSpot: an export to paste, not a push; the audience is a checklist item |
-| Freshness against a configurable "as of" date | Teams, owners and brand come from files in `config/`, not from a directory |
+| Freshness against a configurable "as of" date | Teams, owners and brand come from files in `config/`, not from the company's user directory |
 | The real model, with a fallback model and bounded retries | Signals cannot be closed yet; no deployment; no images or translation |
+
+**Assumptions.** The audience is the segment the brief names; product facts come from the week's blog post;
+competitors are the ones the brief and the calls name. Owners for documents that name none are set in
+`config/sources.toml`: the call files belong to Sales enablement, the blog post to Content and the previous email to
+Demand Generation. The rules document is left without an owner on purpose, so the app shows a source with no owner.
+The full list is in `docs/spec.md`, under "Assumptions".
 
 ## Test
 
 ```
 pip install -r requirements-dev.txt
 pytest                          # offline, with the fake model: no key and no network
-pytest -m live                  # opt in: also calls the real model (needs GEMINI_API_KEY)
-ruff check . && ruff format --check .
+pytest -m live                  # only the four tests that call the real model (needs GEMINI_API_KEY)
+ruff check .
+ruff format --check .
 ```
 
 Every requirement has a test named after it, for example `test_fr24_...`. `tests/test_no_kit_content.py` checks that no
@@ -87,6 +107,7 @@ kit content is in the code or the prompts.
 
 | File | What it holds |
 |---|---|
+| `docs/memo.md` | The one-page technical memo: where it would break, how to test it, how claims stay approved, what comes next |
 | `docs/spec.md` | What the app must do: numbered requirements with acceptance criteria |
 | `docs/design.md` | How it works: the pipeline, the checks, the screens, failure handling |
 | `docs/decisions.md` | Every decision taken, and why |

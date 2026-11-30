@@ -1,7 +1,7 @@
 # Owner and review rhythm for sources whose document does not state them (FR-04).
 # A source left out here, and with no owner in its document, is shown as "no owner": the app never guesses one.
 # Keys are asset roles: brief, blog_post, rules, call_export, call_transcripts, previous_email.
-# The entries below are assumptions stated for this case (D-39); the memo lists them. The rules document is left out
+# The entries below are assumptions stated for this case (D-39); the README lists them. The rules document is left out
 # on purpose: it names no owner, and the review screen must show that.
 
 [blog_post]
