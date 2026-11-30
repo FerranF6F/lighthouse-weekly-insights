@@ -104,7 +104,7 @@ def _stop_message(missing: list[AssetRole], doubled: list[AssetRole], assets: li
         proposed = [asset.file_name for asset in assets if asset.role is role and not asset.role_confident]
         if proposed:
             files = ", ".join(proposed)
-            sentences.append(f"It needs {ROLE_NAMES[role]}: confirm which file it is, as code is not sure: {files}.")
+            sentences.append(f"It needs {ROLE_NAMES[role]}: confirm which file it is, as the app is not sure: {files}.")
         else:
             sentences.append(f"It needs {ROLE_NAMES[role]}, and none was found.")
     for role in doubled:
