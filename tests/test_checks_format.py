@@ -33,6 +33,30 @@ def test_fr15_the_example_draft_passes_every_format_check():
     assert any("136 words" in check.reason for check in checks)
 
 
+def test_fr15_a_body_sentence_that_does_not_end_like_a_sentence_is_a_warning():
+    draft = example_draft()
+    draft.body[2].text = "In approval mode, Pricing Manager suggests a change and gi"  # cut off
+    draft.body[3].text = 'It says "check it."'  # a closing quote after the full stop is an ending
+    draft.subject.text = "A Monday habit for your rates"  # neither the subject nor the button needs a full stop
+
+    warnings = [check for check in format_checks(draft) if check.status is WARNING]
+
+    assert [(check.part, check.index, check.reason) for check in warnings] == [
+        ("body", 2, "Sentence 3 does not end like a sentence: check that it is complete.")
+    ]
+
+
+def test_fr15_a_draft_whose_button_has_no_link_is_a_warning():
+    draft = example_draft().model_copy(update={"cta_url": ""})
+
+    warnings = [check for check in format_checks(draft) if check.status is WARNING]
+
+    assert [(check.part, check.reason) for check in warnings] == [
+        ("cta", "The button has no link, so it exports as plain text: start the week again with its link.")
+    ]
+    assert not [c for c in run_checks(draft).blocking(frozenset()) if c.requirement == "FR-15"]  # it blocks nothing
+
+
 def test_fr15_a_50_character_subject_is_red():
     draft = example_draft()
     draft.subject.text = "A Monday habit for your hotel rates, all year long"

@@ -3,7 +3,9 @@
 A limit the rules do not set (None, or an empty greeting or sign-off) is not checked. Body words are the words of the
 body sentences: between the greeting and the sign-off, without the button. A proof point counts as used when the draft
 keeps its approved wording verbatim, whatever the parts declare. A button whose first word is not a verb code knows is
-a warning for a person, never green.
+a warning for a person, never green. Two warnings need no rule of the document and block nothing (D-50): a body
+sentence that does not end with a full stop, a question mark or an exclamation mark, closing quotes or brackets
+allowed, may be cut off; and a button with no link exports as plain text.
 """
 
 from __future__ import annotations
@@ -47,6 +49,8 @@ def check_format(draft: Draft, rules: FormatRules, proof_points: list[ProofPoint
         *_body_words(draft, rules.body_min_words, rules.body_max_words),
         *_proof_points(draft, rules.proof_points_required, proof_points),
         *_button(button, rules.cta_starts_with_verb),
+        *_unfinished(parts[2:-1]),
+        *_no_link(button, draft.cta_url),
     ]
 
 
@@ -159,6 +163,29 @@ def _proof_points(draft: Draft, required: int | None, proof_points: list[ProofPo
     reason = f"The draft uses {count} {plural}" + (f": {names}" if names else "") + f"; the rules ask for {required}."
     next_step = "Keep only the strongest proof point." if count > required else "Add an approved proof point."
     return [make_check(whole, "FR-15", "proof points", RED, "", reason, next_step)]
+
+
+SENTENCE_END = re.compile(r"[.?!][\"'\u2019\u201d\u00bb)\]]*\s*$")  # closing quotes or brackets may follow
+
+
+def _unfinished(body: list[Part]) -> list[Check]:
+    """A warning on each body sentence that does not end like a sentence, as a cut-off one would not (D-50). Only
+    body sentences: the subject, the preview, the greeting, the button and the sign-off need no full stop."""
+    checks = []
+    for part in body:
+        shown = visible(part.text)[0].strip()
+        if shown and not SENTENCE_END.search(shown):
+            reason = f"Sentence {(part.index or 0) + 1} does not end like a sentence: check that it is complete."
+            checks.append(make_check(part, "FR-15", "sentence end", WARNING, "", reason))
+    return checks
+
+
+def _no_link(button: Part, link: str) -> list[Check]:
+    """A warning when the button has no link: the export would show it as plain text (D-50)."""
+    if link.strip():
+        return []
+    reason = "The button has no link, so it exports as plain text: start the week again with its link."
+    return [make_check(button, "FR-15", "button link", WARNING, "", reason)]
 
 
 def _button(button: Part, starts_with_verb: bool) -> list[Check]:
