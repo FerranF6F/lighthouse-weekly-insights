@@ -608,8 +608,9 @@ function showScreen(data) {
 
 function renderMeta(pack) {
   $("page-title").textContent = pack.audience ? `Weekly Insights · ${pack.audience}` : "Weekly Insights";
-  const source = state.folder.startsWith("sample:") ? `Sample week ${state.folder.slice("sample:".length)}` : "Your upload";
-  fill($("run-meta"), metaItem("calendar", `As of ${formatDate(pack.as_of)}`), metaItem("file", `${source}, ${counted(pack.assets.length, "file", "files")}`),
+  // where the files came from, when the address says it (a run opened from the Emails list does not)
+  const source = state.folder.startsWith("sample:") ? `Sample week ${state.folder.slice("sample:".length)}, ` : state.folder ? "Your upload, " : "";
+  fill($("run-meta"), metaItem("calendar", `As of ${formatDate(pack.as_of)}`), metaItem("file", `${source}${counted(pack.assets.length, "file", "files")}`),
     metaItem("link", pack.cta_url ? `Button opens ${pack.cta_url}` : "No button link"));
 }
 
