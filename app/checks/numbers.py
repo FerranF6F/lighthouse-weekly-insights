@@ -20,9 +20,9 @@ as in the table of docs/design.md, "Step 6":
   green only when it lies inside that wording, kept verbatim, and the sentence holds every limiting element; red,
   naming what is missing, when a limiting element is missing with its numbers, or has none; amber for the brief's
   owner when the wording was changed, or when an element's words are missing but every number in it is in the
-  sentence ("a sample of 120 hotels" for "n=120"), since whether other words keep the same limit is a judgement code
-  cannot make ("more than 30 rooms" is not "30+ rooms", D-50). Another number of the same kind and value elsewhere in
-  that sentence is not covered by the proof point.
+  sentence: other words may keep the same limit, or may not, and that is a judgement code cannot make (D-50). Only
+  the register's limiting elements and the numbers in them are compared. Another number of the same kind and value
+  elsewhere in that sentence is not covered by the proof point.
   A result no proof point covers is an amber claim when a source the sentence cites holds it, and red otherwise;
 - any other number is green when a cited section of the blog post or the brief, or a cited proof point, holds it; a
   warning when it comes from a cited call or another cited document, or only from a source the sentence does not cite;
@@ -120,7 +120,7 @@ _VERB_AFTER = re.compile(
 )
 _FREQUENCY = re.compile(r"\s+(?:a|an|per|each|every)\b", re.IGNORECASE)  # "three times a week" is a count
 # A comparative right after the number, or after one word that is not a link word: "five more nights", "two hours
-# less a week"; not "two or more nights", and not "more than 40 rooms", where the comparative comes first.
+# less a week"; not "two or more nights", and not "more than 40 items", where the comparative comes first.
 _COMPARATIVE = re.compile(
     r"(?:\s+(?!(?:or|and|to|of|than|the|a|an)\b)[^\W\d_]+)?\s+(?:more|less|fewer|extra|faster|higher|lower)\b",
     re.IGNORECASE,

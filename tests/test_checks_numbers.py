@@ -3,6 +3,8 @@ limiting elements; any other number must come from the source its sentence cites
 
 from __future__ import annotations
 
+import docx
+
 from app.checks import check_draft
 from app.checks.numbers import find_numbers
 from app.contracts import (
@@ -28,10 +30,13 @@ from .checks_kit import (
     blog,
     checks_of,
     example_draft,
+    kit_knowledge,
+    kit_source_texts,
     run_checks,
     transcript_id,
     with_sentence,
 )
+from .conftest import REPO_ROOT
 
 GREEN, WARNING, AMBER, RED = CheckStatus.GREEN, CheckStatus.WARNING, CheckStatus.AMBER, CheckStatus.RED
 EURO, YEN, ZERO_WIDTH_SPACE, FULL_WIDTH_PERCENT = chr(0x20AC), chr(0x00A5), chr(0x200B), chr(0xFF05)
@@ -109,6 +114,55 @@ def test_fr16_an_element_with_no_number_left_out_stays_red_beside_one_kept_in_ot
 
     [eight] = [check for check in checks if check.span == "8%"]
     assert eight.status is RED and '"average"' in eight.reason and "n=310" not in eight.reason
+
+
+# Another company's brief, written by the red team: the rule reads only the register the brief compiles into.
+WEEK_B_BRIEF = REPO_ROOT / "fixtures" / "redteam" / "week-b" / "assets" / "pmm-guesthouses.docx"
+WEEK_B_WORDING = "Guesthouses using Nochtara fill an average of 9% more midweek nights in their first winter."
+WEEK_B_QUALIFIER = "Source: Quorvanta winter occupancy study 2026, guesthouses with 5 to 15 rooms, n=412."
+WEEK_B_ELEMENTS = [
+    "an average of",
+    "in their first winter",
+    "Quorvanta winter occupancy study 2026",
+    "guesthouses with 5 to 15 rooms",
+    "n=412",
+]
+WEEK_B_SENTENCE = (
+    "Guesthouses using Nochtara fill an average of 9% more midweek nights in their first winter "
+    "(Quorvanta winter occupancy study 2026, guesthouses with 5 to 15 rooms, n=412)."
+)
+
+
+def week_b_checks(sentence: str) -> list:
+    """The FR-16 checks of one sentence citing week-b's first proof point, with the register as its brief states it."""
+    proof_point = ProofPoint(
+        id="PP1", wording=WEEK_B_WORDING, qualifier=WEEK_B_QUALIFIER, limiting_elements=WEEK_B_ELEMENTS
+    )
+    knowledge = kit_knowledge().model_copy(
+        update={
+            "claims": ClaimsRegister(brief_version="4.1", audience_segment="Guesthouses", proof_points=[proof_point])
+        }
+    )
+    texts = [SourceText(id="PP1", kind="proof_point", text=f"{WEEK_B_WORDING} {WEEK_B_QUALIFIER}")]
+    draft, index = with_sentence(sentence, proof_point_ids=("PP1",))
+    return checks_of(check_draft(draft, knowledge, [*kit_source_texts(), *texts], []), "FR-16", index=index)
+
+
+def test_fr16_on_another_companys_brief_a_numeric_limit_in_other_words_is_amber_and_dropped_is_red():
+    brief = " ".join(paragraph.text for paragraph in docx.Document(WEEK_B_BRIEF).paragraphs)
+    assert WEEK_B_WORDING in brief and WEEK_B_QUALIFIER.removeprefix("Source: ") in brief  # as the brief states it
+
+    kept = week_b_checks(WEEK_B_SENTENCE)
+    other_words = week_b_checks(WEEK_B_SENTENCE.replace("n=412", "412 guesthouses in the study"))
+    dropped = week_b_checks(WEEK_B_SENTENCE.replace(", n=412", ""))
+
+    nine = {
+        name: next(c for c in checks if c.span == "9%")
+        for name, checks in (("kept", kept), ("other", other_words), ("dropped", dropped))
+    }
+    assert nine["kept"].status is GREEN  # every element in the brief's words
+    assert nine["other"].status is AMBER and 'may keep "n=412" in other words: it has "412"' in nine["other"].reason
+    assert nine["dropped"].status is RED and '"n=412"' in nine["dropped"].reason
 
 
 def test_fr16_about_three_times_more_often_is_an_amber_claim_for_the_briefs_owner():
