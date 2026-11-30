@@ -72,6 +72,45 @@ def test_fr16_the_proof_point_sentence_without_n310_is_red_and_names_n310():
     assert "2025 customer study" not in check.reason  # only what is missing is named
 
 
+def test_fr16_a_limiting_element_kept_in_other_words_with_its_numbers_is_amber_for_the_briefs_owner():
+    checks = number_checks(PP1_SENTENCE.replace("n=310", "a sample of 310 hotels"), proof_point_ids=("PP1",))
+
+    results = [check for check in checks if check.span in ("8%", "six")]  # the proof point's two numbers
+    assert [check.status for check in results] == [AMBER, AMBER] and {c.approver for c in results} == {BRIEF_OWNER}
+    eight = results[0]
+    assert (
+        '"8%" is the brief\'s proof point 1. The sentence may keep "n=310" in other words: it has "310"' in eight.reason
+    )
+    assert eight.next_step == f'Ask {BRIEF_OWNER} to approve this wording, or use the brief\'s words, "n=310".'
+    assert "2025 customer study" not in eight.reason  # only the element in other words is named
+
+
+def test_fr16_more_than_40_rooms_for_40_plus_rooms_is_amber_since_40_is_there():
+    checks = number_checks(
+        PP1_SENTENCE.replace("hotels with 40+ rooms", "hotels with more than 40 rooms"), proof_point_ids=("PP1",)
+    )
+
+    [eight] = [check for check in checks if check.span == "8%"]
+    assert eight.status is AMBER and '"hotels with 40+ rooms" in other words: it has "40"' in eight.reason
+
+
+def test_fr16_a_qualifier_left_out_entirely_stays_red():
+    sentence = PP1_SENTENCE.replace(" (2025 customer study, hotels with 40+ rooms, n=310)", "")
+    checks = number_checks(sentence, proof_point_ids=("PP1",))
+
+    [eight] = [check for check in checks if check.span == "8%"]
+    assert eight.status is RED
+    assert all(element in eight.reason for element in ("2025 customer study", "hotels with 40+ rooms", "n=310"))
+
+
+def test_fr16_an_element_with_no_number_left_out_stays_red_beside_one_kept_in_other_words():
+    sentence = PP1_SENTENCE.replace("an average ", "").replace("n=310", "a sample of 310 hotels")
+    checks = number_checks(sentence, proof_point_ids=("PP1",))
+
+    [eight] = [check for check in checks if check.span == "8%"]
+    assert eight.status is RED and '"average"' in eight.reason and "n=310" not in eight.reason
+
+
 def test_fr16_about_three_times_more_often_is_an_amber_claim_for_the_briefs_owner():
     [check] = number_checks(
         "Hotels that review their rates each week adjust prices around local events about three times more often.",
