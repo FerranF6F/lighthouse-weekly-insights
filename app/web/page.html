@@ -95,7 +95,9 @@
   /* the card's tabs stay on one line: a narrow window scrolls them sideways, and the arrow keys move between them */
   .review-card .tabs { align-items: center; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding: 0 6px; }
   .review-card .tabs [role=tab] { padding-left: 8px; padding-right: 8px; font-size: 13px; white-space: nowrap; flex: none; }
-  .edit-hint { align-self: flex-end; margin: 0 0 -6px; font-size: 12.5px; color: var(--muted); }
+  .edit-hint { align-self: flex-end; margin: 0 0 -6px; font-size: 12.5px; color: var(--muted); text-align: right; }
+  .read-now { display: flex; gap: var(--space-1) var(--space-2); align-items: center; flex-wrap: wrap; margin-top: var(--space-2); }
+  .read-now p { margin: 0; flex: 1 1 160px; }
   .angle-line { display: flex; gap: var(--space-1) var(--space-3); align-items: baseline; flex-wrap: wrap; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--stroke); }
   .angle-line .label { margin: 0; color: var(--muted); font-weight: 400; }
   .angle-line b { color: var(--ink-strong); }
@@ -338,6 +340,10 @@
                 <p class="counts" id="counts"></p>
                 <ul class="reasons" id="approve-reasons"></ul>
                 <div class="status-line" id="checks-status" role="status" aria-live="polite"></div>
+                <div class="read-now" id="read-now" hidden>
+                  <p class="small muted" id="read-now-words"></p>
+                  <button type="button" class="button button-secondary button-small" id="read-now-button">Read my changes now</button>
+                </div>
               </div>
               <div class="findings" id="checks"></div>
             </section>
@@ -399,7 +405,7 @@ const state = { folder: "", pack: null, texts: null, checks: null, sequence: 0, 
 
 function setBusy(busy) {
   state.busy = busy;
-  for (const id of ["generate", "rerun"]) $(id).disabled = busy;
+  for (const id of ["generate", "rerun", "read-now-button"]) $(id).disabled = busy;
   document.querySelectorAll("#draft textarea").forEach((input) => { input.disabled = busy; });
   const approved = Boolean(state.pack && state.pack.approved_at);  // an approved run drafts no other angle
   document.querySelectorAll(".angle input").forEach((input) => { input.disabled = busy || approved; });
@@ -638,26 +644,45 @@ function amberIds(checks) {
   return new Set(((checks && checks.checks) || []).filter((check) => check.status === "amber").map((check) => check.id));
 }
 
-// Next, or a later step in the bar. From the draft, sentences the AI has not read yet are read first (D-45): a claim
-// the read found keeps the owner on the draft with it in view; a read that cannot run says so and stays. Otherwise
-// the move goes on, to any step the bar can open.
+// Whether the draft has sentences the AI has not read yet, on a run that can still change (D-45).
+function unread() {
+  return Boolean(state.checks && state.checks.changed && !state.reading && state.pack && !state.pack.approved_at);
+}
+
+// The AI's read of the changed sentences (D-45), saying what it found or why it could not read them. True when the
+// owner may move on: it read them and found no new claim. A new claim keeps the owner on the draft with it in view.
+async function readChanges() {
+  setBusy(true);
+  setStatus("checks-status", "The AI is reading your changed sentences…");
+  const before = amberIds(state.checks);
+  try {
+    const data = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/read`, state.texts);
+    renderChecks(data.checks);
+    const found = [...amberIds(data.checks)].some((id) => !before.has(id));
+    setStatus("checks-status", found ? "The AI read your changes and found something to look at: see the checks." : "The AI read your changes and found nothing new.", found ? true : "done");
+    return !found;
+  } catch (error) {
+    if (error.data && error.data.checks) renderChecks(error.data.checks);
+    setStatus("checks-status", error.message, true);
+    return false;
+  } finally {
+    setBusy(false);
+  }
+}
+
+// "Read my changes now": the same read, asked for without moving on (D-48); it shows only while something is unread.
+function drawReadNow() {
+  const count = unread() ? state.checks.changed : 0;
+  $("read-now").hidden = !count;
+  $("read-now-words").textContent = count ? `${counted(count, "change", "changes")} the AI has not read yet.` : "";
+}
+
+// Next, or a later step in the bar. From the draft, sentences the AI has not read yet are read first; the move goes
+// on, to any step the bar can open, only when that read found no new claim and could run.
 async function moveOn(target) {
-  if (state.step === 2 && state.checks && state.checks.changed && !state.reading && state.pack && !state.pack.approved_at) {
-    setBusy(true);
-    setStatus("checks-status", "The AI is reading your changed sentences…");
-    const before = amberIds(state.checks);
-    try {
-      const data = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/read`, state.texts);
-      renderChecks(data.checks);
-      if ([...amberIds(data.checks)].some((id) => !before.has(id))) { setStatus("checks-status", "The AI read your changes and found something to look at: see the checks.", true); return; }
-      setStatus("checks-status", "");
-    } catch (error) {
-      if (error.data && error.data.checks) renderChecks(error.data.checks);
-      setStatus("checks-status", error.message, true);
-      return;
-    } finally {
-      setBusy(false);
-    }
+  if (state.step === 2 && unread()) {
+    if (!(await readChanges())) return;
+    setStatus("checks-status", "");
   }
   goStep(target || stepAfter(state.step));
 }
@@ -822,7 +847,7 @@ function renderDraft(pack) {
   draft.body.forEach((part, index) => body.push(partRow("body", index, `Sentence ${index + 1}`, part)));
   for (const [name, label] of END_PARTS) body.push(partRow(name, null, label, draft[name]));
   const link = draft.cta_url || pack.cta_url;
-  fill($("draft"), el("div", { class: "email" }, el("p", { class: "edit-hint", id: "edit-hint" }, "Edit any part."),
+  fill($("draft"), el("div", { class: "email" }, el("p", { class: "edit-hint", id: "edit-hint" }, "Edit any part. Code checks each edit as you type; the AI reads changed sentences when you continue."),
     el("div", { class: "fields" }, fields), el("div", { class: "editor" }, body)),
     link ? el("p", { class: "button-link-note" }, `The button opens ${link}`) : null);
   document.querySelectorAll("#draft textarea").forEach(fit);
@@ -882,6 +907,7 @@ function renderChecks(checks) {
   fill($("checks"), checks.groups.map(checkGroup),
     !checks.checks.length ? el("p", { class: "no-checks muted small" }, "No checks yet.") : null);
   markParts(checks.checks);
+  drawReadNow();
   drawApprove();
   fill($("approve-reasons"), ...reasonItems(checks));
   fill($("final-reasons"), ...reasonItems(checks));
@@ -1340,6 +1366,7 @@ $("rewrite").addEventListener("click", rewrite);
 $("run-files-input").addEventListener("change", () => { addFiles(lists.run, $("run-files-input")); drawRunFiles(state.pack); });
 $("step-back").addEventListener("click", () => goStep(stepBefore(state.step)));
 $("step-next").addEventListener("click", () => moveOn());
+$("read-now-button").addEventListener("click", readChanges);
 $("approvals-refresh").addEventListener("click", () => { if (state.texts && !state.reading) recheck(); loadApprovals(); });
 fill($("refresh-icon"), icon("refresh"));
 $("start-form").addEventListener("submit", startRun);

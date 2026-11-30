@@ -1010,10 +1010,30 @@ def test_fr33_moving_on_from_the_draft_has_the_changed_sentences_read_first(clie
     assert '$("step-next").addEventListener("click", () => moveOn());' in script
     assert "onclick: () => (step > state.step ? moveOn(step) : goStep(step))" in script  # the bar forward, too
     assert "goStep(target || stepAfter(state.step));" in script
-    assert "state.step === 2 && state.checks && state.checks.changed" in script
+    assert "if (state.step === 2 && unread()) {" in script and "if (!(await readChanges())) return;" in script
     assert "/api/runs/${encodeURIComponent(state.pack.run_id)}/read`, state.texts" in script
-    assert "if ([...amberIds(data.checks)].some((id) => !before.has(id))) {" in script  # only a claim the read found
+    assert "const found = [...amberIds(data.checks)].some((id) => !before.has(id));" in script  # only a claim the read
+    assert "return !found;" in script  # found keeps the owner on the draft
     assert "if (stepOfRun() <= 2) {" not in script  # keeps the owner on the draft: earlier ones do not stop the bar
+
+
+def test_fr33_read_my_changes_now_reads_the_changed_sentences_and_stays_on_the_draft(client):
+    page = client.get("/").text
+    script = page_script(page)
+    read = script.split("async function readChanges()")[1].split("\n}\n")[0]
+
+    assert (
+        ">Read my changes now</button>" in page
+        and 'class="button button-secondary button-small" id="read-now-button"' in page
+    )
+    assert '$("read-now-button").addEventListener("click", readChanges);' in script
+    assert "goStep" not in read and "showStep" not in read  # it reads, shows what it found, and stays
+    assert (
+        '"The AI read your changes and found nothing new."' in read
+        and 'setStatus("checks-status", error.message, true);' in read
+    )
+    assert '$("read-now").hidden = !count;' in script  # only while a change is unread
+    assert "Code checks each edit as you type; the AI reads changed sentences when you continue." in script
 
 
 def test_fr30_a_rejection_s_note_shows_in_the_draft_and_the_approvals_step_and_is_asked_in_the_inbox(client):
@@ -1261,6 +1281,18 @@ def walk_the_steps(call: Any, base: str, run_id: str) -> None:
         "preview": draft["preview"]["text"], "greeting": draft["greeting"], "body": body,
         "cta": draft["cta"]["text"], "sign_off": draft["sign_off"],
     }  # fmt: skip
+    open_page(review)  # the draft: an edit the AI has not read is read on asking, and the page stays on the draft
+    rendered(call)
+    first = "document.getElementById('text-body-0')"
+    typed = "(() => {{ const t = {first}; t.value = {value}; t.dispatchEvent(new Event('input')); }})()"
+    evaluate(call, typed.format(first=first, value=f"{first}.value + ' Edited.'"))
+    until(call, "!document.getElementById('read-now').hidden")
+    evaluate(call, "document.getElementById('read-now-button').click()")
+    until(call, "document.getElementById('checks-status').textContent.includes('could not read your changed')")
+    assert evaluate(call, SHOWN_STEPS) == ["step-draft"]  # offline the model cannot read it: it says so, and stays
+    evaluate(call, typed.format(first=first, value=json.dumps(body[0])))  # the sentence as written: nothing unread
+    until(call, "document.getElementById('read-now').hidden")
+    rendered(call)
     checks = httpx.get(f"{base}/api/runs/{run_id}", timeout=SLOW_MACHINE).json()["checks"]["checks"]
     for check in checks:
         if check["status"] == "amber" and check.get("can_ask"):
