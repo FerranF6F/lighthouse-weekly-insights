@@ -427,3 +427,15 @@ block nothing: a body sentence that does not end like a sentence (a cut-off "…
 button has no link. Why: a doubt should reach the person who owns the message instead of being an error; the owner
 should see the same unit, the sentence, on every screen; and code should catch what it can catch for certain. In
 production, PMM would approve an email-friendly qualifier once, kept in the brief, so it is green every week after.
+
+**D-51 · The checks panel in three parts, and what the draft uses, asked for by the user.** Testing the demo, the user
+could not tell that code checks every edit at once while the AI reads changes only when asked, and found the AI's
+finding ("310 mobiles" misstates "n=310") buried under the code's gentler doubt and under a wrong label ("states a
+product fact"). The draft step's checks panel now has three parts. First, the two checks and their state: code checks
+are always up to date; the AI check says whether it has read the latest changes, with its button in view when it has
+not. Second, one list of what stands before approval, one row per sentence, each finding marked "AI" or "Code" in
+one plain line, repeated findings of one proof point merged, and the one action that applies. Third, folded, what is
+worth a look and what passed. The AI's findings carry a neutral label instead of a kind the model may have chosen
+wrongly. A "Used" tab lists what the draft uses (proof points, key messages, blog sections, calls) and where, next to
+"Left out". No rule changes. Why: the owner should see at a glance what to do, who found it, and when the AI must
+read again.

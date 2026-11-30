@@ -254,10 +254,11 @@ the values from configuration. Acceptance: every link in the export carries `utm
 
 **FR-22 · The review pack.** The owner starts by uploading the week's files or choosing a sample folder, and can add
 and remove files before the draft is written; once a draft exists, changing the files writes it again as a new run,
-and the earlier run stays as it was (D-46). The steps of the email app (D-43) show the draft, the checks with their spans, the sources of each sentence, why this angle, what was ignored and why,
-the remaining manual checklist items and the audience exclusions. Every red or amber says in plain words what is wrong
-and what to do. Acceptance: on the kit, every part above is present, and every red or amber has a plain-words reason
-and a next step.
+and the earlier run stays as it was (D-46). The steps of the email app (D-43) show the draft, the checks with their spans, the sources of each sentence, why
+this angle, what the draft uses and where, what was ignored and why, the remaining manual checklist items and the
+audience exclusions. Every red or amber says in plain words what is wrong and what to do, and whether code or the AI
+found it; the checks say whether the AI has read the latest changes (D-51). Acceptance: on the kit, every part above
+is present, and every red or amber has a plain-words reason and a next step.
 
 **FR-23 · Approve and export.** Approval produces a HubSpot-ready export (HTML body, subject and preview) and records
 what the owner changed compared with the generated draft. Acceptance: the export holds the three parts with tracked
