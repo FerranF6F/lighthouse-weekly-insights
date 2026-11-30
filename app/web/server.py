@@ -32,7 +32,7 @@ from ..marketing_os import approvals, runs
 from ..weekly_email import pipeline
 from . import emails, folders, inbox, pages, sources, work
 from .edits import DraftTexts, StaleDraftError, owner_draft, owner_edits, sentence_of
-from .export import hubspot_export
+from .export import hubspot_export, preview_html
 from .view import checks_view, pack_view
 
 APP_ID = "weekly_email"  # this app's id in the teams configuration: who asks for approval
@@ -199,8 +199,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def preview(run_id: str, texts: DraftTexts) -> Any:
         """The email as approval would export it, from the owner's texts, before it is approved (D-43). It records
         nothing and approves nothing: approval checks everything again."""
-        pack = stored_pack(run_id)
-        return {"export": hubspot_export(owners_draft(pack, texts), settings).model_dump()}
+        export = hubspot_export(owners_draft(stored_pack(run_id), texts), settings)
+        return {"export": export.model_dump(), "preview_html": preview_html(export.html)}
 
     @api.post("/api/runs/{run_id}/approve")
     def approve(run_id: str, texts: DraftTexts) -> Any:
@@ -230,9 +230,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 {"approved": False, "message": checks["approve_label"], "checks": checks}, status_code=409
             )
         record = runs.record_approval(run_id, owner_edits(pack.draft, draft), dt.datetime.now(dt.UTC), settings)
+        export = hubspot_export(draft, settings)
         return {
             "approved": True,
-            "export": hubspot_export(draft, settings).model_dump(),
+            "export": export.model_dump(),
+            "preview_html": preview_html(export.html),
             "edits": [edit.model_dump(mode="json") for edit in record.owner_edits],
             "minutes_to_approval": record.minutes_to_approval,
             "checks": checks,

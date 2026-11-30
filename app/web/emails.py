@@ -19,7 +19,7 @@ from ..contracts import ReviewPack, Team
 from ..marketing_os import runs, teams
 from ..marketing_os.work import EMAIL_APP
 from .edits import approved_draft
-from .export import hubspot_export
+from .export import hubspot_export, preview_html
 from .view_as import teams_config
 
 LISTED = 500  # how many of the latest runs the list looks through for approved ones
@@ -55,9 +55,10 @@ def approved_export(pack: ReviewPack, settings: Settings) -> dict[str, Any]:
     ValueError for a run that is not approved."""
     if pack.draft is None or pack.run.approved_at is None:
         raise ValueError("This run is not approved, so it has no export.")
-    draft = approved_draft(pack.draft, pack.run.owner_edits)
+    export = hubspot_export(approved_draft(pack.draft, pack.run.owner_edits), settings)
     return {
-        "export": hubspot_export(draft, settings).model_dump(),
+        "export": export.model_dump(),
+        "preview_html": preview_html(export.html),
         "edits": [edit.model_dump(mode="json") for edit in pack.run.owner_edits],
         "minutes_to_approval": pack.run.minutes_to_approval,
         "approved_at": pack.run.approved_at.isoformat(),

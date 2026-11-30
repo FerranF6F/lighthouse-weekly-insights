@@ -1218,6 +1218,17 @@ def test_fr23_an_approved_email_s_export_is_given_again_byte_for_byte(client, se
     assert dt.datetime.fromisoformat(again.json()["approved_at"]).utcoffset() == dt.timedelta(0)
 
 
+def test_fr23_the_preview_of_an_email_shows_its_links_but_never_opens_them(client, settings):
+    answer = approved_answer(client, settings, texts())
+
+    again = client.get("/api/runs/run-1/export").json()
+
+    assert '<a href="https://' in answer["export"]["html"]  # what is copied and downloaded keeps its links
+    for preview in (answer["preview_html"], again["preview_html"]):
+        assert "href=" not in preview and '<a title="Opens https://' in preview
+    assert answer["preview_html"].replace('<a title="Opens ', '<a href="') == answer["export"]["html"]  # else the same
+
+
 def test_fr23_a_run_not_approved_has_no_export(client):
     start(client)
 

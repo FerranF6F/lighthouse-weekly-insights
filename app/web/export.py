@@ -49,6 +49,13 @@ def hubspot_export(draft: Draft, settings: Settings) -> HubSpotExport:
     )
 
 
+def preview_html(html: str) -> str:
+    """The export's body for a preview that never navigates (D-43). Its only link is the button `_button` writes
+    (every other text is escaped), so that link keeps its look and shows its address as a tooltip, without an href:
+    a click goes nowhere. The page shows it in a frame that runs nothing."""
+    return html.replace('<a href="', '<a title="Opens ')
+
+
 def _paragraph(text: str) -> str:
     """One paragraph; a line break in the text stays a line break. Empty text gives nothing."""
     lines = [escape(line.strip(), quote=False) for line in text.strip().splitlines()]
