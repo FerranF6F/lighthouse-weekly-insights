@@ -830,8 +830,8 @@ def test_fr30_the_inbox_keeps_an_owners_requests_and_shows_decided_ones_on_reque
     request = ask_owner(client, "run-1", amber_id(screen["checks"]))
 
     for_pmm = inbox(client, owner="PMM")["requests"]
-    for_sales = inbox(client, owner="Sales enablement")["requests"]
-    for_either = inbox(client, owner=["Sales enablement", "pmm"])["requests"]
+    for_sales = inbox(client, owner="Lifecycle Marketing")["requests"]
+    for_either = inbox(client, owner=["Lifecycle Marketing", "pmm"])["requests"]
     decide(client, request["id"], "approved")
 
     assert [item["id"] for item in for_pmm] == [item["id"] for item in for_either] == [request["id"]]
