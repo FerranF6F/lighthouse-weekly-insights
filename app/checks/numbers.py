@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from fractions import Fraction
@@ -319,7 +319,7 @@ class Sources:
         return text is not None and text.kind == "call"
 
 
-def index_sources(source_texts: list[SourceText], proof_points: list[ProofPoint] = ()) -> Sources:
+def index_sources(source_texts: list[SourceText], proof_points: Sequence[ProofPoint] = ()) -> Sources:
     """The week's citable texts and their numbers; `proof_points`, in the brief's order, give each its place."""
     return Sources(
         texts={text.id: text for text in source_texts},
@@ -435,7 +435,7 @@ def _unapproved(part: Part, number: Number, sources: Sources, owner: str, rule: 
     `outside` names the proof point whose approved wording the sentence keeps elsewhere."""
     span, approver = number.span, owner or "the owner of the brief"
     if number.kind == "unread":
-        claim = f'"{span}" is written in a form code cannot read, so no proof point approves it'
+        claim = f'"{span}" is written in a form the app cannot read, so no proof point approves it'
     elif outside:
         claim = f'"{span}" states a result, but not the one in the approved wording of {sources.name(outside)} here'
     else:

@@ -4,7 +4,9 @@
   One page, plain JavaScript, inside the shell every page shares. One row per source the apps read, from
   /api/sources: its owner, its review status (an icon and a word, never a colour alone), its next review and the apps
   that use it. A row opens to show the status in full, where its owner comes from and the notes the document makes
-  about itself. Every text is inserted as text, never as HTML, because titles and notes come from the week's files.
+  about itself. A link can name one source by its file (/sources#file=…, as a signal's "Open source" does): that row
+  opens and the page scrolls to it. Every text is inserted as text, never as HTML, because titles and notes come from
+  the week's files.
 -->
 <html lang="en">
 <head>
@@ -21,6 +23,7 @@
   .details-grid dt { color: var(--muted); }
   .details-grid dd { margin: 0; overflow-wrap: anywhere; }
   td.date { white-space: nowrap; }
+  tr.found > td { background: var(--accent-tint); }
 </style>
 </head>
 <body>
@@ -86,6 +89,20 @@ function render() {
     el("caption", { class: "visually-hidden" }, "Sources: owner, review, next review and the apps that use them. Open a row for its notes."),
     el("thead", {}, el("tr", {}, ["Source", "Owner", "Review", "Next review", "Used by"].map((name) => el("th", { scope: "col" }, name)))),
     el("tbody", {}, shown.flatMap(rows)))));
+  openNamed();
+}
+
+// The source the address names by its file, opened and in view.
+function openNamed() {
+  const file = hashParams().get("file");
+  if (!file) return;
+  const row = [...document.querySelectorAll("#sources tr[data-file]")].find((candidate) => candidate.dataset.file === file);
+  if (!row) { note(`No source of the latest runs is the file “${file}”.`); return; }
+  const opener = row.querySelector(".opener");
+  if (opener.getAttribute("aria-expanded") !== "true") opener.click();
+  row.classList.add("found");
+  row.scrollIntoView({ block: "center" });
+  opener.focus({ preventScroll: true });
 }
 
 function rows(source) {
@@ -105,6 +122,7 @@ function rows(source) {
     el("dt", {}, "Owner"), el("dd", {}, source.owner ? OWNER_FROM[source.owner_from] || "" : "Neither the document nor the configuration names one."),
     source.notes.length ? [el("dt", {}, "The document says"), el("dd", {}, source.notes.map((text) => el("blockquote", {}, text)))] : null);
   const [row, detail] = rowThatOpens(name, cells, details, 5);
+  row.dataset.file = source.file_name;
   row.cells[3].classList.add("date");
   return [row, detail];
 }

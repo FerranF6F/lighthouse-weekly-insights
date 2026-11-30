@@ -83,7 +83,12 @@ const ICONS = {
   "check": [["path", {"d": "M20 6 9 17l-5-5"}]],  // check
   "work": [["path", {"d": "M13 5h8"}], ["path", {"d": "M13 12h8"}], ["path", {"d": "M13 19h8"}], ["path", {"d": "m3 17 2 2 4-4"}], ["path", {"d": "m3 7 2 2 4-4"}]],  // list-checks
   "approvals": [["path", {"d": "M14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-6 0c0 2 1 2 1 3.5V13"}], ["path", {"d": "M20 15.5a2.5 2.5 0 0 0-2.5-2.5h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1z"}], ["path", {"d": "M5 22h14"}]],  // stamp
-  "users": [["path", {"d": "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"}], ["path", {"d": "M16 3.128a4 4 0 0 1 0 7.744"}], ["path", {"d": "M22 21v-2a4 4 0 0 0-3-3.87"}], ["circle", {"cx": "9", "cy": "7", "r": "4"}]],  // users
+  "user": [["path", {"d": "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"}], ["circle", {"cx": "12", "cy": "7", "r": "4"}]],  // user
+  "send": [["path", {"d": "M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"}], ["path", {"d": "m21.854 2.147-10.94 10.939"}]],  // send
+  "calendar": [["path", {"d": "M8 2v3"}], ["path", {"d": "M16 2v3"}], ["rect", {"x": "3", "y": "3", "width": "18", "height": "18", "rx": "2"}], ["path", {"d": "M3 9h18"}]],  // calendar
+  "link": [["path", {"d": "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"}], ["path", {"d": "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"}]],  // link
+  "search": [["path", {"d": "m21 21-4.34-4.34"}], ["circle", {"cx": "11", "cy": "11", "r": "8"}]],  // search
+  "target": [["circle", {"cx": "12", "cy": "12", "r": "10"}], ["circle", {"cx": "12", "cy": "12", "r": "6"}], ["circle", {"cx": "12", "cy": "12", "r": "2"}]],  // target
   "chevron": [["path", {"d": "m9 18 6-6-6-6"}]],  // chevron-right
 };
 
@@ -132,11 +137,41 @@ function callout(tone, title, text, ...more) {
     el("div", { class: "callout-body" }, el("p", {}, title ? el("b", {}, `${title} `) : null, text || null), more));
 }
 
-// The sources a sentence cites, folded: their labels, and their text when opened.
-function sourceList(sources, open = false) {
+// The sources a sentence cites, folded: their labels, and their text when opened. `iconName` puts an icon in front
+// of the labels, for a row of its own (an approval request's sources).
+function sourceList(sources, open = false, iconName = "") {
   if (!sources.length) return el("p", { class: "muted small" }, "Cites no source.");
-  return el("details", { class: "disclosure sources", open }, el("summary", {}, `Sources: ${sources.map((source) => source.label).join(" · ")}`),
+  return el("details", { class: `disclosure sources${iconName ? " source-row" : ""}`, open },
+    el("summary", {}, iconName ? icon(iconName) : null, el("span", {}, `Sources: ${sources.map((source) => source.label).join(" · ")}`)),
     el("div", { class: "disclosure-body stack" }, sources.map((source) => el("div", {}, el("div", { class: "small muted" }, source.label), source.text ? el("blockquote", {}, source.text) : null))));
+}
+
+// One piece of a page's meta line, with its icon in front: the date a run is for, its files, the button's link.
+function metaItem(iconName, ...text) { return el("span", { class: "meta-item" }, icon(iconName), el("span", {}, text)); }
+
+// Tabs: buttons with role "tab" in a "tablist", each showing the panel its aria-controls names. A click picks one;
+// left and right arrows, Home and End move between them, as a tab list does.
+function selectTab(tab, focus = false) {
+  tab.closest("[role=tablist]").querySelectorAll("[role=tab]").forEach((other) => {
+    const chosen = other === tab;
+    other.setAttribute("aria-selected", String(chosen));
+    other.tabIndex = chosen ? 0 : -1;
+    $(other.getAttribute("aria-controls")).hidden = !chosen;
+  });
+  if (focus) tab.focus();
+}
+
+function setUpTabs(list) {
+  const tabs = () => [...list.querySelectorAll("[role=tab]")].filter((tab) => !tab.hidden);
+  list.querySelectorAll("[role=tab]").forEach((tab) => tab.addEventListener("click", () => selectTab(tab)));
+  list.addEventListener("keydown", (event) => {
+    const shown = tabs();
+    const at = shown.indexOf(document.activeElement);
+    const next = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: shown.length - 1 }[event.key];
+    if (at < 0 || next === undefined) return;
+    event.preventDefault();
+    selectTab(shown[(next + shown.length) % shown.length], true);
+  });
 }
 
 // A table row that opens a second row under it, for what a person reads only when they ask: a source's notes, a
@@ -263,8 +298,10 @@ function startShell({ app, title, onTeam, reads = null }) {
   fill($("shell"),
     el("a", { class: "shell-brand", href: "/my-work", id: "shell-home" }, el("span", { class: "shell-logo", id: "shell-logo" }),
       el("span", { class: "shell-product", id: "shell-product" }, shell.product)),
-    el("div", { class: "switcher", title: "Viewing as" }, icon("users"),
-      el("label", { for: "view-as", class: "switcher-label" }, "Viewing as"), el("span", { class: "select" }, select)),
+    el("div", { class: "switcher", title: "Viewing as" },
+      el("label", { for: "view-as", class: "switcher-label" }, "Viewing as"),
+      el("span", { class: "switcher-box" }, icon("user"), el("span", { class: "select" }, select)),
+      el("span", { class: "switcher-short", id: "team-short", "aria-hidden": "true" })),
     el("nav", { class: "shell-nav", "aria-label": "Apps" }, el("ul", { id: "shell-apps" })));
   const page = document.querySelector("main .page");
   if (page) page.prepend(el("p", { class: "shell-note", id: "shell-note", role: "status", hidden: true }));
@@ -316,11 +353,19 @@ function chooseTeam(id) {
   if (!shell.team) return;
   $("view-as").value = id;
   $("view-as").closest(".switcher").title = `Viewing as ${shell.team.name}`;
+  $("team-short").textContent = initials(shell.team.name);
   writeHash({ team: id });
   rememberTeam(id);
   drawApps(shell.team);
   guard();
   if (shell.onTeam) shell.onTeam(shell.team);
+}
+
+// A team's name in two or three letters, for the folded sidebar: "Demand Generation" is "DG". The select keeps the
+// full name for screen readers, and the switcher's tooltip says it.
+function initials(name) {
+  const words = name.split(/\s+/).filter((word) => word && !["and", "of", "the", "&"].includes(word.toLowerCase()));
+  return words.slice(0, 3).map((word) => word[0].toUpperCase()).join("");
 }
 
 function appName(id) { return shell.names[id] || (APPS.find((app) => app.id === id) || {}).label || id; }

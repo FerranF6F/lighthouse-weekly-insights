@@ -7,9 +7,10 @@
   HTML, because the week's files are untrusted data. The approvals inbox opens in another tab; back on this one, the
   draft is checked again so the owners' decisions show, and unsent edits are kept in the tab so a reload does not
   lose them.
-  The first screen of a run is the draft and what to do: the draft on the left, and a fixed panel on the right with
-  what blocks approval, the one primary action and the findings by group, the passing checks folded into one line.
-  Why this angle, what was left out, what to check by hand, the sources and the files are tabs under the draft.
+  The first screen of a run is the draft and what to do: one card on the left whose tabs hold the draft (each part in
+  its own field, checked and exported part by part), why this angle, what was left out, what to check by hand, the
+  sources and the files, with their counts; and a fixed panel on the right with the checks' counts, the one primary
+  action, what blocks it, and the checks by group, each a row that opens, the groups that block approval open.
 -->
 <html lang="en">
 <head>
@@ -34,12 +35,17 @@
   #start, #progress, #banners:not(:empty), #needs-you:not(:empty), #export { margin-bottom: var(--space-3); }
 
   /* the review: the draft, and the checks beside it */
-  .review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); gap: var(--space-4); align-items: start; }
+  .review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 340px); gap: var(--space-4); align-items: start; }
   .review > .side { position: sticky; top: var(--space-3); max-height: calc(100vh - 2 * var(--space-3)); overflow: auto; }
   @media (max-width: 1199px) {  /* below this, with the sidebar open, the draft and the checks no longer fit side by side */
     .review { grid-template-columns: minmax(0, 1fr); }
     .review > .side { position: static; max-height: none; overflow: visible; order: -1; }
   }
+  .review-card { overflow: hidden; }
+  /* the card's tabs stay on one line: a narrow window scrolls them sideways, and the arrow keys move between them */
+  .review-card .tabs { align-items: center; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding: 0 6px; }
+  .review-card .tabs [role=tab] { padding-left: 8px; padding-right: 8px; font-size: 13px; white-space: nowrap; flex: none; }
+  .edit-hint { align-self: flex-end; margin: 0 0 -6px; font-size: 12.5px; color: var(--muted); }
   .angle-line { display: flex; gap: var(--space-1) var(--space-3); align-items: baseline; flex-wrap: wrap; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--stroke); }
   .angle-line .label { margin: 0; color: var(--muted); font-weight: 400; }
   .angle-line b { color: var(--ink-strong); }
@@ -49,8 +55,11 @@
   .angle input { margin-top: 3px; }
   .angle b { color: var(--ink-strong); }
   .angle .meta { margin-top: 2px; }
-  .email { padding: var(--space-2) var(--space-4) var(--space-3); }
-  .fields { border-bottom: 1px solid var(--stroke); padding-bottom: var(--space-1); margin-bottom: var(--space-1); }
+  .email { padding: var(--space-3) var(--space-4) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+  .fields { display: flex; flex-direction: column; gap: var(--space-1); }
+  .fields .part textarea { border: 1px solid var(--line); background: var(--surface); padding: 7px 12px; margin-left: 0; width: 100%; }
+  /* the body: one editor-like box, each part still its own field */
+  .editor { border: 1px solid var(--line); border-radius: var(--radius-field); padding: var(--space-1) var(--space-3) var(--space-2) var(--space-3); }
   .part { border-left: 3px solid transparent; padding: 6px 0 6px 12px; margin-left: -15px; }
   .part.red { border-left-color: var(--red-line); }
   .part.amber { border-left-color: var(--amber-line); }
@@ -60,7 +69,7 @@
   .part-head label { margin: 0; font-size: 13px; font-weight: 500; color: var(--muted); }
   .part-head .status { font-size: 13px; }
   .part-head .counter { margin-left: auto; font-size: 13px; color: var(--muted); }
-  .part textarea { display: block; resize: none; overflow: hidden; min-height: 38px; line-height: 1.5; border-color: transparent; background: transparent; padding: 6px 8px; margin-left: -8px; width: calc(100% + 8px); font-size: 15px; color: var(--ink-strong); }
+  .part textarea { display: block; resize: none; overflow: hidden; min-height: 36px; line-height: 1.55; border-color: transparent; background: transparent; padding: 6px 8px; margin-left: -8px; width: calc(100% + 8px); font-size: 14px; color: var(--ink-strong); }
   .part textarea:hover { border-color: var(--line); background: var(--surface); }
   .part.subject textarea { font-weight: 600; }
   .part.cta textarea { font-weight: 700; }
@@ -70,23 +79,35 @@
   .button-link-note { font-size: 13px; color: var(--muted); padding: 0 var(--space-4) var(--space-3); overflow-wrap: anywhere; }
 
   .side .panel-body { display: flex; flex-direction: column; gap: var(--space-2); }
-  .counts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; }
-  .reasons { list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+  .counts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .counts .status { font-size: 12px; padding: 1px 8px 1px 6px; }
+  .counts .status svg { width: 12px; height: 12px; }
+  #approve svg { width: 18px; height: 18px; }
+  .reasons { list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
   .reasons li { display: flex; gap: 8px; align-items: flex-start; }
   .reasons svg { width: 16px; height: 16px; margin-top: 2px; flex: none; color: var(--red-ink); }
   .reasons li.ok svg { color: var(--green-ink); }
-  .inbox-link { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  .inbox-link { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; padding: var(--space-2) var(--space-4); border-top: 1px solid var(--stroke); margin: 0; }
   /* a run read by a team that approves its claims or owns a source it reads: nothing that changes it is shown */
   .reading-note { display: flex; gap: 8px; align-items: flex-start; margin-bottom: var(--space-3); color: var(--ink-mid); }
   .reading-note svg { width: 18px; height: 18px; flex: none; margin-top: 2px; }
   body.reading #new-run, body.reading #edit-hint, body.reading #approve, body.reading #approve-reasons,
   body.reading #rerun, body.reading .angle-line details, body.reading .finding-actions .button { display: none; }
   .inbox-link svg { width: 14px; height: 14px; }
-  .findings { border-top: 1px solid var(--stroke); }
-  .group { padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--stroke); }
-  .group > h3 { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
-  .group > h3 .num { color: var(--muted); font-weight: 400; font-size: 14px; }
-  .finding { display: flex; flex-direction: column; gap: 4px; font-size: 14px; padding: var(--space-1) 0; }
+  /* the checks by group: a row that opens, with how many findings it holds (or checks, when all pass) */
+  .check-group { border-top: 1px solid var(--stroke); }
+  .check-group > summary { display: flex; align-items: center; gap: 8px; padding: 11px var(--space-4); }
+  .check-group > summary:hover h3 { text-decoration: underline; text-underline-offset: 3px; }
+  .check-group > summary h3 { flex: 1 1 auto; min-width: 0; font-size: 13.5px; }
+  .check-group > summary::after {
+    content: ""; width: 16px; height: 16px; flex: none; background-color: var(--muted); transform: rotate(-90deg); transition: transform 0.12s ease;
+    -webkit-mask: var(--chevron-down) center / contain no-repeat; mask: var(--chevron-down) center / contain no-repeat;
+  }
+  .check-group[open] > summary::after { transform: none; }
+  .group-count { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .group-count svg { width: 14px; height: 14px; }
+  .group-body { padding: 0 var(--space-4) var(--space-2); }
+  .finding { display: flex; flex-direction: column; gap: 4px; font-size: 13px; padding: var(--space-1) 0; }
   .finding + .finding { border-top: 1px dashed var(--stroke); }
   .finding-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .finding-head .where { color: var(--muted); }
@@ -96,18 +117,13 @@
   .finding .request { display: flex; gap: 6px; align-items: center; font-weight: 500; }
   .finding .request svg { width: 15px; height: 15px; }
   .finding-actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin-top: 2px; }
-  .passing { padding: var(--space-2) var(--space-4); }
-  .passing .disclosure-body { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
-  .passing .pass { display: flex; gap: 6px; align-items: flex-start; color: var(--ink); overflow-wrap: anywhere; }
-  .passing .pass svg { width: 15px; height: 15px; flex: none; margin-top: 3px; color: var(--green-ink); }
+  .pass { display: flex; gap: 6px; align-items: flex-start; color: var(--ink); overflow-wrap: anywhere; font-size: 13px; padding: 3px 0; }
+  .pass svg { width: 15px; height: 15px; flex: none; margin-top: 2px; color: var(--green-ink); }
+  .no-checks { padding: var(--space-2) var(--space-4); }
 
-  /* the tabs under the draft */
-  .context { margin-top: var(--space-3); }
-  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--stroke); padding: 0 var(--space-2); flex-wrap: wrap; }
-  .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 12px; margin-bottom: -1px; cursor: pointer; color: var(--muted); font-weight: 500; }
-  .tabs button[aria-selected="true"] { color: var(--ink-strong); border-bottom-color: var(--ink-strong); font-weight: 600; }
-  .tabs button .num { color: var(--muted); font-weight: 400; margin-left: 4px; }
+  /* the card's tabs */
   .tab-panel { padding: var(--space-3) var(--space-4); }
+  .tab-panel.draft-tab { padding: 0; }
   .tab-panel table { margin: 0 calc(-1 * var(--space-2)); width: calc(100% + 2 * var(--space-2)); }
   .quotes { list-style: none; display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-2); }
   .quotes .said { font-style: italic; color: var(--ink-strong); }
@@ -229,21 +245,20 @@
     <div id="pack" hidden>
       <div class="review">
         <div>
-          <section class="panel" id="draft-panel" aria-labelledby="draft-heading">
-            <div class="panel-head"><h2 id="draft-heading">Draft</h2><span class="muted small" id="edit-hint">Edit any part.</span></div>
-            <div class="angle-line" id="angles"></div>
-            <div id="draft"></div>
-          </section>
-
-          <section class="panel context" aria-label="About this run">
-            <div class="tabs" role="tablist" aria-label="About this run">
-              <button type="button" role="tab" id="tab-why" aria-controls="why" aria-selected="true">Why this angle</button>
+          <section class="panel review-card" id="draft-panel" aria-label="This week's email">
+            <div class="tabs" role="tablist" aria-label="This week's email">
+              <button type="button" role="tab" id="tab-draft" aria-controls="draft-tab" aria-selected="true">Draft</button>
+              <button type="button" role="tab" id="tab-why" aria-controls="why" aria-selected="false" tabindex="-1">Why this angle</button>
               <button type="button" role="tab" id="tab-ignored" aria-controls="ignored" aria-selected="false" tabindex="-1">Left out<span class="num" id="count-ignored"></span></button>
               <button type="button" role="tab" id="tab-manual" aria-controls="manual" aria-selected="false" tabindex="-1">To check by hand<span class="num" id="count-manual"></span></button>
               <button type="button" role="tab" id="tab-sources" aria-controls="sources" aria-selected="false" tabindex="-1">Sources<span class="num" id="count-sources"></span></button>
               <button type="button" role="tab" id="tab-files" aria-controls="files-panel" aria-selected="false" tabindex="-1">Files<span class="num" id="count-files"></span></button>
             </div>
-            <div class="tab-panel" role="tabpanel" id="why" aria-labelledby="tab-why" tabindex="0"></div>
+            <div class="tab-panel draft-tab" role="tabpanel" id="draft-tab" aria-labelledby="tab-draft">
+              <div class="angle-line" id="angles"></div>
+              <div id="draft"></div>
+            </div>
+            <div class="tab-panel" role="tabpanel" id="why" aria-labelledby="tab-why" tabindex="0" hidden></div>
             <div class="tab-panel" role="tabpanel" id="ignored" aria-labelledby="tab-ignored" tabindex="0" hidden></div>
             <div class="tab-panel" role="tabpanel" id="manual" aria-labelledby="tab-manual" tabindex="0" hidden></div>
             <div class="tab-panel" role="tabpanel" id="sources" aria-labelledby="tab-sources" tabindex="0" hidden></div>
@@ -267,9 +282,9 @@
               <button type="button" class="button button-primary button-wide" id="approve" disabled aria-describedby="approve-reasons">Approve and export</button>
               <ul class="reasons" id="approve-reasons"></ul>
               <div class="status-line" id="approve-status" role="status" aria-live="polite"></div>
-              <p class="inbox-link"><span id="inbox-icon"></span><a href="/inbox" target="_blank" rel="noopener">Approvals inbox</a>&nbsp;(new tab)</p>
             </div>
             <div class="findings" id="checks"></div>
+            <p class="inbox-link"><span id="inbox-icon"></span><a href="/inbox" target="_blank" rel="noopener">Approvals inbox</a>&nbsp;(new tab)</p>
           </section>
         </aside>
       </div>
@@ -283,7 +298,7 @@
 "use strict";
 // $, el, fill, api, setStatus, icon, chip, callout, sourceList and the shell come from common.js.
 
-const state = { folder: "", pack: null, texts: null, checks: null, sequence: 0, timer: null, busy: false, reading: null };
+const state = { folder: "", pack: null, texts: null, checks: null, sequence: 0, timer: null, busy: false, reading: null, openGroups: {} };
 
 function setBusy(busy) {
   state.busy = busy;
@@ -291,30 +306,7 @@ function setBusy(busy) {
   document.querySelectorAll("#draft textarea").forEach((input) => { input.disabled = busy; });
   const approved = Boolean(state.pack && state.pack.approved_at);  // an approved run drafts no other angle
   document.querySelectorAll(".angle input").forEach((input) => { input.disabled = busy || approved; });
-  if (busy) $("approve").disabled = true;
-  else if (state.checks) $("approve").disabled = state.checks.blocked || Boolean(state.pack && state.pack.approved_at);
-}
-
-// ------------------------------------------------------------------ the tabs under the draft
-
-function selectTab(tab, focus = false) {
-  document.querySelectorAll(".tabs [role=tab]").forEach((other) => {
-    const chosen = other === tab;
-    other.setAttribute("aria-selected", String(chosen));
-    other.tabIndex = chosen ? 0 : -1;
-    $(other.getAttribute("aria-controls")).hidden = !chosen;
-  });
-  if (focus) tab.focus();
-}
-
-// Left and right arrows, Home and End move between the tabs, as a tab list does.
-function tabKeys(event) {
-  const tabs = [...document.querySelectorAll(".tabs [role=tab]")];
-  const at = tabs.indexOf(document.activeElement);
-  const next = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[event.key];
-  if (at < 0 || next === undefined) return;
-  event.preventDefault();
-  selectTab(tabs[(next + tabs.length) % tabs.length], true);
+  drawApprove();
 }
 
 // ------------------------------------------------------------------ start a run
@@ -384,6 +376,7 @@ function showScreen(data) {
   const pack = data.pack;
   clearTimeout(state.timer);
   state.sequence++;  // a re-check still on its way belongs to the draft being replaced: it is not shown
+  if (!state.pack || state.pack.run_id !== pack.run_id) state.openGroups = {};
   state.pack = pack;
   const kept = pack.draft && !pack.approved_at && !state.reading ? keptEdits(pack) : null;
   state.texts = kept || (pack.draft ? draftTexts(pack.draft) : null);
@@ -403,6 +396,7 @@ function showScreen(data) {
   renderManual(pack.manual);
   renderSources(pack.sources);
   renderChecks(data.checks);
+  selectTab(pack.draft ? $("tab-draft") : $("tab-files"));  // a run with no draft opens on what it read
   applyReading();
   if (kept) {  // the checks above are the generated draft's: check the owner's edits instead
     setStatus("approve-status", "Your unsent edits to this draft were kept.");
@@ -413,8 +407,8 @@ function showScreen(data) {
 function renderMeta(pack) {
   $("page-title").textContent = pack.audience ? `Weekly Insights · ${pack.audience}` : "Weekly Insights";
   const source = state.folder.startsWith("sample:") ? `Sample week ${state.folder.slice("sample:".length)}` : "Your upload";
-  fill($("run-meta"), el("span", {}, `As of ${formatDate(pack.as_of)}`), el("span", {}, `${source}, ${counted(pack.assets.length, "file", "files")}`),
-    el("span", {}, pack.cta_url ? `Button opens ${pack.cta_url}` : "No button link"));
+  fill($("run-meta"), metaItem("calendar", `As of ${formatDate(pack.as_of)}`), metaItem("file", `${source}, ${counted(pack.assets.length, "file", "files")}`),
+    metaItem("link", pack.cta_url ? `Button opens ${pack.cta_url}` : "No button link"));
 }
 
 // The owner's unsent edits are kept in this tab, by run and draft, so a reload never loses them. They come back only
@@ -475,12 +469,10 @@ function renderAssets(pack) {
   $("audience-again").hidden = Boolean(pack.audience);
   $("cta-note").textContent = pack.cta_url ? `The button opens ${pack.cta_url}` : "No link was given for the button.";
   $("rerun").hidden = !notes.length;
-  $("count-files").textContent = String(pack.assets.length);
+  $("count-files").textContent = `(${pack.assets.length})`;
   const mustAct = Boolean(toPick || !pack.audience);
   fill($("needs-you"), mustAct ? callout("amber", toPick ? `Pick the role of ${files(toPick)} and run again.` : "Give the audience and run again.", "",
-    el("button", { type: "button", class: "action", onclick: () => { selectTab($("tab-files"), true); $("files-panel").scrollIntoView({ behavior: "smooth", block: "start" }); } }, "Open the files", icon("arrow"))) : null);
-  if (mustAct) selectTab($("tab-files"));
-  else if ($("tab-files").getAttribute("aria-selected") === "true") selectTab($("tab-why"));
+    el("button", { type: "button", class: "action", onclick: () => { selectTab($("tab-files"), true); $("draft-panel").scrollIntoView({ behavior: "smooth", block: "start" }); } }, "Open the files", icon("arrow"))) : null);
 }
 
 function renderBanners(pack) {
@@ -504,11 +496,11 @@ function renderAngles(pack) {
           el("span", {}, el("b", {}, angle.title), el("span", { class: "meta" }, el("span", {}, angle.evidence), el("span", {}, `Blog: ${angle.blog_section}`)))))))) : null);
 }
 
-const PARTS = [["subject", "Subject"], ["preview", "Preview"]];
+const PARTS = [["subject", "Subject"], ["preview", "Preview text"]];
 const END_PARTS = [["cta", "Button"], ["sign_off", "Sign-off"]];
 
 function renderDraft(pack) {
-  $("draft-panel").hidden = !pack.draft;
+  $("tab-draft").hidden = !pack.draft;
   if (!pack.draft) { fill($("draft")); return; }
   const draft = pack.draft;
   const fields = PARTS.map(([name, label]) => partRow(name, null, label, draft[name]));
@@ -516,7 +508,8 @@ function renderDraft(pack) {
   draft.body.forEach((part, index) => body.push(partRow("body", index, `Sentence ${index + 1}`, part)));
   for (const [name, label] of END_PARTS) body.push(partRow(name, null, label, draft[name]));
   const link = draft.cta_url || pack.cta_url;
-  fill($("draft"), el("div", { class: "email" }, el("div", { class: "fields" }, fields), body),
+  fill($("draft"), el("div", { class: "email" }, el("p", { class: "edit-hint", id: "edit-hint" }, "Edit any part."),
+    el("div", { class: "fields" }, fields), el("div", { class: "editor" }, body)),
     link ? el("p", { class: "button-link-note" }, `The button opens ${link}`) : null);
   document.querySelectorAll("#draft textarea").forEach(fit);
 }
@@ -563,29 +556,58 @@ async function recheck() {
 
 const STATUS_RANK = { red: 0, amber: 1, warning: 2, green: 3 };
 
-// What blocks, the primary action, then only the findings; the checks that pass fold into one line.
+// The checks' counts, the primary action and what blocks it, then the checks by group: each group a row that opens,
+// open when it holds what blocks approval (a check that must change or needs approval), closed when it only has
+// things to look at or passes. A group's count is its findings, or its checks when all of them pass.
+const BLOCKING = new Set(["red", "amber"]);
+
 function renderChecks(checks) {
   state.checks = checks;
   fill($("counts"), ...["red", "amber", "warning", "green"].filter((status) => checks.counts[status]).map((status) =>  // what blocks first
     chip("check", status, `${checks.counts[status]} ${COUNT_WORDS[status][checks.counts[status] === 1 ? 0 : 1]}`)));
-  const open = checks.groups.filter((group) => group.open);
-  const passing = checks.checks.filter((check) => check.status === "green");
-  fill($("checks"),
-    open.map((group) => el("section", { class: "group", "aria-labelledby": `group-${group.title.replace(/\W+/g, "-")}` },
-      el("h3", { id: `group-${group.title.replace(/\W+/g, "-")}` }, group.title, el("span", { class: "num" }, String(group.open))),
-      group.checks.filter((check) => check.status !== "green").map(finding))),
-    passing.length ? el("details", { class: "disclosure passing" }, el("summary", {}, counted(passing.length, "check passes", "checks pass")),
-      el("div", { class: "disclosure-body" }, passing.map((check) => el("p", { class: "pass" }, icon("green"), el("span", {}, `${check.title}: ${check.reason}`))))) : null,
-    !checks.checks.length ? el("p", { class: "passing muted small" }, "No checks yet.") : null);
+  fill($("checks"), checks.groups.map(checkGroup),
+    !checks.checks.length ? el("p", { class: "no-checks muted small" }, "No checks yet.") : null);
   markParts(checks.checks);
   const approved = Boolean(state.pack.approved_at);
-  $("approve").textContent = approved ? "Approved" : "Approve and export";
-  $("approve").disabled = approved || checks.blocked || state.busy || !state.pack.draft;
+  drawApprove();
   fill($("approve-reasons"), ...(approved
-    ? [el("li", { class: "ok" }, icon("green"), el("span", {}, "Approved. Start a new run to send another version."))]
+    ? [el("li", { class: "ok" }, icon("green"), el("span", {}, "Approved. Start a new run to send a new version."))]
     : !state.pack.draft ? [el("li", {}, icon("red"), el("span", {}, "There is no draft to approve."))]
     : checks.blocked ? checks.blocking_reasons.map((reason) => el("li", {}, icon("red"), el("span", {}, capitalised(reason))))
     : [el("li", { class: "ok" }, icon("green"), el("span", {}, "Nothing blocks approval."))]));
+}
+
+// Approve and export can be pressed only on a draft that is not approved yet, that nothing blocks, when nothing is
+// on its way: the server decides again when it is pressed.
+function canApprove() {
+  return Boolean(state.pack && state.pack.draft && !state.pack.approved_at && state.checks && !state.checks.blocked && !state.busy);
+}
+
+// The button itself: the send icon only when it can be pressed, a tick once the run is approved.
+function drawApprove() {
+  const enabled = canApprove();
+  const approved = Boolean(state.pack && state.pack.approved_at);
+  fill($("approve"), approved ? [icon("check"), "Approved"] : enabled ? [icon("send"), "Approve and export"] : "Approve and export");
+  $("approve").disabled = !enabled;
+}
+
+function checkGroup(group) {
+  const findings = group.checks.filter((check) => check.status !== "green");
+  const passing = group.checks.filter((check) => check.status === "green");
+  const count = findings.length || passing.length;
+  const words = findings.length ? (count === 1 ? "finding" : "findings") : (count === 1 ? "check passes" : "checks pass");
+  // A group the owner opened or closed against its default stays so while the checks change under it.
+  const usual = BLOCKING.has(group.status);
+  const chosen = state.openGroups[group.title];
+  const remember = (event) => {
+    if (event.target.open === usual) delete state.openGroups[group.title];
+    else state.openGroups[group.title] = event.target.open;
+  };
+  return el("details", { class: "check-group", open: chosen === undefined ? usual : chosen, ontoggle: remember },
+    el("summary", {}, el("h3", {}, group.title),
+      el("span", { class: `group-count tone-${group.status}` }, icon(group.status), String(count), el("span", { class: "visually-hidden" }, ` ${words}`))),
+    el("div", { class: "group-body" }, findings.map(finding),
+      passing.map((check) => el("p", { class: "pass" }, icon("green"), el("span", {}, check.reason)))));
 }
 
 function finding(check) {
@@ -632,6 +654,7 @@ function markParts(checks) {
 function focusPart(name, index) {
   const input = $(`text-${partKey(name, index)}`);
   if (!input) return;
+  selectTab($("tab-draft"));
   input.scrollIntoView({ behavior: "smooth", block: "center" });
   input.focus({ preventScroll: true });
   const row = input.closest(".part");
@@ -729,7 +752,7 @@ function renderWhy(why) {
 }
 
 function renderIgnored(ignored) {
-  $("count-ignored").textContent = ignored.count ? String(ignored.count) : "";
+  $("count-ignored").textContent = ignored.count ? `(${ignored.count})` : "";
   if (!ignored.count) { fill($("ignored"), el("p", { class: "muted" }, "Nothing was left out.")); return; }
   fill($("ignored"), el("div", { class: "left-out" }, ignored.groups.map((group) => el("details", { class: "disclosure" }, el("summary", {}, group.title),
     el("ul", {}, group.items.map((item) => el("li", {}, el("b", {}, item.label), ` · ${item.reason}`, item.detail ? el("blockquote", { style: "margin-top: 4px" }, item.detail) : null)))))));
@@ -737,7 +760,7 @@ function renderIgnored(ignored) {
 
 function renderManual(manual) {
   const count = manual.checklist.length;
-  $("count-manual").textContent = count ? String(count) : "";
+  $("count-manual").textContent = count ? `(${count})` : "";
   const parts = [];
   if (count) parts.push(el("ul", { class: "plain-list", style: "margin-bottom: var(--space-2)" }, manual.checklist.map((item) => el("li", {}, el("label", { class: "check-row" }, el("input", { type: "checkbox" }), el("span", {}, item))))));
   if (manual.required_parts.length) parts.push(el("p", {}, el("b", {}, "The rules ask for: "), manual.required_parts.join("; "), "."));
@@ -747,7 +770,7 @@ function renderManual(manual) {
 }
 
 function renderSources(sources) {
-  $("count-sources").textContent = sources.length ? String(sources.length) : "";
+  $("count-sources").textContent = sources.length ? `(${sources.length})` : "";
   if (!sources.length) { fill($("sources"), el("p", { class: "muted" }, "No sources were compiled.")); return; }
   fill($("sources"), el("table", {},
     el("thead", {}, el("tr", {}, ["Source", "Owner", "Updated", "Review"].map((name) => el("th", { scope: "col" }, name)))),
@@ -816,8 +839,7 @@ function writesRun(team) {
 
 startShell({ app: "weekly_email", title: "Weekly Insights", reads: readsRun, onTeam: writesRun });
 fill($("inbox-icon"), icon("external"));
-document.querySelectorAll(".tabs [role=tab]").forEach((tab) => tab.addEventListener("click", () => selectTab(tab)));
-document.querySelector(".tabs").addEventListener("keydown", tabKeys);
+setUpTabs(document.querySelector(".tabs"));
 $("new-run").addEventListener("click", () => { showStart(true); $("cta-url").focus(); });
 $("start-form").addEventListener("submit", startRun);
 $("rerun").addEventListener("click", rerun);
@@ -836,7 +858,10 @@ document.addEventListener("visibilitychange", () => {
 // Another run named in the address (a link to it, or the address typed): open it, as a page load would.
 window.addEventListener("hashchange", () => {
   const runId = hashParams().get("run");
-  if (runId && (!state.pack || runId !== state.pack.run_id)) reopen();
+  if (!runId || (state.pack && runId === state.pack.run_id)) return;
+  if (state.reading) { state.reading = null; applyReading(); }  // whether the team may read the new run is asked again
+  if (shell.team) guard();
+  reopen();
 });
 loadSetup().catch((error) => setStatus("status", error.message, true)).then(reopen);
 </script>

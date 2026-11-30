@@ -394,6 +394,30 @@ def test_nfr07_status_colours_pass_aa_and_stand_apart_from_the_brand_orange():
     assert hue(status["amber-line"]) - hue(colours["primary"]) >= 15  # amber is a gold, on the yellow side
 
 
+def mix(colour: str, share: float, base: str = "#ffffff") -> str:
+    """CSS color-mix(in srgb, colour share, base): each channel mixed in sRGB."""
+    one, other = (bytes.fromhex(value.lstrip("#")) for value in (colour, base))
+    return "#" + "".join(f"{round(a * share + b * (1 - share)):02x}" for a, b in zip(one, other, strict=True))
+
+
+def test_nfr07_the_tints_of_the_final_style_pass_aa_under_their_text():
+    colours = tomllib.loads(BRAND.read_text(encoding="utf-8"))["colours"]
+    accent_text = custom_properties(brand_client(BRAND).get("/brand.css").text)["brand-primary-text"]
+    common = (WEB / "common.css").read_text(encoding="utf-8")
+    status = custom_properties(common.split("}", 1)[0])
+    share = re.search(r"--accent-tint: color-mix\(in srgb, var\(--accent\) (\d+)%, #ffffff\);", common).group(1)
+    tint = mix(colours["primary"], int(share) / 100)
+    texts = [colours[name] for name in ("charcoal", "charcoal_dark", "charcoal_mid", "text_muted")]
+
+    assert min(ratio(text, tint) for text in texts) >= 4.5  # the open app, a "what to do next" box, a figure
+    assert ratio(accent_text, tint) >= 3.0  # their icon in the orange's text shade (WCAG 1.4.11)
+    assert min(ratio(text, status["green-tint"]) for text in texts) >= 4.5  # an approved request's card
+    for tone in ("warning", "amber", "green"):  # My work's figures: the number and its words on the tile
+        assert min(ratio(text, status[f"{tone}-bg"]) for text in texts[:3]) >= 4.5, tone
+    assert ratio("#ffffff", accent_text) >= 4.5  # a smaller orange button: white passes at any size
+    assert ".button-accent { background: var(--accent-text); color: #fff;" in common
+
+
 def test_nfr07_the_hue_distance_wraps_around_the_colour_wheel():
     assert hue_distance("#ff0000", "#ff0010") == pytest.approx(3.75, abs=0.1)  # 0° and 356°: 4° apart, not 356°
 
@@ -440,7 +464,7 @@ def test_fr27_the_sidebar_lists_the_team_s_apps_with_icons_names_and_counts():
     assert "badge.hidden = !counts[id];" in common  # a count shows only above zero
     assert 'el("label", { for: "view-as", class: "switcher-label" }, "Viewing as")' in common
     assert (
-        ":root { --shell-width: 232px; }" in css
+        ":root { --shell-width: 244px; }" in css
         and "--shell-width: 60px;" in css.split("@media (max-width: 1023px)")[1]
     )
     assert "background: var(--card); border-right: 1px solid var(--stroke);" in css  # a calm surface, a hairline
@@ -585,9 +609,9 @@ def test_fr27_my_work_is_a_task_list_from_its_api(client):
     script = page_script(client.get("/my-work").text)
 
     assert "/api/my-work${teamQuery()}" in script and "/api/signals${teamQuery()}" in script
-    assert '["App", "Week", "Status", "Waiting on", ""]' in script  # one row per app: week, status, waits, action
-    assert "forYou.length ? el(" in script  # "Waiting for you" only when something waits
-    assert 'counted(earlier.length, "earlier run", "earlier runs")' in script  # the earlier runs, under the row
+    assert 'el("div", { class: "columns" }' in script  # "Waiting for you" beside "This week"
+    assert '"Nothing waits for you."' in script and "weeks(items).map(workLine)" in script  # one line per app
+    assert 'counted(earlier.length, "earlier run", "earlier runs")' in script  # the earlier runs, under the line
     assert 'el("summary", {}, "Details")' in script and "No draft: the run stopped before writing one." in script
     assert 'chip("work", item.status)' in script  # the status from the shared table
 
@@ -602,7 +626,7 @@ def test_fr27_my_work_lists_the_runs_a_team_only_reads_after_its_own_quieter_and
     )
     assert 'reader && item.role_words ? el("div", { class: "reason" }, item.role_words) : null' in script  # as sent
     assert '"View", el("span", { class: "visually-hidden" }, " read-only")' in script  # opens the review read-only
-    assert ".work-table tr.reader td { color: var(--ink-mid); }" in page  # quieter than the team's own
+    assert ".work-item.reader .what { color: var(--ink-mid); }" in page  # quieter than the team's own
 
 
 def test_fr27_the_review_opens_read_only_for_a_team_my_work_lists_the_run_for(client):
@@ -622,6 +646,21 @@ def test_fr27_the_review_opens_read_only_for_a_team_my_work_lists_the_run_for(cl
         "shell.reads ? Promise.resolve(shell.reads(team))" in common
         and "if (readable) content.hidden = false;" in common
     )
+
+
+def test_fr27_my_work_opens_on_four_figures_and_lists_recent_activity(client):
+    page = client.get("/my-work").text
+    script = page_script(page)
+
+    assert (
+        '["approved", "green", thisWeek.filter((item) => item.status === "approved").length, "Approved this week"]'
+        in script
+    )
+    assert '["signals", "bell", ownSignals(signals), "Open signals"]' in script
+    assert '"Recent activity"' in script and "events.slice(0, RECENT)" in script  # newest first, a few
+    assert 'chip("request", "pending", "Sent for approval")' in script and "request.decided_at" in script
+    assert "if (item.draft_ready_at)" in script and "if (item.approved_at)" in script  # the run's own moments
+    assert "if (!item) continue;" in script  # a request of a run this team does not see is left out
 
 
 def test_fr27_my_work_names_the_app_once_and_says_whom_a_run_waits_on_first(client):
@@ -663,9 +702,11 @@ def test_fr29_the_signals_page_lists_the_team_s_own_then_the_rest_for_informatio
     script = page_script(client.get("/signals").text)
 
     assert "/api/signals${teamQuery()}" in script
-    assert "!signal.for_information" in script and '"For information"' in script
-    assert 'information ? "Owner" : "Severity", "Seen", "Last seen"' in script
-    assert "rowThatOpens(signal.title, cells, evidence(signal), 4)" in script and "item.label" in script
+    page = client.get("/signals").text
+    assert "!signal.for_information" in script and 'id="tab-info" aria-controls="info-panel"' in page  # two tabs
+    assert '["Signal", "Severity", "Owner / Team", "Last seen"]' in script
+    assert "rowThatOpens(signal.title, cells, opened(signal), 4)" in script and "item.label" in script
+    assert "`Seen ${signal.count} times`" in script  # how often, under the date it was last seen
     assert 'signal.kind !== "source_overdue"' in script  # an overdue source's date is said, not quoted
 
 
@@ -736,11 +777,48 @@ def test_fr29_rep_signals_with_the_same_title_stand_apart_in_their_rows(kit_clie
     assert all(signal["detail"] == "" for signal in signals if signal["kind"] != "rep_issue")  # titles say the rest
 
 
+def test_fr29_the_signals_page_searches_titles_and_quotes_in_the_page(client):
+    script = page_script(client.get("/signals").text)
+
+    assert "[signal.title, signal.detail, ...signal.evidence.map((item) => item.quote)]" in script
+    assert "searchable(signal).includes(words)" in script and "api(" not in script.split("function searchable")[1]
+
+
+def test_fr29_an_open_signal_links_to_its_source_on_the_sources_page(client):
+    script = page_script(client.get("/signals").text)
+    sources = page_script(client.get("/sources").text)
+
+    assert "withTeam(`/sources#${new URLSearchParams({ file: signal.source_file })}`)" in script
+    assert "signal.source_file\n    ? el(" in script  # only a signal about a source has the link
+    assert "row.dataset.file = source.file_name;" in sources and "candidate.dataset.file === file" in sources
+
+
+def test_fr30_an_inbox_card_decides_on_the_right_and_an_approved_one_is_tinted(client):
+    page = client.get("/inbox").text
+    script = page_script(page)
+
+    assert ".request.approved { background: var(--green-tint); }" in page
+    assert (
+        '"button button-accent", "aria-label": "Approve this sentence"' in script
+        and 'icon("check"), "Approve")' in script
+    )
+    assert '"button button-outline", "aria-label": "Reject this sentence"' in script
+    assert 'sourceList(sources, false, "file")' in script  # its sources as a row of its own
+
+
+def test_fr27_the_folded_sidebar_still_says_which_team_is_selected():
+    common = (WEB / "common.js").read_text(encoding="utf-8")
+    css = (WEB / "common.css").read_text(encoding="utf-8")
+
+    assert '$("team-short").textContent = initials(shell.team.name);' in common
+    assert ".switcher-short { display: block;" in css.split("@media (max-width: 1023px)")[1]
+
+
 def test_fr29_the_signals_page_shows_what_to_do_next_and_what_sets_a_rep_s_signal_apart(client):
     script = page_script(client.get("/signals").text)
 
     assert "`Next: ${signal.next_step_short}`" in script and "information ? null" in script  # in the team's own rows
-    assert '"What to do next: "' in script and "signal.next_step)" in script  # in a sentence, in an open row
+    assert '"What to do next"' in script and 'el("p", {}, signal.next_step)' in script  # in a sentence, when open
     assert 'signal.detail ? el("span", { class: "kind" }, signal.detail) : null' in script
 
 
@@ -756,10 +834,17 @@ def test_fr22_the_review_screen_puts_the_draft_beside_what_blocks(client):
     script = page_script(page)
 
     assert page.index('id="draft-panel"') < page.index('class="side"')  # the draft first, the checks beside it
-    for tab in ("why", "ignored", "manual", "sources", "files-panel"):
+    for tab in ("draft-tab", "why", "ignored", "manual", "sources", "files-panel"):  # one card, its parts in tabs
         assert f'aria-controls="{tab}"' in page and f'id="{tab}"' in page
-    assert 'counted(passing.length, "check passes", "checks pass")' in script  # passing checks fold into one line
+    assert page.index('id="tab-draft"') < page.index('id="tab-why"') and "`(${ignored.count})`" in script  # counted
+    assert 'const BLOCKING = new Set(["red", "amber"]);' in script  # the groups that block approval open
+    assert "open: chosen === undefined ? usual : chosen" in script  # a group the owner opened or closed stays so
+    assert 'el("div", { class: "editor" }, body)' in script  # the body's parts, each its own field, in one box
+    assert 'enabled ? [icon("send"), "Approve and export"]' in script  # the send icon when it can be pressed
+    assert "state.pack && state.pack.draft && !state.pack.approved_at && state.checks" in script  # never with no draft
+    assert script.count("drawApprove();") == 2  # after the checks, and after anything that was on its way
     assert 'if (check.status === "green") continue;' in script  # a part with no finding stays quiet
+    assert 'metaItem("calendar", `As of ${formatDate(pack.as_of)}`)' in script  # icons in front of the meta
     assert "rememberRun(pack.run_id, state.folder)" in script  # the navigation brings the owner back here
 
 
@@ -860,6 +945,8 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
                     call("Page.navigate", url=f"{base}{path}{joiner}team={team}")
                     width, inner, text = rendered(call)
                     assert width <= inner, (path, team, width)
+                    short = call("Runtime.evaluate", expression=TEAM_SHORT, returnByValue=True)["result"]["value"]
+                    assert short == {"demand_generation": ["DG", True], "product_marketing": ["PM", True]}[team], short
                     if "run=" in path and team == "demand_generation":  # the draft, its checks and the action
                         assert "Sentence 1" in text and "Approve and export" in text and "Checks" in text
                     if "run=" in path and team == "product_marketing":  # it approves the claims: read-only (FR-27)
@@ -877,15 +964,20 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
             side_by_side = (
                 "(() => { const draft = document.getElementById('draft-panel').getBoundingClientRect();"
                 " const side = document.querySelector('.side').getBoundingClientRect();"
-                " return [side.left >= draft.right, document.documentElement.scrollWidth <= innerWidth]; })()"
+                " const tabs = document.querySelector('.review-card .tabs');"
+                " return [side.left >= draft.right, document.documentElement.scrollWidth <= innerWidth,"
+                " tabs.scrollWidth <= tabs.clientWidth]; })()"
             )
-            for width in (1280, 1440):  # with the sidebar open, the draft and its checks stay side by side
+            for width in (
+                1280,
+                1440,
+            ):  # with the sidebar open: the draft and its checks side by side, its tabs on one line
                 call("Emulation.setDeviceMetricsOverride", width=width, height=1000, deviceScaleFactor=1, mobile=False)
                 call("Page.navigate", url="about:blank")
                 call("Page.navigate", url=f"{base}/#run={run_id}&folder=sample:kit&team=demand_generation")
                 rendered(call)
                 result = call("Runtime.evaluate", expression=side_by_side, returnByValue=True)["result"]["value"]
-                assert result == [True, True], width
+                assert result == [True, True, True], width
     finally:
         browser.terminate()
         browser.wait(10)
@@ -900,6 +992,12 @@ READ_ONLY = (
     " approve: document.getElementById('approve').getClientRects().length > 0,"
     " ask: [...document.querySelectorAll('#checks button')].filter((b) => b.textContent.startsWith('Ask ')"
     " && b.getClientRects().length > 0).length }))()"
+)
+
+# The team's initials under the folded sidebar's switcher, and whether they show.
+TEAM_SHORT = (
+    "(() => { const short = document.getElementById('team-short');"
+    " return [short.textContent, short.getClientRects().length > 0]; })()"
 )
 
 # Opens every row that opens and every fold of the page, then gives the text it shows.
