@@ -432,7 +432,8 @@ def test_nfr07_every_status_a_page_shows_has_a_tone_a_word_and_an_icon():
     severities = set(get_args(Signal.model_fields["severity"].annotation))
 
     assert set(states["check"]) == {status.value for status in CheckStatus}
-    assert set(states["work"]) == {"no_draft", "draft_ready", "waiting_on_others", "approved"}  # marketing_os.work
+    assert set(states["work"]) == {"no_draft", "draft_ready", "waiting_on_others", "waiting_on_you", "approved"}
+    assert states["work"]["waiting_on_you"][1] == "Waiting for you"  # marketing_os.work, from the viewer's side
     assert set(states["request"]) == {"pending", "approved", "rejected", "closed"}  # web.inbox
     assert set(states["freshness"]) == {status.value for status in Freshness}
     assert set(states["severity"]) == severities
@@ -658,6 +659,11 @@ def test_fr27_my_work_lists_another_team_s_work_after_its_own_and_leads_to_the_t
     assert 'const SHARED_ACTIONS = { approver: "Open in Approvals", source_owner: "Open in Sources" };' in script
     assert "href: withTeam(item.link) }, SHARED_ACTIONS[item.role]" in script  # the server's link, by role
     assert "read-only" not in script  # nothing opens another team's app read-only (D-48)
+    assert (
+        "wait.team === team.id ? `Waiting for you: ${wait.what}` : `Waiting on ${wait.team_name}: ${wait.what}`"
+        in script
+    )
+    assert "href: withTeam(event.item.link) }" in script  # recent activity leads where its item does, by role
     assert ".work-item.shared .what { color: var(--ink-mid); }" in page  # quieter than the team's own
 
 
@@ -754,6 +760,13 @@ def test_fr27_my_work_items_give_the_week_they_are_for(tmp_path):
     (item,) = client.get("/api/my-work?team=demand_generation").json()["items"]
 
     assert item["as_of"] == settings.as_of.isoformat()
+
+
+def test_fr28_with_no_source_yet_the_sources_page_links_into_the_email_app_only_for_a_team_that_uses_it(client):
+    script = page_script(client.get("/sources").text)
+
+    assert 'const writes = !team || team.apps.includes("weekly_email");' in script
+    assert 'actions: writes ? [el("a", { class: "action", href: withTeam("/") }, "Go to Weekly Insights"' in script
 
 
 def test_fr28_the_sources_page_is_a_table_whose_rows_open_on_the_notes(client):
@@ -1220,6 +1233,10 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
                         assert evaluate(call, "location.pathname") == "/my-work" and "Sentence 1" not in text
                         assert "is not one of" in text and "My work opened" in text
                     opened = evaluate(call, OPEN_ALL)
+                    elsewhere = {"product_marketing": "/", "demand_generation": "/inbox"}[
+                        team
+                    ]  # an app it does not use
+                    assert elsewhere not in evaluate(call, LINKED_PAGES), (path, team)  # no link leads into it (D-48)
                     twice = evaluate(call, SHARED_IDS)
                     assert twice == [], (path, team, twice)
                     for shown in (text, opened):
@@ -1333,6 +1350,9 @@ def walk_the_steps(call: Any, base: str, run_id: str) -> None:
     locked = "[...document.querySelectorAll('#draft textarea')].every((input) => input.readOnly)"
     assert evaluate(call, SHOWN_STEPS) == ["step-draft"] and evaluate(call, locked)  # an approved draft is not edited
 
+
+# The pages the page's links lead to, every row and fold open.
+LINKED_PAGES = "[...document.querySelectorAll('a[href]')].map((link) => new URL(link.href, location.href).pathname)"
 
 # The ids two elements of the page share, once its scripts have drawn it.
 SHARED_IDS = (

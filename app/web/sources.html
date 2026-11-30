@@ -80,8 +80,9 @@ function render() {
     ownerless ? el("span", {}, `${ownerless} without an owner`) : null,
     asOf ? el("span", {}, `As of ${formatDate(asOf)}`) : null);
   if (!sources.length) {
+    const writes = !team || team.apps.includes("weekly_email");  // a link into the email app, for a team that uses it
     fill($("sources"), emptyState({ iconName: "file", title: "No sources yet", text: "They appear after an app's first run.",
-      actions: [el("a", { class: "action", href: withTeam("/") }, "Go to Weekly Insights", icon("arrow"))] }));
+      actions: writes ? [el("a", { class: "action", href: withTeam("/") }, "Go to Weekly Insights", icon("arrow"))] : [] }));
     return;
   }
   const own = sources.filter((source) => source.own);

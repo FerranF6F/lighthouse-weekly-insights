@@ -330,7 +330,24 @@ def test_fr27_pmm_sees_the_run_as_an_approver_after_an_ask_and_its_item_leads_to
 
     assert (item["role"], item["role_words"]) == ("approver", "You approve its claims")
     assert item["link"] == "/inbox#run=run-1" and owners["link"] == "/#run=run-1"  # never into the email app (D-48)
-    assert {**item, "role": "owner", "role_words": "", "link": owners["link"]} == owners  # the same run otherwise
+    as_owners = {"role": "owner", "role_words": "", "link": owners["link"]}
+    as_owners |= {"status": owners["status"], "status_words": owners["status_words"]}  # each from its own side
+    assert {**item, **as_owners} == owners  # the same run otherwise
+
+
+def test_fr27_a_run_that_waits_on_the_viewing_team_says_it_waits_for_it(client, settings):
+    store_run(settings)
+    ask(settings, BRIEF_OWNER)
+    ask(settings, BRIEF_OWNER, claim="Rate alerts")
+
+    (pmm,) = my_work(client, "product_marketing")["items"]
+    (demand,) = my_work(client, "demand_generation")["items"]
+
+    assert (pmm["status"], pmm["status_words"]) == ("waiting_on_you", "Draft ready · 2 approvals wait for you")
+    assert (demand["status"], demand["status_words"]) == (
+        "waiting_on_others",  # "Waiting on others" only when the decisions are another team's
+        "Draft ready · 2 approvals waiting on Product Marketing",
+    )
 
 
 def test_fr27_an_amber_claim_shows_the_run_to_its_approver_before_anyone_asks(client, settings):

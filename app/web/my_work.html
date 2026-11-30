@@ -165,9 +165,10 @@ function standing(item) {
     el("details", { class: "disclosure failed" }, el("summary", {}, "Details"), el("p", { class: "disclosure-body" }, FAILED, " ", reason)));
 }
 
-// What waits on others: the team first, then what waits on it ("Product Marketing: 3 approvals").
+// What the run waits on, from the viewing team's side: "Waiting for you: 2 approvals" when the decisions are its
+// own, "Waiting on Product Marketing: 1 approval" when they are another team's.
 function waits(item) {
-  return item.waiting_on.map((wait) => `${wait.team_name}: ${wait.what}`).join(" · ");
+  return item.waiting_on.map((wait) => (team && wait.team === team.id ? `Waiting for you: ${wait.what}` : `Waiting on ${wait.team_name}: ${wait.what}`)).join(" · ");
 }
 
 // What tells this item apart under the app's name: its title without the app's name (its segment).
@@ -188,7 +189,7 @@ function workLine({ latest: item, earlier }) {
   const waiting = waits(item);
   return el("li", { class: `work-item${shared ? " shared" : ""}` }, icon("mail"),
     el("div", { class: "what" }, el("b", {}, appName(item.app)), subtitle(item) ? ` · ${subtitle(item)}` : null,
-      el("div", { class: "muted small" }, week, waiting ? ` · Waiting on ${waiting}` : null),
+      el("div", { class: "muted small" }, week, waiting ? ` · ${waiting}` : null),
       shared && item.role_words ? el("div", { class: "reason" }, item.role_words) : null),
     el("div", { class: "end" }, standing(item), actionFor(item)),
     earlier.length ? el("details", { class: "disclosure earlier-runs" }, el("summary", {}, counted(earlier.length, "earlier run", "earlier runs")),

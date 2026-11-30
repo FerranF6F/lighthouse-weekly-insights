@@ -2,12 +2,12 @@
 and what waits on the team itself.
 
 A team that sees the email app gets its latest runs, newest first, each with where it stands: no draft, draft ready,
-waiting on other teams' approvals, or approved. The teams that approve a run's claims or own a source it reads see
-the runs of the newest week too, with the reason in plain words, so they learn of the week's email while it is still a
-draft, before it goes out (D-41); each item's `role` tells these apart. Each item leads to the team's own page, never
-into an app the team does not use (D-48): the run for the team that writes it, the run's requests in the approvals
-inbox for a team that approves its claims, the source it owns on the Sources page for a source's owner. Past weeks
-stay with the team that writes the email.
+waiting on other teams' approvals, waiting on the viewing team's own, or approved. The teams that approve a run's claims
+or own a source it reads see the runs of the newest week too, with the reason in plain words, so they learn of the
+week's email while it is still a draft, before it goes out (D-41); each item's `role` tells these apart. Each item leads
+to the team's own page, never into an app the team does not use (D-48): the run for the team that writes it, the run's
+requests in the approvals inbox for a team that approves its claims, the source it owns on the Sources page for a
+source's owner. Past weeks stay with the team that writes the email.
 
 A request waits on its owner while it is pending and its run is not approved (`approvals.waiting`), the rule the inbox
 lists by, so My work and the inbox always count the same. A request names its owner as the week's brief does ("PMM,
@@ -57,7 +57,7 @@ def my_work(team: Team, config: TeamsConfig, settings: Settings) -> dict[str, An
         asked = [request for request in everything if request.run_id == pack.run.run_id]
         role, why = _role(team, pack, asked, config)
         if role == "owner" or (role and pack.run.as_of == week):
-            item = _item(pack, asked, waiting, config)
+            item = _item(pack, asked, waiting, config, team)
             items.append({**item, "role": role, "role_words": why, "link": _link(role, team, pack, config)})
     # With one app a team is owner of every run or of none; the sort orders the list once a second app mixes roles.
     items.sort(key=lambda item: item["role"] != "owner")  # stable: owner items first, each group still newest first
@@ -112,10 +112,11 @@ def _owns(team: Team, owner: str, config: TeamsConfig) -> bool:
 
 
 def _item(
-    pack: ReviewPack, asked: list[ApprovalRequest], waiting: list[ApprovalRequest], config: TeamsConfig
+    pack: ReviewPack, asked: list[ApprovalRequest], waiting: list[ApprovalRequest], config: TeamsConfig, viewer: Team
 ) -> dict[str, Any]:
-    """One run as My work shows it: where it stands in plain words, and whose approvals it waits on. `asked` holds
-    every request of the run, `waiting` those of every run that still wait on a decision."""
+    """One run as My work shows it to the `viewer` team: where it stands in plain words, and whose approvals it waits
+    on. `asked` holds every request of the run, `waiting` those of every run that still wait on a decision. A run that
+    waits on the viewer's own decisions says so from its side: "waiting_on_you", and "2 approvals wait for you"."""
     run = pack.run
     waits = _waits([request for request in waiting if request.run_id == run.run_id], config)
     if run.approved_at is not None:
@@ -123,8 +124,8 @@ def _item(
     elif pack.draft is None:
         status, words = "no_draft", f"No draft. {pack.error}".strip()
     elif waits:
-        status = "waiting_on_others"
-        words = "Draft ready · " + "; ".join(f"{wait['what']} waiting on {wait['team_name']}" for wait in waits)
+        status = "waiting_on_you" if any(wait["team"] == viewer.id for wait in waits) else "waiting_on_others"
+        words = "Draft ready · " + "; ".join(_waiting_words(wait, viewer) for wait in waits)
     else:
         status, words = "draft_ready", "Draft ready for review"
     moments = [run.started_at, run.draft_ready_at, run.approved_at]
@@ -143,6 +144,14 @@ def _item(
         "approved_at": _utc(run.approved_at),
         "link": f"/#run={quote(run.run_id, safe='')}",
     }
+
+
+def _waiting_words(wait: dict[str, Any], viewer: Team) -> str:
+    """What a run waits on, as the viewing team reads it: "2 approvals wait for you" when they are its own to give,
+    "1 approval waiting on Product Marketing" otherwise."""
+    if wait["team"] == viewer.id:
+        return f"{wait['what']} {'waits' if wait['count'] == 1 else 'wait'} for you"
+    return f"{wait['what']} waiting on {wait['team_name']}"
 
 
 def _utc(moment: dt.datetime | None) -> str | None:
