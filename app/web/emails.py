@@ -4,7 +4,8 @@
 which team it was approved: the team that owns the email app, the only one that can approve it. `/api/runs/{id}/export`
 gives an approved run's export again, rebuilt the way approval built it: the stored draft with the owner's edits that
 the run record keeps (`owner_edits`), through the same `hubspot_export`, so it is the same, byte for byte, as what the
-approval returned. A run that is not approved has no export.
+approval returned while the brand file and the UTM settings are unchanged, since the rebuild reads them when it runs.
+A run that is not approved has no export.
 """
 
 from __future__ import annotations
