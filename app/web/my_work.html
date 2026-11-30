@@ -1,12 +1,15 @@
 <!doctype html>
 <!--
   The Marketing OS · My work (FR-27, NFR-07).
-  One page, plain JavaScript, inside the shell every page shares. A plain task list for the team chosen in "View
-  as": what waits for the team (the claims to approve from /api/my-work, and its signals as /api/signals counts
-  them), shown only when something does, then one row per app this week with the week, its status, what it waits on
-  and one action; the earlier runs of an app open under its row. After the team's own rows, quieter, come the runs it
-  only reads, with why it sees them (it approves their claims, or owns a source they read); they open the review
-  read-only. A run that wrote no draft says so in a few words, with the server's reason under "Details". Every text
+  One page, plain JavaScript, inside the shell every page shares. For the team chosen in "View as": four figures
+  (this week's runs, the claims waiting for its decision, this week's runs approved, its open signals), then what
+  waits for the team beside this week's work, then what happened lately. "Waiting for you" lists the claims to
+  approve (from /api/my-work) and the team's signals (as /api/signals counts them). "This week" has one line per app
+  with its week, status, what it waits on and one action; the earlier runs of an app open under it. After the team's
+  own lines, quieter, come the runs it only reads, with why it sees them (it approves their claims, or owns a source
+  they read); they open the review read-only. A run that wrote no draft says so in a few words, with the server's
+  reason under "Details". "Recent activity" lists, newest first, when a run's draft was ready, a claim was sent for
+  approval and decided, and a run was approved, from the runs My work shows and their approval requests. Every text
   is inserted as text, never as HTML.
 -->
 <html lang="en">
@@ -17,18 +20,40 @@
 <link rel="stylesheet" href="/brand.css">
 <link rel="stylesheet" href="/assets/common.css">
 <style>
-  .tasks { list-style: none; }
-  .tasks li { display: flex; align-items: center; gap: var(--space-2); padding: 12px var(--space-3); border-bottom: 1px solid var(--stroke); }
-  .tasks li:last-child { border-bottom: 0; }
-  .tasks li > svg { width: 18px; height: 18px; color: var(--muted); flex: none; }
-  .tasks .words { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-weight: 500; color: var(--ink-strong); }
-  .work-table td:last-child { text-align: right; white-space: nowrap; }
+  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); margin-bottom: var(--space-3); }
+  @media (max-width: 1023px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .tile { display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-3); border-radius: var(--radius-panel); border: 1px solid var(--stroke); box-shadow: var(--shadow-card); min-width: 0; }
+  .tile > svg { width: 22px; height: 22px; flex: none; margin-top: 2px; }
+  .tile .figure { display: block; font: 700 24px/1.1 var(--font-heading); color: var(--ink-strong); font-variant-numeric: tabular-nums; }
+  .tile .what { display: block; margin-top: 2px; font-size: 13px; color: var(--ink-mid); }
+  .tile.runs { background: var(--warning-bg); } .tile.runs > svg { color: var(--warning-ink); }
+  .tile.waiting { background: var(--amber-bg); } .tile.waiting > svg { color: var(--amber-ink); }
+  .tile.approved { background: var(--green-bg); } .tile.approved > svg { color: var(--green-ink); }
+  .tile.signals { background: var(--accent-tint); } .tile.signals > svg { color: var(--accent-text); }
+  .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); align-items: start; margin-bottom: var(--space-3); }
+  @media (max-width: 1199px) { .columns { grid-template-columns: minmax(0, 1fr); } }
+  .columns > .panel + .panel { margin-top: 0; }
+  .card-title { padding: var(--space-2) var(--space-3) 0; }
+  .lines { list-style: none; padding: var(--space-1) 0; }
+  .lines > li { display: flex; align-items: center; gap: var(--space-2); padding: 10px var(--space-3); min-width: 0; }
+  .lines > li + li { border-top: 1px solid var(--stroke); }
+  .lines > li > svg { width: 18px; height: 18px; flex: none; color: var(--muted); }
+  .lines .words { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; color: var(--ink-strong); }
+  .lines .empty { color: var(--muted); }
+  .work-item { flex-wrap: wrap; align-items: flex-start !important; }
+  .work-item > svg { margin-top: 2px; }
+  .work-item .what { flex: 1 1 200px; min-width: 0; }
+  .work-item .what b { color: var(--ink-strong); }
+  .work-item .end { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+  .work-item.reader b { font-weight: 500; color: var(--ink-mid); }
+  .work-item.reader .what { color: var(--ink-mid); }
+  .reason { margin-top: 2px; font-size: 12.5px; color: var(--muted); }
+  .earlier-runs { flex-basis: 100%; margin-left: 26px; font-size: 13px; }
   .earlier { list-style: none; display: flex; flex-direction: column; gap: 6px; }
   .earlier li { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
-  .failed { margin-top: 4px; font-size: 14px; color: var(--muted); }
-  .work-table tr.reader b { font-weight: 500; color: var(--ink-mid); }
-  .work-table tr.reader td { color: var(--ink-mid); }
-  .reason { margin-top: 2px; font-size: 13px; color: var(--muted); }
+  .failed { margin-top: 4px; font-size: 13px; color: var(--muted); }
+  .activity .when { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+  .activity .status { flex: none; }
 </style>
 </head>
 <body>
@@ -51,19 +76,21 @@
 
 const KIND_ICONS = { approval: "inbox", signal: "bell", source: "file" };
 const FAILED = "No draft: the run stopped before writing one.";
+const RECENT = 8;  // how many events "Recent activity" lists
 let team = null;
 
 async function load() {
   fill($("work"), skeleton(5, "Loading your work…"));
   const signals = api("GET", `/api/signals${teamQuery()}`).catch(() => null);  // optional: My work shows without it
+  const requests = api("GET", "/api/approvals?decided=true").catch(() => null);  // optional: for the recent activity
   try {
-    render(await api("GET", `/api/my-work${teamQuery()}`), await signals);
+    render(await api("GET", `/api/my-work${teamQuery()}`), await signals, await requests);
   } catch (error) {
     fill($("work"), errorState({ title: "Your work could not be loaded", text: error.message, retry: load }));
   }
 }
 
-// One row per app this week: its latest run, as the API lists them newest first, with the earlier ones under it.
+// One line per app this week: its latest run, as the API lists them newest first, with the earlier ones under it.
 // The team's own apps come first, then those it only reads (`readOnlyItem` in common.js).
 function weeks(items) {
   const byApp = new Map();
@@ -78,25 +105,51 @@ function weeks(items) {
 
 // What waits for the team: the claims to approve, then its own signals, which the signals page lists.
 function waitingForYou(forYou, signals) {
-  const count = signals && team ? (signals.counts || {})[team.id] || 0 : 0;
+  const count = ownSignals(signals);
   const own = count ? [{ kind: "signal", count, words: `${counted(count, "signal", "signals")} for your team`, link: "/signals" }] : [];
   return [...forYou, ...own];
 }
 
-function render(data, signals) {
+function ownSignals(signals) { return signals && team ? (signals.counts || {})[team.id] || 0 : 0; }
+
+function render(data, signals, requests) {
+  const items = data.items || [];
   const forYou = waitingForYou(data.for_you || [], signals);
-  const latest = weeks(data.items || []);
-  fill($("work"),
-    forYou.length ? el("section", { class: "section", "aria-labelledby": "for-you-title" },
-      el("div", { class: "section-title" }, el("h2", { id: "for-you-title" }, "Waiting for you")),
-      el("ul", { class: "tasks panel" }, forYou.map((entry) => el("li", {}, icon(KIND_ICONS[entry.kind] || "bell"),
-        el("span", { class: "words" }, entry.words),
-        el("a", { class: "action", href: withTeam(entry.link) }, "Open", el("span", { class: "visually-hidden" }, `: ${entry.words}`), icon("arrow")))))) : null,
-    el("section", { class: "section", "aria-labelledby": "week-title" },
-      el("div", { class: "section-title" }, el("h2", { id: "week-title" }, "This week")),
-      latest.length ? el("div", { class: "table-panel" }, el("table", { class: "work-table" },
-        el("thead", {}, el("tr", {}, ["App", "Week", "Status", "Waiting on", ""].map((name) => el("th", { scope: "col" }, name ? name : el("span", { class: "visually-hidden" }, "Action"))))),
-        el("tbody", {}, latest.flatMap(weekRows)))) : emptyWeek()));
+  fill($("work"), tiles(items, data.for_you || [], signals),
+    el("div", { class: "columns" },
+      el("section", { class: "panel", "aria-labelledby": "for-you-title" }, el("h2", { class: "card-title", id: "for-you-title" }, "Waiting for you"),
+        el("ul", { class: "lines" }, forYou.length ? forYou.map(waitingLine) : el("li", {}, el("span", { class: "empty" }, "Nothing waits for you.")))),
+      el("section", { class: "panel", "aria-labelledby": "week-title" }, el("h2", { class: "card-title", id: "week-title" }, "This week"),
+        items.length ? el("ul", { class: "lines" }, weeks(items).map(workLine)) : emptyWeek())),
+    activity(items, requests));
+}
+
+// ------------------------------------------------------------------ the four figures
+
+// The newest week any run is for: "this week" for the figures.
+function newestWeek(items) { return items.reduce((week, item) => (item.as_of > week ? item.as_of : week), ""); }
+
+// This week's runs, the claims waiting for the team's decision, this week's runs approved (the email itself, so the
+// figure means the same to every team) and the team's open signals.
+function tiles(items, forYou, signals) {
+  const week = newestWeek(items);
+  const thisWeek = items.filter((item) => item.as_of === week);
+  const waiting = forYou.filter((entry) => entry.kind === "approval").reduce((sum, entry) => sum + entry.count, 0);
+  const figures = [
+    ["runs", "file", thisWeek.length, thisWeek.length === 1 ? "Run this week" : "Runs this week"],
+    ["waiting", "clock", waiting, waiting === 1 ? "Claim waiting for you" : "Claims waiting for you"],
+    ["approved", "green", thisWeek.filter((item) => item.status === "approved").length, "Approved this week"],
+    ["signals", "bell", ownSignals(signals), "Open signals"],
+  ];
+  return el("section", { class: "tiles", "aria-label": "This week in figures" }, figures.map(([kind, iconName, figure, words]) =>
+    el("div", { class: `tile ${kind}` }, icon(iconName), el("div", {}, el("span", { class: "figure" }, String(figure)), el("span", { class: "what" }, words)))));
+}
+
+// ------------------------------------------------------------------ waiting for you, and this week
+
+function waitingLine(entry) {
+  return el("li", {}, icon(KIND_ICONS[entry.kind] || "bell"), el("span", { class: "words" }, entry.words),
+    el("a", { class: "button button-outline button-small", href: withTeam(entry.link) }, "Open", el("span", { class: "visually-hidden" }, `: ${entry.words}`), icon("arrow")));
 }
 
 function standing(item) {
@@ -106,9 +159,9 @@ function standing(item) {
     el("details", { class: "disclosure failed" }, el("summary", {}, "Details"), el("p", { class: "disclosure-body" }, FAILED, " ", reason)));
 }
 
-// Under "Waiting on": the team first, then what waits on it ("Product Marketing: 3 approvals").
+// What waits on others: the team first, then what waits on it ("Product Marketing: 3 approvals").
 function waits(item) {
-  return item.waiting_on.length ? item.waiting_on.map((wait) => el("div", {}, `${wait.team_name}: ${wait.what}`)) : el("span", { class: "muted" }, "Nobody");
+  return item.waiting_on.map((wait) => `${wait.team_name}: ${wait.what}`).join(" · ");
 }
 
 // What tells this item apart under the app's name: its title without the app's name (its segment).
@@ -123,20 +176,19 @@ function actionFor(item) {
   return el("a", { class: "action", href: withTeam(item.link) }, words, icon("arrow"));
 }
 
-function weekRows({ latest: item, earlier }) {
-  const week = el("time", { datetime: item.as_of || "" }, item.as_of ? formatDate(item.as_of, true) : "");
+function workLine({ latest: item, earlier }) {
   const reader = readOnlyItem(item);
-  const under = [subtitle(item) ? el("div", { class: "muted small" }, subtitle(item)) : null,
-    reader && item.role_words ? el("div", { class: "reason" }, item.role_words) : null];
-  const cells = [under, week, standing(item), waits(item), actionFor(item)];
-  if (!earlier.length) return [el("tr", { class: reader ? "reader" : null }, el("td", {}, el("b", {}, appName(item.app)), cells[0]), cells.slice(1).map((cell) => el("td", {}, cell)))];
-  const [row, detail] = rowThatOpens(appName(item.app), cells,
-    el("div", {}, el("p", { class: "small muted" }, counted(earlier.length, "earlier run", "earlier runs")),
-      el("ul", { class: "earlier" }, earlier.map((run) => el("li", {}, chip("work", run.status),
+  const week = item.as_of ? el("time", { datetime: item.as_of }, formatDate(item.as_of, true)) : null;
+  const waiting = waits(item);
+  return el("li", { class: `work-item${reader ? " reader" : ""}` }, icon("mail"),
+    el("div", { class: "what" }, el("b", {}, appName(item.app)), subtitle(item) ? ` · ${subtitle(item)}` : null,
+      el("div", { class: "muted small" }, week, waiting ? ` · Waiting on ${waiting}` : null),
+      reader && item.role_words ? el("div", { class: "reason" }, item.role_words) : null),
+    el("div", { class: "end" }, standing(item), actionFor(item)),
+    earlier.length ? el("details", { class: "disclosure earlier-runs" }, el("summary", {}, counted(earlier.length, "earlier run", "earlier runs")),
+      el("ul", { class: "earlier disclosure-body" }, earlier.map((run) => el("li", {}, chip("work", run.status),
         el("span", { class: "small muted" }, `${run.title} · updated ${formatTime(run.updated_at)}`),
-        el("a", { class: "action small", href: withTeam(run.link) }, reader ? "View" : "Open", el("span", { class: "visually-hidden" }, ` the run updated ${formatTime(run.updated_at)}`)))))), 5);
-  if (reader) row.classList.add("reader");
-  return [row, detail];
+        el("a", { class: "action small", href: withTeam(run.link) }, reader ? "View" : "Open", el("span", { class: "visually-hidden" }, ` the run updated ${formatTime(run.updated_at)}`)))))) : null);
 }
 
 function emptyWeek() {
@@ -146,6 +198,36 @@ function emptyWeek() {
   }
   return emptyState({ iconName: "mail", heading: "h3", title: "No email this week yet",
     actions: [el("a", { class: "button button-secondary button-small", href: withTeam("/") }, "Write this week's email")] });
+}
+
+// ------------------------------------------------------------------ recent activity
+
+// What happened to the runs My work shows, newest first: a draft ready, a claim sent for approval and decided, a
+// run approved. A run's own moments come from My work (`draft_ready_at`, `approved_at`); while My work does not send
+// them, each run shows once, with where it stands when it last changed. A claim's come from the approvals API
+// (`asked_at`, `decided_at`).
+function activity(items, requests) {
+  const shown = new Map(items.map((item) => [item.run_id, item]));
+  const events = [];
+  for (const item of items) {
+    if (item.draft_ready_at) events.push({ at: item.draft_ready_at, pill: chip("work", "draft_ready"), item });
+    if (item.approved_at) events.push({ at: item.approved_at, pill: chip("work", "approved", "Email approved"), item });
+    if (!("draft_ready_at" in item) && item.updated_at) events.push({ at: item.updated_at, pill: chip("work", item.status), item });
+  }
+  for (const request of (requests && requests.requests) || []) {
+    const item = shown.get(request.run.id);
+    if (!item) continue;  // a run this team does not see
+    const owner = ` · for ${request.owner}`;
+    if (request.asked_at) events.push({ at: request.asked_at, pill: chip("request", "pending", "Sent for approval"), item, more: owner });
+    if (request.decided_at && ["approved", "rejected"].includes(request.status)) {
+      events.push({ at: request.decided_at, pill: chip("request", request.status, request.status === "approved" ? "Claim approved" : "Claim rejected"), item, more: owner });
+    }
+  }
+  events.sort((one, other) => (one.at < other.at ? 1 : one.at > other.at ? -1 : 0));
+  return el("section", { class: "panel activity", "aria-labelledby": "activity-title" }, el("h2", { class: "card-title", id: "activity-title" }, "Recent activity"),
+    el("ul", { class: "lines" }, events.length ? events.slice(0, RECENT).map((event) => el("li", {}, event.pill,
+      el("span", { class: "words" }, el("a", { href: withTeam(event.item.link) }, event.item.title), event.more || null),
+      el("time", { class: "when", datetime: event.at }, formatTime(event.at)))) : el("li", {}, el("span", { class: "empty" }, "Nothing has happened yet."))));
 }
 
 startShell({ app: "my_work", title: "My work", onTeam: (selected) => { team = selected; load(); } });

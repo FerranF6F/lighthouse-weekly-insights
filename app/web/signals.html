@@ -2,12 +2,14 @@
 <!--
   The Marketing OS · Signals (FR-29, NFR-07).
   One page, plain JavaScript, inside the shell every page shares. The signals routed to the team chosen in "View as",
-  from /api/signals, one row each: its severity (an icon and a word, never a colour alone), what it is, what to do
-  next in a few words, how often it was seen and when last; a rep's signal also names the call and the start of what
-  the rep said, so that two alike stand apart. A row opens to show what to do next in a sentence, then its evidence,
-  quoted from the week's files with where each quote comes from in words. The signals the team sees for information,
-  about the sources its apps use, come after, apart and quieter, with the team that owns each. Every text is
-  inserted as text, never as HTML.
+  from /api/signals, in two tabs: the team's own ("Open") and those it sees for information, about the sources its
+  apps use, with the team that owns each. One row per signal: what it is, its severity (an icon and a word, never a
+  colour alone), its owner and when it was last seen and how often; a rep's signal also names the call and the start
+  of what the rep said, so that two alike stand apart, and the team's own rows say what to do next in a few words. A
+  row opens on what to do next in a sentence, with a link to its source on the Sources page when it has one, then its
+  evidence, quoted from the week's files with where each quote comes from in words. A search box keeps the rows whose
+  title or quotes hold what is typed; it runs in the page and sends nothing. Every text is inserted as text, never as
+  HTML.
 -->
 <html lang="en">
 <head>
@@ -17,17 +19,27 @@
 <link rel="stylesheet" href="/brand.css">
 <link rel="stylesheet" href="/assets/common.css">
 <style>
-  .kind { display: block; font-size: 13px; color: var(--muted); font-weight: 400; margin: 2px 0 0 22px; }
-  .next { display: block; font-size: 13px; color: var(--ink-mid); margin: 2px 0 0 22px; }
-  .next-step { margin-left: 22px; }
+  .bar { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-2); }
+  .bar .tabs { border-bottom: 0; padding: 0; }
+  .search { position: relative; flex: 0 1 280px; min-width: 200px; }
+  .search svg { position: absolute; left: 11px; top: 50%; width: 15px; height: 15px; margin-top: -7.5px; color: var(--muted); pointer-events: none; }
+  .search input { padding-left: 34px; min-height: 36px; font-size: 13px; border-radius: var(--radius-pill); }
+  .kind { display: block; font-size: 12.5px; color: var(--muted); font-weight: 400; margin: 2px 0 0 22px; overflow-wrap: anywhere; }
+  .next { display: block; font-size: 12.5px; color: var(--ink-mid); margin: 2px 0 0 22px; }
+  /* an open row: what to do next, in a soft tint of the orange, then the evidence */
+  .next-box { display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-2) var(--space-3); border-radius: var(--radius-field); background: var(--accent-tint); margin-left: 22px; }
+  .next-box > svg { width: 18px; height: 18px; flex: none; margin-top: 1px; color: var(--accent-text); }
+  .next-box .next-words { flex: 1 1 auto; min-width: 0; }
+  .next-box h3 { font-size: 13.5px; margin-bottom: 2px; }
+  .next-box p { margin: 0; color: var(--ink); }
+  .next-box .button { flex: none; align-self: center; }
   .evidence { list-style: none; display: flex; flex-direction: column; gap: var(--space-2); margin-left: 22px; }
   .evidence li { display: flex; flex-direction: column; gap: 2px; }
-  .evidence .where { font-size: 13px; color: var(--muted); }
+  .evidence .where { font-size: 12.5px; color: var(--muted); }
   .evidence .plain { color: var(--ink); }
-  .info h2 { color: var(--ink-mid); }
-  .info .table-panel { background: transparent; }
-  td.num, th.num { text-align: right; white-space: nowrap; }
+  .seen { display: block; font-size: 12.5px; color: var(--muted); }
   td.date { white-space: nowrap; }
+  @media (max-width: 767px) { .next-box { flex-wrap: wrap; } }
 </style>
 </head>
 <body>
@@ -38,7 +50,19 @@
   <div id="shell-blocked" hidden></div>
   <div id="page-content">
     <div class="page-head"><div><h1>Signals</h1><p class="meta" id="summary"></p></div></div>
-    <div id="signals"></div>
+    <div class="bar">
+      <div class="tabs" role="tablist" aria-label="Which signals">
+        <button type="button" role="tab" id="tab-open" aria-controls="open-panel" aria-selected="true">Open<span class="num" id="count-open"></span></button>
+        <button type="button" role="tab" id="tab-info" aria-controls="info-panel" aria-selected="false" tabindex="-1">For information<span class="num" id="count-info"></span></button>
+      </div>
+      <div class="search" role="search">
+        <span id="search-icon"></span>
+        <label for="search" class="visually-hidden">Search the signals' titles and quotes</label>
+        <input type="search" id="search" placeholder="Search signals…" autocomplete="off">
+      </div>
+    </div>
+    <div role="tabpanel" id="open-panel" aria-labelledby="tab-open"></div>
+    <div role="tabpanel" id="info-panel" aria-labelledby="tab-info" hidden></div>
   </div>
 </div>
 </main>
@@ -46,66 +70,74 @@
 <script src="/assets/common.js"></script>
 <script>
 "use strict";
-// $, el, fill, api, icon, chip, rowThatOpens, the states and the shell come from common.js.
+// $, el, fill, api, icon, chip, rowThatOpens, tabs, the states and the shell come from common.js.
 
 let team = null;
+let signals = [];
 
 async function load() {
   fill($("summary"));
-  fill($("signals"), skeleton(6, "Loading the signals…"));
+  fill($("open-panel"), skeleton(6, "Loading the signals…"));
+  fill($("info-panel"));
   try {
-    render(await api("GET", `/api/signals${teamQuery()}`));
+    signals = (await api("GET", `/api/signals${teamQuery()}`)).signals || [];
+    render();
   } catch (error) {
-    fill($("signals"), errorState({ title: "The signals could not be loaded", text: error.message, retry: load }));
+    fill($("open-panel"), errorState({ title: "The signals could not be loaded", text: error.message, retry: load }));
   }
 }
 
-function render(data) {
-  const signals = data.signals || [];
+// What the search box looks in: a signal's title, what sets it apart and the words it quotes.
+function searchable(signal) {
+  return [signal.title, signal.detail, ...signal.evidence.map((item) => item.quote)].join(" ").toLowerCase();
+}
+
+function render() {
   const own = signals.filter((signal) => !signal.for_information);
   const info = signals.filter((signal) => signal.for_information);
   const name = team ? team.name : "your team";
   const severities = ["high", "medium", "low"].map((key) => [key, own.filter((signal) => signal.severity === key).length]).filter(([, count]) => count);
   fill($("summary"), el("span", {}, `${counted(own.length, "signal", "signals")} for ${name}`),
     severities.map(([key, count]) => el("span", {}, `${count} ${key}`)));
-  fill($("signals"),
-    el("section", { class: "section", "aria-labelledby": "own-title" },
-      el("div", { class: "section-title" }, el("h2", { id: "own-title" }, `For ${name}`)),
-      own.length ? table(own, false) : emptyState({ iconName: "bell", heading: "h3", title: "No signal for your team" })),
-    info.length ? el("section", { class: "section info", "aria-labelledby": "info-title" },
-      el("div", { class: "section-title" }, el("h2", { id: "info-title" }, "For information"), el("span", { class: "num small" }, `About the sources your apps use · ${info.length}`)),
-      table(info, true)) : null);
+  $("count-open").textContent = `(${own.length})`;
+  $("count-info").textContent = `(${info.length})`;
+  const words = $("search").value.trim().toLowerCase();
+  const found = (list) => (words ? list.filter((signal) => searchable(signal).includes(words)) : list);
+  fill($("open-panel"), own.length ? table(found(own), false, words) : emptyState({ iconName: "bell", heading: "h2", title: `No signal for ${name}` }));
+  fill($("info-panel"), info.length ? table(found(info), true, words) : emptyState({ iconName: "bell", heading: "h2", title: "Nothing to know about the sources your apps use" }));
 }
 
-function table(signals, information) {
-  const columns = ["Signal", information ? "Owner" : "Severity", "Seen", "Last seen"];
+function table(shown, information, words) {
+  if (!shown.length) return emptyState({ iconName: "search", heading: "h2", title: `No signal matches “${words}”` });
   return el("div", { class: "table-panel" }, el("table", {},
-    el("caption", { class: "visually-hidden" }, information ? "Signals for information, with the team that owns each. Open a row for its evidence." : "Your team's signals. Open a row for its evidence."),
-    el("thead", {}, el("tr", {}, columns.map((column) => el("th", { scope: "col", class: column === "Seen" ? "num" : null }, column)))),
-    el("tbody", {}, signals.flatMap((signal) => rows(signal, information)))));
+    el("caption", { class: "visually-hidden" }, information ? "Signals for information, with the team that owns each. Open a row for its evidence." : "Your team's signals. Open a row for what to do and its evidence."),
+    el("thead", {}, el("tr", {}, ["Signal", "Severity", "Owner / Team", "Last seen"].map((column) => el("th", { scope: "col" }, column)))),
+    el("tbody", {}, shown.flatMap((signal) => rows(signal, information)))));
 }
 
 function rows(signal, information) {
   const under = [signal.detail ? el("span", { class: "kind" }, signal.detail) : null,
     information ? null : el("span", { class: "next" }, `Next: ${signal.next_step_short}`)];
-  const cells = [under,
-    information ? el("span", {}, signal.owner_team_name || "No team") : chip("severity", signal.severity),
-    signal.count > 1 ? `${signal.count} times` : "Once",
-    signal.last_seen ? el("time", { datetime: signal.last_seen }, formatDate(signal.last_seen, true)) : el("span", { class: "muted" }, "Unknown")];
-  const [row, detail] = rowThatOpens(signal.title, cells, evidence(signal), 4);
-  row.cells[2].classList.add("num");
+  const seen = signal.count > 1 ? `Seen ${signal.count} times` : "Seen once";
+  const cells = [under, chip("severity", signal.severity), el("span", {}, signal.owner_team_name || "No team"),
+    el("div", {}, signal.last_seen ? el("time", { datetime: signal.last_seen }, formatDate(signal.last_seen, true)) : el("span", { class: "muted" }, "Unknown"), el("span", { class: "seen" }, seen))];
+  const [row, detail] = rowThatOpens(signal.title, cells, opened(signal), 4);
   row.cells[3].classList.add("date");
   return [row, detail];
 }
 
-// An open row: what to do next (for a signal seen for information, what its owner does next), then the evidence,
-// each quote with where it comes from in words. An overdue source's evidence is the date it was last updated, which
-// its label already says, so it is not quoted again.
-function evidence(signal) {
+// An open row: what to do next (for a signal seen for information, what its owner does next), with a link to the
+// source it is about on the Sources page, then the evidence, each quote with where it comes from in words. An
+// overdue source's evidence is the date it was last updated, which its label already says, so it is not quoted again.
+function opened(signal) {
   const quoted = (item) => item.quote && signal.kind !== "source_overdue";
-  const who = signal.for_information ? `What ${signal.owner_team_name || "its owner"} does next: ` : "What to do next: ";
+  const who = signal.for_information ? `What ${signal.owner_team_name || "its owner"} does next` : "What to do next";
+  const source = signal.source_file
+    ? el("a", { class: "button button-accent button-small", href: withTeam(`/sources#${new URLSearchParams({ file: signal.source_file })}`), target: "_blank", rel: "noopener" },
+        "Open source", icon("external"), el("span", { class: "visually-hidden" }, ` ${signal.source_file} (new tab)`))
+    : null;
   return el("div", { class: "stack" },
-    el("p", { class: "next-step" }, el("strong", {}, who), signal.next_step),
+    el("div", { class: "next-box" }, icon("target"), el("div", { class: "next-words" }, el("h3", {}, who), el("p", {}, signal.next_step)), source),
     signal.note ? el("p", { class: "small" }, signal.note) : null,
     el("ul", { class: "evidence", "aria-label": "Evidence" }, signal.evidence.map((item) => el("li", {},
       quoted(item) ? el("blockquote", {}, `“${item.quote}”`) : null,
@@ -113,6 +145,9 @@ function evidence(signal) {
     el("p", { class: "meta" }, el("span", {}, `First seen ${formatDate(signal.first_seen)}`), signal.source_file ? el("span", {}, `About ${signal.source_file}`) : null));
 }
 
+fill($("search-icon"), icon("search"));
+setUpTabs(document.querySelector(".tabs"));
+$("search").addEventListener("input", () => { if (signals.length) render(); });
 startShell({ app: "signals", title: "Signals", onTeam: (selected) => { team = selected; load(); } });
 </script>
 </body>
