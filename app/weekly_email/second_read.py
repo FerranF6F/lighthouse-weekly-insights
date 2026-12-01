@@ -27,7 +27,6 @@ from . import render
 
 STEP = "second_read"
 RULE = "second read"  # the rule its checks are made with: part of every check id (app.checks.make_check)
-KIND_NAMES = {"promise": "promise", "comparison": "comparison", "result": "result", "product_fact": "product fact"}
 # Where a flag that joins several sentences or lines may be cut: after a sentence end, at a line break, before a label.
 PIECES = re.compile(rf"(?<=[.!?])\s+|\s*\n\s*|\s+(?={render.LABELS})", re.IGNORECASE)
 

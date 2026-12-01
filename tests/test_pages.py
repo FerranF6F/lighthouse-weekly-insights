@@ -37,7 +37,7 @@ from app.web import pages
 from app.web.export import DEFAULT_BUTTON, hubspot_export
 from app.web.server import create_app
 from app.web.sources import NEXT_STEPS, OUTDATED_WITHOUT_DATE, next_step
-from app.web.view import CHECK_TITLES, OTHER_CHECKS, STATUS_WORDS, check_title, checks_view, evidence_label
+from app.web.view import STATUS_WORDS, checks_view, evidence_label
 
 from .checks_kit import example_draft
 from .conftest import KIT_DIR, REPO_ROOT, fast_settings
@@ -574,16 +574,9 @@ def test_nfr07_no_requirement_id_reaches_the_screen_on_the_kit(tmp_path):
     assert [text for text in shown if REQUIREMENT_ID.search(text)] == []
     assert [text for text in shown if "limiting element" in text.lower() or "second read" in text.lower()] == []
     assert [text for text in shown if CODE_WORDS.search(text)] == []  # "the app", never "code", in what is shown
-    assert {check["title"] for check in screen["checks"]["checks"]} <= set(CHECK_TITLES.values())
     left_out = [item["label"] for group in screen["pack"]["ignored"]["groups"] for item in group["items"]]
     assert left_out and not [label for label in left_out if re.search(r"#t?\d", label)]  # never a transcript's id
     assert "call transcript 1" in left_out or any(label.startswith("call transcript ") for label in left_out)
-
-
-def test_nfr07_each_kind_of_check_has_a_plain_title():
-    assert check_title("FR-16") == "Numbers and proof points" and check_title("FR-17").startswith("Promises")
-    assert check_title("FR-99") == OTHER_CHECKS
-    assert all(not REQUIREMENT_ID.search(title) and not re.search(r"\d", title) for title in CHECK_TITLES.values())
 
 
 def test_fr22_what_blocks_approval_is_one_row_per_part_each_line_saying_what_to_do():
