@@ -39,7 +39,8 @@ def compile_knowledge(brief: Asset, rules: Asset, blog_post: Asset, client: LLMC
     documents = Document("brief", brief), Document("rules", rules), Document("blog post", blog_post)
     flags = verify_flags(answer.instruction_lines, list(documents), check)
     removed = removed_lines(flags, list(documents))
-    answer = without_flagged(answer, *documents, removed, check)
+    brief_doc, rules_doc, blog_doc = documents
+    answer = without_flagged(answer, brief_doc, rules_doc, removed, check)
     config = read_sources_config(settings.sources_config)
     abouts = answer.brief.about, answer.rules.about, answer.blog_post.about
     roles = AssetRole.BRIEF, AssetRole.RULES, AssetRole.BLOG_POST
@@ -49,7 +50,6 @@ def compile_knowledge(brief: Asset, rules: Asset, blog_post: Asset, client: LLMC
     ]
     sources = [info for info, _ in compiled]
     brief_info, blog_info = sources[0], sources[2]
-    brief_doc, rules_doc, blog_doc = documents
     facts = outside_brief(
         compile_facts(answer.blog_post, blog_doc, brief_doc, blog_info.last_updated, check), blog_doc, removed
     )

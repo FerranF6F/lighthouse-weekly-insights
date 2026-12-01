@@ -109,8 +109,8 @@ def routes(settings: Settings) -> APIRouter:
         items = routed(remembered(settings), config)
         read = [entry.source for entry in latest_sources(settings)]  # which apps read each source, for information
         shown = seen_by(chosen, items, read)
-        packs = {run_id: runs.load_pack(run_id, settings) for run_id in {item.run_id for item, _ in shown}}  # each run
-        # once, to name the evidence
+        # each run loaded once, to name the evidence
+        packs = {run_id: runs.load_pack(run_id, settings) for run_id in {item.run_id for item, _ in shown}}
         views = [signal_view(item, information, config, packs[item.run_id]) for item, information in shown]
         return {"signals": views, "counts": counts(items, config)}
 
