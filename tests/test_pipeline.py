@@ -504,6 +504,23 @@ def test_fr33_a_flag_stays_while_its_sentence_does_although_the_rest_of_its_part
     assert second_reads(recheck(pack, edited(pack, 1, "Each change shows its reason."))) == {}  # gone with its sentence
 
 
+def test_fr33_a_part_the_owner_changed_is_a_warning_until_a_read_of_this_draft_was_given_its_words(kit):
+    words = "A sentence the owner rewrote."
+    draft = edited(kit, 1, words)
+
+    [changed] = pipeline.changed_parts(kit, draft, {})
+
+    assert (changed.part, changed.index, changed.status, changed.span) == ("body", 1, CheckStatus.WARNING, words)
+    assert changed.requirement == "FR-33" and changed.reason == pipeline.CHANGED
+    assert pipeline.part_texts(draft)["body-1"] == words  # the key the reads are kept by
+    assert pipeline.changed_parts(kit, kit.draft, {}) == []  # the run's own words: its second read read them
+    assert pipeline.changed_parts(kit, draft, {"body-1": {words}}) == []  # a later read of this draft was given them
+    assert len(pipeline.changed_parts(kit, draft, {"body-2": {words}})) == 1  # by part: another part's read is not it
+    assert pipeline.changed_parts(kit, edited(kit, 1, " "), {}) == []  # an emptied part has nothing to read
+    approved = kit.model_copy(update={"run": kit.run.model_copy(update={"approved_at": dt.datetime.now(dt.UTC)})})
+    assert pipeline.changed_parts(approved, draft, {}) == []  # an approved run changes no more
+
+
 def test_fr33_approval_reads_an_edited_draft_again_and_can_only_add_flags(kit, monkeypatch, tmp_path):
     pack = flagged_pack(kit, 4)
     settings = stored_copy(pack, tmp_path)

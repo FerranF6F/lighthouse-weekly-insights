@@ -28,13 +28,14 @@ import datetime as dt
 import logging
 import sqlite3
 import uuid
+from collections.abc import Mapping, Set
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..calls import clean_calls
 from ..calls.parse import segment_matches
 from ..calls.quarantine import line_text
-from ..checks import check_draft, find_span, reading_order
+from ..checks import check_draft, find_span, make_check, reading_order
 from ..config import Settings
 from ..contracts import (
     Asset,
@@ -94,6 +95,8 @@ FAILING_STEPS = {  # what each request was doing, for the reason there is no dra
     ANGLE_STEP: "writing the draft for the angle you picked",
     REPAIR_STEP: "repairing the draft",
 }
+CHANGED = "Changed: the AI reads it again when you continue."  # a part the second read has not read (D-45)
+CHANGED_NEXT = "Moving on from the draft runs the AI's read of the changed sentences; approval reads them too."
 
 log = logging.getLogger(__name__)
 
@@ -178,6 +181,29 @@ def recheck(pack: ReviewPack, draft: Draft) -> CheckResult:
     code = check_draft(draft, knowledge, pack.source_texts, voc.competitor_names)
     kept, _ = _flags_kept(pack, draft, knowledge)
     return CheckResult(checks=_unique_checks([*code.checks, *kept]))
+
+
+def part_texts(draft: Draft) -> dict[str, str]:
+    """Each part's text by its key, as the page's fields name a part: "subject", "body-0", "sign_off". The texts a
+    later second read was given are kept by these keys (`app.marketing_os.reads`)."""
+    return {
+        part.name if part.index is None else f"{part.name}-{part.index}": part.text for part in reading_order(draft)
+    }
+
+
+def changed_parts(pack: ReviewPack | None, draft: Draft | None, read: Mapping[str, Set[str]]) -> list[Check]:
+    """A warning for each part of `draft`, the owner's texts, that the second read has not read (D-45): its text is
+    neither the one the run wrote, which the run's own second read read, nor one of `read`, the texts a later read of
+    this same written draft was given, by part key. The caller loads them: a read of another draft, even with the
+    same texts, counts for nothing (D-47). An approved run changes no more."""
+    if pack is None or pack.draft is None or draft is None or pack.run.approved_at is not None:
+        return []
+    generated = part_texts(pack.draft)
+    return [
+        make_check(part, "FR-33", "changed", CheckStatus.WARNING, part.text, CHANGED, CHANGED_NEXT)
+        for part, (key, text) in zip(reading_order(draft), part_texts(draft).items(), strict=True)
+        if text.strip() and text != generated.get(key) and text not in read.get(key, set())
+    ]
 
 
 def read_for_approval(
