@@ -338,9 +338,14 @@ ISO 8601. Every list is ordered as the page shows it.
   one (D-47).
 - Every checks view gives `changed`, the number of parts the second read has not read, and each such part a
   warning that never shows as passing and blocks nothing.
-- Every checks view also gives `to_send`: `[{"part", "index", "part_label", "owner", "check_ids", "claims"}]`, one
-  entry per sentence and owner with unsent amber claims, and `/api/runs/{run_id}/ask` sends all of them with one ask,
-  returning `requests` (D-50). What blocks approval is counted in sentences.
+- Every checks view gives, for the draft step's panel (D-51), `rows`: one entry per part that stands before
+  approval, `{"part", "index", "part_label", "state", "state_words", "why", "owner", "action", "check_ids",
+  "findings": [{"by": "AI" | "Code", "status", "words", "next_step", "spans", "check_ids"}]}`, findings with the same
+  words and next step merged; then `worth_a_look` (warnings) and `passed` (greens). `/api/runs/{run_id}/ask` sends
+  every unsent claim of the row's sentence and owner with one ask, returning `requests` (D-50). What blocks approval
+  is counted in sentences.
+- The screen also gives `used`: the items the draft cites (proof points, brief and blog sections, calls), each with
+  a short excerpt, its file and the parts that use it (D-51).
 - `POST /api/approvals/{id}/decision` (W4.3, D-46): `{"status": "approved" | "rejected", "note"}`. The note is
   optional, one line of at most 200 characters, kept only with a rejection; each request in `/api/approvals` and
   each check's `request` gives it. Databases from before the note gain its column when they are opened.

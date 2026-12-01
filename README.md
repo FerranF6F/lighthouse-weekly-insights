@@ -56,7 +56,9 @@ can be opened again from the bar.
 2. **Draft & checks.** The draft, sentence by sentence, each with its sources. The checks on the right say what
    passes, what to check by hand and what needs approval. The tabs show why this angle was chosen and what was left
    out. An amber claim, such as a product fact the brief does not cover, is sent to its owner with the button under
-   it. A sentence you change shows as not yet read; moving on has the AI model read it again first.
+   it. Code checks every edit as you type; a sentence you change shows as not yet read by the AI model, which reads
+   it when you press "Check my changes with AI" or move on. The "Used" and "Left out" tabs show what the draft took
+   from the week's files and what it set aside.
 3. **Approvals.** The sentences sent and where each stands. Next stays off until every one is approved.
 4. **View as Product Marketing.** In the sidebar, switch team: My work opens, with the sentences waiting for you.
    "Open in Approvals" leads to the inbox, which shows each sentence, the claim, the reason and its source; approve
