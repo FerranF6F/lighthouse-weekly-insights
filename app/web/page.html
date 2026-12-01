@@ -1245,17 +1245,8 @@ async function loadApprovals() {
   }
 }
 
-// Where a sentence stands: waiting while one of its claims waits on a team; "no_team" when what is left waits on no
-// one, because its owner matches no team (D-49); otherwise rejected, approved or closed.
-function standingOf(group) {
-  const statuses = group.map((request) => request.status);
-  if (group.some((request) => request.status === "pending" && !request.no_team)) return "pending";
-  if (statuses.includes("pending")) return "no_team";
-  return statuses.includes("rejected") ? "rejected" : statuses.includes("approved") ? "approved" : "closed";
-}
-
 function drawApprovals(groups) {
-  const count = (status) => groups.filter((group) => standingOf(group) === status).length;
+  const count = (status) => groups.filter((group) => sentenceStanding(group) === status).length;
   const waiting = count("pending");
   const stuck = count("no_team");
   const rejected = count("rejected");
@@ -1267,7 +1258,7 @@ function drawApprovals(groups) {
     : callout("green", "Every sentence is approved.", "Next: approve and export."));
   fill($("approvals-list"), groups.map((group) => {
     const note = (group.find((request) => request.status === "rejected" && request.note) || {}).note;
-    const standing = standingOf(group);
+    const standing = sentenceStanding(group);
     const place = standing === "rejected" || standing === "no_team" ? partWithText(group[0].sentence) : null;
     return el("li", {}, standing === "no_team" ? chip("check", "amber", "No team") : chip("request", standing),
       el("div", { class: "what" }, el("p", { class: "said" }, group[0].sentence),
@@ -1327,10 +1318,10 @@ function emailRows(email) {
     ? el("div", {}, chip("work", "approved"), el("div", { class: "small muted" }, `${formatTime(email.approved_at)}${email.approved_by ? ` · by ${email.approved_by}` : ""}`))
     : chip("request", "closed", "Not approved");
   const open = el("a", { class: "action", href: withTeam(`${email.link}${email.approved ? "&step=4" : ""}`) }, "Open", el("span", { class: "visually-hidden" }, ` the email of the week of ${formatDate(email.week)}`), icon("arrow"));
-  const cells = [el("div", { class: "small muted" }, email.subject || "No draft"), email.audience || el("span", { class: "muted" }, "Not named"), email.subject || "", status, open];
+  const cells = [email.audience || el("span", { class: "muted" }, "Not named"), email.subject || "", status, open];
   const week = `Week of ${formatDate(email.week, true)}`;
-  if (!email.earlier.length) return [el("tr", {}, el("td", {}, el("b", {}, week)), cells.slice(1).map((cell) => el("td", {}, cell)))];
-  const [row, detail] = rowThatOpens(week, [el("div", { class: "small muted" }, `Earlier versions (${email.earlier.length})`), ...cells.slice(1)],
+  if (!email.earlier.length) return [el("tr", {}, el("td", {}, el("b", {}, week)), cells.map((cell) => el("td", {}, cell)))];
+  const [row, detail] = rowThatOpens(week, [el("div", { class: "small muted" }, `Earlier versions (${email.earlier.length})`), ...cells],
     el("ul", { class: "earlier-list plain-list" }, email.earlier.map(versionItem)), 5);
   return [row, detail];
 }

@@ -104,7 +104,7 @@ function icon(name, label = "") {
 }
 
 // Approval requests by sentence, one group per run, sentence and owner, as the inbox groups its cards: a sentence can
-// carry two claims, and its owner decides them together. My work and the email app count and list them so.
+// carry two claims, and its owner decides them together. My work, the email app and the inbox count and list them so.
 function bySentence(requests) {
   const groups = new Map();
   for (const request of requests) {
@@ -113,6 +113,17 @@ function bySentence(requests) {
     groups.get(key).push(request);
   }
   return [...groups.values()];
+}
+
+// Where a sentence stands: waiting while any of its claims waits on a decision; "no_team" when what is left waits on
+// no one, its owner being no team or the team that writes the email (D-49); otherwise rejected if any claim was,
+// approved if every open one was, closed when its run was approved without them. The inbox and the email app use it.
+function sentenceStanding(group) {
+  const statuses = group.map((request) => request.status);
+  if (group.some((request) => request.status === "pending" && !request.no_team)) return "pending";
+  if (statuses.includes("pending")) return "no_team";
+  if (statuses.includes("rejected")) return "rejected";
+  return statuses.includes("approved") ? "approved" : "closed";
 }
 
 // How every status a page shows looks: its tone, its word and its icon. Written as data (a test reads it), so each

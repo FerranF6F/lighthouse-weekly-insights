@@ -92,14 +92,16 @@ def test_fr20_only_a_request_its_owner_approved_stops_blocking(settings):
     check = amber_claim(draft)
     approvals.request_approval("run-1", check, "The sentence.", [], requested_by="weekly_email", settings=settings)
 
-    assert approvals.approved_check_ids("run-1", settings) == frozenset()
-    assert result.blocking(approvals.approved_check_ids("run-1", settings)) == [check]
+    assert approvals.approved_ids(approvals.requests_for_run("run-1", settings)) == frozenset()
+    assert result.blocking(approvals.approved_ids(approvals.requests_for_run("run-1", settings))) == [check]
 
     approve_all(settings)
 
-    assert approvals.approved_check_ids("run-1", settings) == frozenset({check.id})
-    assert result.blocking(approvals.approved_check_ids("run-1", settings)) == []
-    assert approvals.approved_check_ids("run-2", settings) == frozenset()  # an approval belongs to its run
+    assert approvals.approved_ids(approvals.requests_for_run("run-1", settings)) == frozenset({check.id})
+    assert result.blocking(approvals.approved_ids(approvals.requests_for_run("run-1", settings))) == []
+    assert (
+        approvals.approved_ids(approvals.requests_for_run("run-2", settings)) == frozenset()
+    )  # an approval belongs to its run
 
 
 def test_fr20_the_approved_ids_of_requests_already_read_follow_the_same_rule(settings):
@@ -108,7 +110,7 @@ def test_fr20_the_approved_ids_of_requests_already_read_follow_the_same_rule(set
     approve_all(settings)
     requests = approvals.requests_for_run("run-1", settings)
 
-    assert approvals.approved_ids(requests) == approvals.approved_check_ids("run-1", settings) == {check.id}
+    assert approvals.approved_ids(requests) == {check.id}
     assert approvals.approved_ids([request.model_copy(update={"status": "rejected"}) for request in requests]) == set()
 
 
@@ -120,7 +122,7 @@ def test_fr20_the_owners_decision_approves_or_keeps_a_claim_blocking(settings):
     rejected = approvals.decide(request.id, "rejected", settings)
 
     assert (rejected.status, rejected.decided_at is not None) == ("rejected", True)
-    assert result.blocking(approvals.approved_check_ids("run-1", settings)) == [check]
+    assert result.blocking(approvals.approved_ids(approvals.requests_for_run("run-1", settings))) == [check]
     with pytest.raises(ValueError, match="already"):
         approvals.decide(request.id, "approved", settings)  # a decision stands: a new sentence is a new claim
     with pytest.raises(KeyError):
@@ -135,7 +137,7 @@ def test_fr20_an_approval_decided_by_the_owner_lets_the_claim_through(settings):
     approved = approvals.decide(request.id, "approved", settings)
 
     assert approved.status == "approved" and approvals.requests_for_run("run-1", settings) == [approved]
-    assert run_checks(draft).blocking(approvals.approved_check_ids("run-1", settings)) == []
+    assert run_checks(draft).blocking(approvals.approved_ids(approvals.requests_for_run("run-1", settings))) == []
 
 
 def test_fr20_an_approval_stops_covering_its_sentence_once_it_is_edited(settings):
@@ -147,7 +149,7 @@ def test_fr20_an_approval_stops_covering_its_sentence_once_it_is_edited(settings
         update={"text": sentence.text.replace("one click", "a click")}
     )
 
-    blocking = run_checks(draft).blocking(approvals.approved_check_ids("run-1", settings))
+    blocking = run_checks(draft).blocking(approvals.approved_ids(approvals.requests_for_run("run-1", settings)))
 
     assert [(check.requirement, check.index) for check in blocking] == [("FR-18", APPROVAL_MODE_INDEX)]
 
@@ -347,7 +349,7 @@ def test_fr30_decisions_survive_a_restart(settings):
 
     assert approvals.waiting(approvals.inbox(restarted), restarted) == []
     assert [stored.status for stored in approvals.inbox(restarted)] == ["approved"]
-    assert approvals.approved_check_ids("run-1", restarted) == {request.check_id}
+    assert approvals.approved_ids(approvals.requests_for_run("run-1", restarted)) == {request.check_id}
 
 
 def test_fr30_a_rejected_sentence_asked_again_word_for_word_is_refused(settings):
@@ -360,7 +362,10 @@ def test_fr30_a_rejected_sentence_asked_again_word_for_word_is_refused(settings)
     assert str(again.value).startswith(f"{BRIEF_OWNER} rejected this sentence on ")
     assert "Rewrite it or remove it" in str(again.value)
     (stored,) = approvals.requests_for_run("run-1", settings)
-    assert (stored.status, approvals.approved_check_ids("run-1", settings)) == ("rejected", frozenset())
+    assert (stored.status, approvals.approved_ids(approvals.requests_for_run("run-1", settings))) == (
+        "rejected",
+        frozenset(),
+    )
 
 
 def test_fr30_a_rejected_sentence_moved_to_another_place_in_the_draft_is_refused(settings):

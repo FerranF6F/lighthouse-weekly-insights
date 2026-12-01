@@ -706,7 +706,7 @@ def test_fr30_what_waits_on_a_team_is_counted_in_sentences_everywhere(client):
     work = page_script(client.get("/my-work").text)
     common = (WEB / "common.js").read_text(encoding="utf-8")
 
-    assert 'sentences(requests).filter((group) => standing(group) === "pending").length' in inbox  # its cards
+    assert 'bySentence(requests).filter((group) => sentenceStanding(group) === "pending").length' in inbox  # cards
     assert '`${counted(waiting, "sentence", "sentences")} waiting`' in inbox
     assert '"sentence to approve|sentences to approve"' in common  # the sidebar's badge
     assert '"Sentences waiting for you"' in work and "Claims waiting" not in work
@@ -1075,7 +1075,8 @@ def test_fr24_the_inbox_offers_no_decision_on_a_request_no_team_may_decide(clien
     script = page_script(client.get("/inbox").text)
 
     assert 'const pending = group.filter((request) => request.status === "pending" && !request.no_team);' in script
-    assert 'if (statuses.includes("pending")) return "no_team";' in script
+    common = (WEB / "common.js").read_text(encoding="utf-8")
+    assert 'if (statuses.includes("pending")) return "no_team";' in common and "sentenceStanding(group)" in script
     assert 'chip("request", "closed", "No team can approve this")' in script
     assert 'else if (status === "no_team") card.append(el("p", { class: "decision small" }, NO_TEAM));' in script
 
@@ -1084,7 +1085,7 @@ def test_fr24_a_claim_no_team_can_approve_sends_the_owner_back_to_the_draft_to_r
     script = page_script(client.get("/").text)
 
     assert '!check.request || check.request.status !== "pending" || check.no_team)) return 2;' in script
-    assert 'if (statuses.includes("pending")) return "no_team";' in script  # in the approvals step, waiting on no one
+    assert "sentenceStanding(group)" in script  # in the approvals step, "no_team" waits on no one (common.js)
     assert '"No team can approve this; rewrite it."' in script and '"sentences")} no team can approve.`' in script
     assert 'no_team: ["check", "amber"]' in script and 'row.action === "ask" && unlockedForAsking()' in script
 

@@ -143,38 +143,18 @@ function emptyWords() {
   return `Nothing waits for a decision${whose}.` + (state.owner ? " Pick “Every owner” to see the others." : "");
 }
 
-// The requests of one run about one exact sentence, for one owner, are one card: the owner decides the sentence
-// once, and that decision is sent for each of its claims through the same API.
-function sentences(requests) {
-  const groups = new Map();
-  for (const request of requests) {
-    const key = `${request.run.id}\u0000${request.sentence}\u0000${request.owner}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(request);
-  }
-  return [...groups.values()];
-}
-
-// Where a sentence stands: waiting while any of its claims waits on a decision; "no_team" when what is left is for
-// no team to decide, its owner being no team or the team that writes the email (D-49); otherwise rejected if any
-// claim was, approved if every open one was, closed when its run was approved without them.
-function standing(group) {
-  const statuses = group.map((request) => request.status);
-  if (group.some((request) => request.status === "pending" && !request.no_team)) return "pending";
-  if (statuses.includes("pending")) return "no_team";
-  if (statuses.includes("rejected")) return "rejected";
-  return statuses.includes("approved") ? "approved" : "closed";
-}
+// The requests of one run about one exact sentence, for one owner, are one card (`bySentence`): the owner decides
+// the sentence once, and that decision is sent for each of its claims through the same API.
 
 // What waits is counted in sentences, one per card, as My work and the sidebar count it; a card lists its claims.
 function renderRequests(requests) {
-  const waiting = sentences(requests).filter((group) => standing(group) === "pending").length;
+  const waiting = bySentence(requests).filter((group) => sentenceStanding(group) === "pending").length;
   fill($("summary"), el("span", {}, waiting ? `${counted(waiting, "sentence", "sentences")} waiting` : "Nothing waiting"));
   if (!requests.length) {
     fill($("requests"), emptyState({ iconName: "inbox", title: "Nothing to decide", text: emptyWords() }));
     return;
   }
-  fill($("requests"), ...sentences(requests).map(sentenceCard));
+  fill($("requests"), ...bySentence(requests).map(sentenceCard));
 }
 
 // A run is named by its app and its week, as My work names it ("Weekly Insights · 27 Nov 2026"), never by its id,
@@ -186,7 +166,7 @@ function runName(request) {
 function sentenceCard(group) {
   const first = group[0];
   const run = first.run;
-  const status = standing(group);
+  const status = sentenceStanding(group);
   const pending = group.filter((request) => request.status === "pending" && !request.no_team);
   const sources = [...new Map(group.flatMap((request) => request.sources).map((source) => [source.label, source])).values()];
   const pill = status === "no_team" ? chip("request", "closed", "No team can approve this") : chip("request", status);
