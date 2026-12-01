@@ -486,7 +486,7 @@ def test_fr33_a_paraphrased_promise_flagged_by_the_second_read_becomes_amber():
     [amber] = [c for c in on_promise if c.requirement == "FR-33"]
     assert (amber.status, amber.span, amber.approver) == (CheckStatus.AMBER, "Your bookings will go up", BRIEF_OWNER)
     assert BRIEF_OWNER in amber.next_step and "It promises more bookings." in amber.reason
-    assert amber.reason.startswith("This sentence states a promise the brief does not cover:")  # plain words
+    assert amber.reason.startswith("The AI flags this sentence: ")  # neutral: the model may misname the kind
     assert amber in result.checks.blocking()  # it blocks approval until the brief's owner approves it
     [claim] = result.claim_flags
     assert (claim.part, claim.index, claim.kind) == ("body", LAST, "promise")

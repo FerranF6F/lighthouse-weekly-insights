@@ -436,9 +436,15 @@ def _against_proof_point(
     else:  # a count or a duration that only reads like the proof point's number
         claim = f'"{span}" reads like the "{match.phrase}" of {sources.name(proof_point.id)}'
         rephrase = "If this is not that result, rephrase it; if it is, "
+    name = sources.name(proof_point.id)
     if missing:
         listed = _quoted(missing)
-        reason = f"{claim}, but the sentence leaves out {listed}."
+        # the same words for each number of the proof point, so the screen shows them once (D-51)
+        reason = (
+            f"{claim}, but the sentence leaves out {listed}."
+            if rephrase
+            else (f"The sentence leaves out {listed}, which {name} needs.")
+        )
         if kept_at:
             next_step = "Add what is missing, or remove the number."
         elif rephrase:
@@ -448,10 +454,12 @@ def _against_proof_point(
         return make_check(part, "FR-16", rule, RED, span, reason, next_step)
     if restated:
         listed = _quoted(restated)
-        reason = (
-            f"{claim}{'' if kept_at else ', in other wording'}. The sentence may keep {listed} in other words: it has "
+        reason = (  # the same words for each number of the proof point, so the screen shows them once (D-51)
+            f"{listed} of {name} may be written in other words: the sentence has "
             f"{_quoted(n.span for n in kept_numbers)}, but not the brief's words."
+            + ("" if kept_at else f" Its wording differs from the approved one, {wording}.")
         )
+        reason = (f"{claim}. " if rephrase else "") + reason[0].upper() + reason[1:]
         words = f"the brief's words, {listed}" if kept_at else f"the approved wording, {wording}, with {listed}"
         next_step = f"{rephrase or ''}ask {approver} to approve this wording, or use {words}."
         return make_check(part, "FR-16", rule, AMBER, span, reason, next_step[0].upper() + next_step[1:], owner)

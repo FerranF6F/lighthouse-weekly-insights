@@ -577,7 +577,7 @@ def test_nfr07_each_kind_of_check_has_a_plain_title():
     assert all(not REQUIREMENT_ID.search(title) and not re.search(r"\d", title) for title in CHECK_TITLES.values())
 
 
-def test_nfr07_the_groups_that_block_approval_come_first():
+def test_fr22_what_blocks_approval_is_one_row_per_part_each_line_saying_what_to_do():
     part = whole_draft(example_draft())
     result = CheckResult(
         checks=[
@@ -590,11 +590,14 @@ def test_nfr07_the_groups_that_block_approval_come_first():
 
     view = checks_view(result, [], frozenset())
 
-    assert [(group["title"], group["status"], group["open"]) for group in view["groups"]] == [
-        ("Words to avoid", "red", 1),  # as serious as Format, and listed before it
-        ("Format", "red", 1),
-        ("Sources", "warning", 1),
+    (row,) = view["rows"]  # the two reds, on one part: one row, one action
+    assert (row["part_label"], row["state"], row["action"]) == ("Whole draft", "must_change", "show")
+    assert [(line["by"], line["words"], line["next_step"]) for line in row["findings"]] == [
+        ("Code", '"x" is a word not to use.', "Use another."),  # what is wrong, and what to do (FR-22)
+        ("Code", "The subject is too long.", "Shorten it."),
     ]
+    assert [check["reason"] for check in view["worth_a_look"]] == ["The brief is overdue."]
+    assert not {"groups", "to_send", "counts"} & set(view)  # the panel reads the rows
     assert view["blocking_reasons"] == ["2 red checks to fix"]
     assert view["approve_label"] == "Approve and export: blocked, 2 red checks to fix"
 
@@ -689,9 +692,9 @@ def test_fr23_an_earlier_version_still_opens_read_only(client):
     page = client.get("/").text
     script = page_script(page)
 
-    for hidden in ("#new-run", "#edit-hint", "#approve", "#approve-reasons", "#rerun", ".angle-line details"):
+    for hidden in ("#new-run", "#edit-hint", "#approve", "#rerun", ".angle-line details"):
         assert f"body.reading {hidden}" in page  # nothing that changes the run
-    assert "body.reading .finding-actions .button { display: none; }" in page  # no Ask; "Show in the draft" stays
+    assert "body.reading .row-actions .button { display: none; }" in page  # no Ask; "Show in the draft" stays
     assert "input.readOnly = locked;" in script and "!state.reading) recheck();" in script
     assert "!state.reading ? keptEdits(pack) : null" in script  # an earlier version shows what was sent
 
@@ -957,16 +960,17 @@ def test_fr22_the_review_screen_puts_the_draft_beside_what_blocks(client):
     script = page_script(page)
 
     assert page.index('id="draft-panel"') < page.index('class="side"')  # the draft first, the checks beside it
-    for tab in ("draft-tab", "why", "ignored", "manual", "sources"):  # one card, its parts in tabs
+    for tab in ("draft-tab", "why", "used", "ignored", "manual", "sources"):  # one card, its parts in tabs
         assert f'aria-controls="{tab}"' in page and f'id="{tab}"' in page
-    assert page.index('id="tab-draft"') < page.index('id="tab-why"') and "`(${ignored.count})`" in script  # counted
-    assert 'const BLOCKING = new Set(["red", "amber"]);' in script  # the groups that block approval open
-    assert "open: chosen === undefined ? usual : chosen" in script  # a group the owner opened or closed stays so
+    order = [page.index(f'id="tab-{tab}"') for tab in ("draft", "why", "used", "ignored", "manual", "sources")]
+    assert order == sorted(order) and "`(${ignored.count})`" in script and "`(${used.length})`" in script  # counted
+    assert "open: Boolean(state.openGroups[id])" in script  # a folded part the owner opened stays so
     assert 'el("div", { class: "editor" }, body)' in script  # the body's parts, each its own field, in one box
     assert 'enabled ? [icon("send"), "Approve and export"]' in script  # the send icon when it can be pressed
     assert "state.pack && state.pack.draft && !state.pack.approved_at && state.checks" in script  # never with no draft
     assert script.count("drawApprove();") == 2  # after the checks, and after anything that was on its way
-    assert 'if (check.status === "green") continue;' in script  # a part with no finding stays quiet
+    assert "fill(marks, row ? chip(kind, status, row.state_words) : null," in script  # a part shows its row's state
+    assert 'chip("check", "warning", "Changed · not read by the AI yet")' in script  # and that it changed
     assert 'metaItem("calendar", `As of ${formatDate(pack.as_of)}`)' in script  # icons in front of the meta
     assert "rememberRun(pack.run_id, state.folder)" in script  # the navigation brings the owner back here
 
@@ -1023,43 +1027,46 @@ def test_fr33_moving_on_from_the_draft_has_the_changed_sentences_read_first(clie
     assert '$("step-next").addEventListener("click", () => moveOn());' in script
     assert "onclick: () => (step > state.step ? moveOn(step) : goStep(step))" in script  # the bar forward, too
     assert "goStep(target || stepAfter(state.step));" in script
-    assert "if (state.step === 2 && unread()) {" in script and "if (!(await readChanges())) return;" in script
+    assert "if (state.step === 2 && unread() && !(await readChanges())) return;" in script
     assert "/api/runs/${encodeURIComponent(state.pack.run_id)}/read`, state.texts" in script
     assert "const found = [...amberIds(data.checks)].some((id) => !before.has(id));" in script  # only a claim the read
     assert "return !found;" in script  # found keeps the owner on the draft
     assert "if (stepOfRun() <= 2) {" not in script  # keeps the owner on the draft: earlier ones do not stop the bar
 
 
-def test_fr33_read_my_changes_now_reads_the_changed_sentences_and_stays_on_the_draft(client):
+def test_fr33_the_ai_check_says_where_it_stands_and_reads_on_asking_without_moving_on(client):
     page = client.get("/").text
     script = page_script(page)
     read = script.split("async function readChanges()")[1].split("\n}\n")[0]
+    states = script.split("function drawCheckState()")[1].split("\n}\n")[0]
 
+    assert '<ul class="check-state" id="check-state"' in page and "read-now" not in page  # always in view, on top
+    assert '"Code checks"), " · Up to date: they run as you type."' in states  # code: every edit, at once
     assert (
-        ">Read my changes now</button>" in page
-        and 'class="button button-secondary button-small" id="read-now-button"' in page
+        'words: "Reading…"' in states
+        and 'words: `Couldn\'t run: ${state.aiError}`, action: button("Try again")' in states
     )
-    assert '$("read-now-button").addEventListener("click", readChanges);' in script
-    assert "goStep" not in read and "showStep" not in read  # it reads, shows what it found, and stays
-    assert (
-        '"The AI read your changes and found nothing new."' in read
-        and 'setStatus("checks-status", error.message, true);' in read
-    )
-    assert '$("read-now").hidden = !count;' in script  # only while a change is unread
+    assert '`${counted(changed, "changed sentence", "changed sentences")} not read yet`' in states
+    assert 'action: button("Check my changes with AI")' in states and 'words: "Up to date"' in states
+    assert 'const ai = frozen ? { tone: "neutral", icon: "neutral", words: "Read-only" }' in states  # nothing to read
+    assert "onclick: readChanges" in states and "goStep" not in read and "showStep" not in read  # reads, stays
     assert "Code checks each edit as you type; the AI reads changed sentences when you continue." in script
 
 
-def test_fr24_the_draft_step_asks_once_per_sentence_and_its_findings_say_they_go_with_it(client):
+def test_fr24_the_checks_panel_lists_each_sentence_before_approval_with_its_findings_and_one_action(client):
     page = client.get("/").text
     script = page_script(page)
 
-    assert 'fill($("checks"), sendList(checks), checks.groups.map(checkGroup),' in script  # the sentences on top
-    assert '"To send for approval"' in script and 'counted(groups.length, "sentence", "sentences")' in script
-    assert "onclick: () => askOwner(group.check_ids[0]) }, `Ask ${group.owner} to approve`)" in script
-    assert "onclick: () => askOwner(check.id)" not in script  # no Ask on a finding
-    words = (WEB / "common.js").read_text(encoding="utf-8")
-    assert 'amber: ["sentence needs approval", "sentences need approval"]' in words  # the pill counts sentences too
-    assert "with the sentence's other" in script and "under To send for approval." in script
+    assert 'fill($("checks"), beforeApproval(checks),' in script and '"Before you can approve"' in script
+    assert 'counted(rows.length, "sentence", "sentences")' in script and 'id="counts"' not in page  # no pills row
+    assert "onclick: () => askOwner(row.check_ids[0]) }, `Ask ${row.owner} to approve`)" in script  # one Ask
+    assert 'row.action === "show" && inDraft ?' in script and "askOwner(check.id)" not in script
+    assert 'el("span", { class: `by by-${line.by.toLowerCase()}` }, line.by)' in script  # AI or Code, on each line
+    assert 'folded("worth", "Worth a look", checks.worth_a_look || [], "warning")' in script  # folded below
+    assert 'folded("passed", "Passed", checks.passed || [], "green")' in script
+    assert 'step(line) && !shared.has(step(line)) ? el("p", { class: "next-step small" }, step(line)) : null' in script
+    assert '[...shared].map((text) => el("p", { class: "next-step small" }, text))' in script  # a shared step once
+    assert 'row.state !== "waiting" && line.next_step !== row.why ? line.next_step : ""' in script
 
 
 def test_fr24_the_inbox_offers_no_decision_on_a_request_no_team_may_decide(client):
@@ -1077,7 +1084,7 @@ def test_fr24_a_claim_no_team_can_approve_sends_the_owner_back_to_the_draft_to_r
     assert '!check.request || check.request.status !== "pending" || check.no_team)) return 2;' in script
     assert 'if (statuses.includes("pending")) return "no_team";' in script  # in the approvals step, waiting on no one
     assert '"No team can approve this; rewrite it."' in script and '"sentences")} no team can approve.`' in script
-    assert "const send = check.can_ask ? sendGroupOf(check) : null;" in script  # whether Ask shows: the server's
+    assert 'no_team: ["check", "amber"]' in script and 'row.action === "ask" && unlockedForAsking()' in script
 
 
 def test_fr30_a_rejection_s_note_shows_in_the_draft_and_the_approvals_step_and_is_asked_in_the_inbox(client):
@@ -1334,12 +1341,13 @@ def walk_the_steps(call: Any, base: str, run_id: str) -> None:
     first = "document.getElementById('text-body-0')"
     typed = "(() => {{ const t = {first}; t.value = {value}; t.dispatchEvent(new Event('input')); }})()"
     evaluate(call, typed.format(first=first, value=f"{first}.value + ' Edited.'"))
-    until(call, "!document.getElementById('read-now').hidden")
-    evaluate(call, "document.getElementById('read-now-button').click()")
-    until(call, "document.getElementById('checks-status').textContent.includes('could not read your changed')")
+    until(call, "document.getElementById('ai-check').textContent.includes('1 changed sentence not read yet')")
+    assert "Changed · not read by the AI yet" in evaluate(call, "document.getElementById('draft').innerText")
+    evaluate(call, "document.getElementById('ai-check-button').click()")  # "Check my changes with AI"
+    until(call, "document.getElementById('ai-check').textContent.includes(\"Couldn't run\")")
     assert evaluate(call, SHOWN_STEPS) == ["step-draft"]  # offline the model cannot read it: it says so, and stays
     evaluate(call, typed.format(first=first, value=json.dumps(body[0])))  # the sentence as written: nothing unread
-    until(call, "document.getElementById('read-now').hidden")
+    until(call, "document.getElementById('ai-check').textContent.includes('Up to date')")
     rendered(call)
     checks = httpx.get(f"{base}/api/runs/{run_id}", timeout=SLOW_MACHINE).json()["checks"]["checks"]
     for check in checks:

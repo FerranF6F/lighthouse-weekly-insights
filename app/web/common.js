@@ -125,8 +125,6 @@ const STATES = {
   "freshness": {"current": ["green", "Current", "green"], "due": ["neutral", "Due soon", "clock"], "overdue": ["warning", "Overdue", "warning"], "unknown": ["neutral", "Unknown", "neutral"]},
   "severity": {"high": ["red", "High", "red"], "medium": ["amber", "Medium", "amber"], "low": ["warning", "Low", "warning"]}
 };
-// How a number of checks of one status reads: [one, more than one]; amber counts sentences, as the server does (D-50)
-const COUNT_WORDS = { red: ["must change", "must change"], amber: ["sentence needs approval", "sentences need approval"], warning: ["to check", "to check"], green: ["passes", "pass"] };
 
 function stateOf(kind, key) { return (STATES[kind] || {})[key] || ["neutral", String(key), "neutral"]; }
 
