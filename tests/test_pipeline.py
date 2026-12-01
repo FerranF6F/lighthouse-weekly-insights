@@ -316,6 +316,8 @@ def test_fr01_a_call_file_code_is_not_sure_of_is_left_out_until_the_owner_confir
     [export] = [asset for asset in unsure.assets if asset.file_name == EXPORT_B]
     assert (export.role, export.role_confident) == (AssetRole.CALL_EXPORT, False)
     assert EXPORT_B in ignored(unsure, IgnoredKind.UNDECIDED) and calls_from(unsure, "RC-") == []
+    [left_out] = [item for item in unsure.ignored if item.ref == EXPORT_B and item.kind is IgnoredKind.UNDECIDED]
+    assert left_out.reason.startswith("Not used: the app is not sure of its role")  # "the app" on screen (NFR-07)
 
     confirmed = run_week(folder, settings=settings, audience="Guesthouses", roles={EXPORT_B: AssetRole.CALL_EXPORT})
     summary = next(asset for asset in confirmed.assets if asset.file_name == EXPORT_B)

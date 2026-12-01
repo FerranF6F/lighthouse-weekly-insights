@@ -122,7 +122,9 @@ def _stop_message(missing: list[AssetRole], doubled: list[AssetRole], assets: li
         unread = [asset.file_name for asset in assets if not _has_content(asset)]
         if unsure:
             files = ", ".join(unsure)
-            sentences.append(f"Code is not sure about these files; if one is a missing file, pick its role: {files}.")
+            sentences.append(
+                f"The app is not sure about these files; if one is a missing file, pick its role: {files}."
+            )
         if unread:
             files = ", ".join(unread)
             sentences.append(

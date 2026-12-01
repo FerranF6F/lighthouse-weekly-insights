@@ -416,7 +416,7 @@ def _left_to_owner(assets: list[Asset]) -> list[IgnoredItem]:
         IgnoredItem(
             kind=IgnoredKind.UNDECIDED,
             ref=asset.file_name,
-            reason=f"Not used: code is not sure of its role, so the owner confirms it or picks another. "
+            reason=f"Not used: the app is not sure of its role, so the owner confirms it or picks another. "
             f"{asset.role_reason}",
         )
         for asset in assets
@@ -440,7 +440,7 @@ def _not_ready(assets: list[Asset]) -> str:
     ]
     if waiting:
         return (
-            f"The run stopped before drafting. Code is not sure of the role of {', '.join(waiting)}: confirm it or "
+            f"The run stopped before drafting. The app is not sure of the role of {', '.join(waiting)}: confirm it or "
             "pick another, then run again."
         )
     return ""

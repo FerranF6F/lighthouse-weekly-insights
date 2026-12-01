@@ -545,6 +545,15 @@ def test_nfr07_no_requirement_id_appears_on_a_page(client, path):
     assert not CODE_WORDS.search(shown + code)  # the app, not "code", on the screen
 
 
+def test_nfr07_the_screen_says_the_app_where_it_once_said_code():
+    for old, new in (
+        ("Not used: code is not sure of its role", "Not used: the app is not sure of its role"),
+        ("Code is not sure about these files", "The app is not sure about these files"),
+        ("Code could not read the date", "The app could not read the date"),
+    ):
+        assert CODE_WORDS.search(old) and not CODE_WORDS.search(new)  # what the screen tests would catch
+
+
 @pytest.mark.parametrize("path", PAGES)
 def test_nfr07_no_two_elements_of_a_page_share_an_id(client, path):
     ids = [attrs["id"] for _, attrs in Shown(client.get(path).text).tags if attrs.get("id")]

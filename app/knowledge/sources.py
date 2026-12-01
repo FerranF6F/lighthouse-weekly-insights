@@ -79,7 +79,7 @@ def compile_source(
     date_text = check.one(about.date, document, "The date")
     last_updated = read_date(date_text) if date_text else None
     if date_text and last_updated is None:
-        reason = "Code could not read the date, so the freshness is unknown."
+        reason = "The app could not read the date, so the freshness is unknown."
         check.report(file_name, reason, date_text, IgnoredKind.UNDECIDED)
     elif last_updated and last_updated > as_of:
         reason = f'The last update is after the "as of" date ({spoken(as_of)}), so the freshness is unknown.'
@@ -94,7 +94,7 @@ def compile_source(
     rhythm_text = check.one(about.review_rhythm, document, "The review rhythm")
     stated_rhythm = read_rhythm(rhythm_text)
     if rhythm_text and not stated_rhythm:
-        reason = "Code could not read the review rhythm exactly as weekly, monthly, quarterly or yearly."
+        reason = "The app could not read the review rhythm exactly as weekly, monthly, quarterly or yearly."
         check.report(file_name, reason, rhythm_text, IgnoredKind.UNDECIDED)
     configured = config.get(role.value, {})
     owner = stated_owner or str(configured.get("owner", "")).strip()
