@@ -14,7 +14,8 @@ from fastapi import APIRouter
 
 from ..config import Settings
 from ..marketing_os import teams
-from ..marketing_os.work import EMAIL_APP, my_work
+from ..marketing_os.runs import EMAIL_APP
+from ..marketing_os.work import my_work
 from .view_as import selected_team, teams_config
 
 

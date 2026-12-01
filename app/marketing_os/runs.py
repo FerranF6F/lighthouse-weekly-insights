@@ -18,6 +18,8 @@ from ..config import Settings
 from ..contracts import OwnerEdit, ReviewPack, RunRecord
 from .store import connect
 
+EMAIL_APP = "weekly_email"  # the app whose runs this module stores, by its id in the teams configuration
+
 _TABLE = """CREATE TABLE IF NOT EXISTS runs (
     run_id TEXT PRIMARY KEY,
     started_at TEXT NOT NULL,

@@ -25,7 +25,7 @@ from fastapi import APIRouter, HTTPException
 from ..config import Settings
 from ..contracts import ReviewPack, Team
 from ..marketing_os import approvals, runs, teams
-from ..marketing_os.work import EMAIL_APP
+from ..marketing_os.runs import EMAIL_APP
 from .edits import approved_draft
 from .export import hubspot_export, preview_html
 from .view_as import teams_config
