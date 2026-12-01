@@ -1291,7 +1291,7 @@ def test_fr24_each_sentence_before_approval_is_one_row_with_its_findings_by_who_
         "needs_approval",
         "ask",  # one action for the sentence: one Ask sends both claims
     )
-    assert row["state_words"] == f"Needs {BRIEF_OWNER}'s approval" and len(row["check_ids"]) == 2
+    assert row["state_words"] == f"Needs {BRIEF_OWNER}' approval" and len(row["check_ids"]) == 2
     assert [line["by"] for line in row["findings"]] == ["Code", "AI"]  # who found each, in one line each
     (waiting,) = asked["checks"]["rows"]
     assert (waiting["state"], waiting["state_words"], waiting["action"]) == ("waiting", f"Waiting on {BRIEF_OWNER}", "")
@@ -1322,7 +1322,7 @@ def test_fr22_the_used_tab_lists_what_the_draft_uses_and_where(client):
     assert f"Sentence {PP1_INDEX + 1}" in proof_point["used_in"] and proof_point["quote"]
     groups = [item["group"] for item in used]
     assert groups == sorted(
-        groups, key=["Proof points", "Key messages", "Blog sections", "Other sections", "Calls"].index
+        groups, key=["Proof points", "Key messages", "Brief sections", "Blog sections", "Other sections", "Calls"].index
     )
     assert "Subject" in {where for item in used for where in item["used_in"]}  # every cited part, by its name
 

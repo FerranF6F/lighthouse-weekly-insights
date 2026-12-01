@@ -979,11 +979,13 @@ function sentenceRow(row) {
     ? el("button", { type: "button", class: "button button-secondary button-small", onclick: () => askOwner(row.check_ids[0]) }, `Ask ${row.owner} to approve`)
     : row.action === "show" && inDraft ? el("button", { type: "button", class: "action", onclick: () => focusPart(row.part, row.index) }, "Show in the draft") : null;
   const why = row.why ? el("p", { class: "why small" }, row.state === "rejected" ? [el("b", {}, "Their note: "), `“${row.why}”`] : row.why) : null;
+  // a line names the spans it was found on, unless its words already quote them
+  const spans = (line) => line.spans.filter((span) => line.by === "Code" && !line.words.includes(`"${span}"`));
   return el("li", { class: `row-item state-${row.state}` },
     el("div", { class: "row-head" }, el("b", {}, row.part_label), chip(kind, key, row.state_words)), why,
     el("ul", { class: "lines" }, row.findings.map((line) => el("li", {},
       el("span", { class: `by by-${line.by.toLowerCase()}` }, line.by),
-      el("span", {}, line.by === "Code" && line.spans.length ? `${line.spans.map((span) => `“${span}”`).join(", ")}: ` : "", line.words)))),
+      el("span", {}, spans(line).length ? `${spans(line).map((span) => `“${span}”`).join(", ")}: ` : "", line.words)))),
     action ? el("div", { class: "row-actions" }, action) : null);
 }
 

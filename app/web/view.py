@@ -252,7 +252,7 @@ def _draft(draft: Draft, source_texts: list[SourceText], places: dict[str, str])
     }
 
 
-USED_GROUPS = ["Proof points", "Key messages", "Blog sections", "Other sections", "Calls"]
+USED_GROUPS = ["Proof points", "Key messages", "Brief sections", "Blog sections", "Other sections", "Calls"]
 
 
 def used(pack: ReviewPack) -> list[dict[str, Any]]:
@@ -281,6 +281,8 @@ def used(pack: ReviewPack) -> list[dict[str, Any]]:
                     group, role = "Proof points", AssetRole.BRIEF
                 elif text is not None and text.kind == "call":
                     group, role = "Calls", text.role
+                elif text is not None and text.role is AssetRole.BRIEF:
+                    group, role = "Brief sections", text.role
                 elif text is not None and text.role is AssetRole.BLOG_POST:
                     group, role = "Blog sections", text.role
                 else:
@@ -493,7 +495,7 @@ def rows(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
         elif stuck:
             state, words, why = "no_team", "No team can approve this", stuck["next_step"]
         elif askable:
-            state, words, why = "needs_approval", f"Needs {owner}'s approval", ""
+            state, words, why = "needs_approval", f"Needs {_possessive(owner)} approval", ""
         else:
             state, words, why = "waiting", f"Waiting on {owner}", ""
         entries.append(
@@ -511,6 +513,11 @@ def rows(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
             }
         )
     return entries
+
+
+def _possessive(name: str) -> str:
+    """ "PMM Independents'", "Product Marketing's": a name with its possessive ending."""
+    return f"{name}'" if name.endswith("s") else f"{name}'s"
 
 
 def _lines(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
