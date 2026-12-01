@@ -20,7 +20,7 @@ becomes an export; visuals, translation, the audience and the send stay with peo
 
 ## 2. How I would test it
 
-- **A test for every requirement**, run offline with a fake model that replays recorded answers: 1,113 tests.
+- **A test for every requirement**, run offline with a fake model that replays recorded answers: 1,119 tests.
 - **A red team that never read the code** attacked new weeks with planted instructions and tricky claims: 164 cases,
   154 passed, and each failure became a fix and a test. None let an unapproved claim reach the export as green.
 - **The same week run three times live**, because variance is how the model fails.
