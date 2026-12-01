@@ -5,7 +5,7 @@ only ones that stop blocking approval (FR-20).
 This module stores the requests, one per claim and run, in its own table of the shared state file, so they and their
 decisions survive a restart. `inbox` reads them all, `of_owners` keeps one owner's and `waiting` keeps those that
 still wait on a decision; `decide` records the owner's decision once, even when two arrive at the same time;
-`approved_check_ids` is where an approval reaches the email's checks. An approval names one check id, and a check's
+`approved_ids` is where an approval reaches the email's checks. An approval names one check id, and a check's
 id changes with any edit to its sentence, so an approved claim opens again as soon as its sentence is edited
 (`CheckResult.blocking`). A rejection stands too: the same claim in the same sentence is never sent again in that run,
 even from another place in the draft; a rewritten sentence is a new claim. A rewrite leaves the request for the old
@@ -147,7 +147,7 @@ def decide(
     config: TeamsConfig | None = None,
 ) -> ApprovalRequest:
     """Record the owner's decision on a pending request, with its time, and return the request. Approving lets the
-    claim's check through `approved_check_ids`; rejecting keeps it blocking, with the owner's `note`, if any: why, or
+    claim's check through `approved_ids`; rejecting keeps it blocking, with the owner's `note`, if any: why, or
     the wording they would accept, kept as one line of at most `NOTE_LIMIT` characters (an approval keeps none). A
     decision stands: a request already decided raises ValueError, which says who decided what and when, and so does
     a closed one (`is_closed`), whose words no draft will send, and a pending one that no team may decide, stored
@@ -235,14 +235,9 @@ def requests_for_run(run_id: str, settings: Settings) -> list[ApprovalRequest]:
     return [_request(row) for row in rows]
 
 
-def approved_check_ids(run_id: str, settings: Settings) -> frozenset[str]:
-    """The check ids of this run whose claim its owner approved: what `CheckResult.blocking` lets through. Nothing
-    is approved until the owner decides in the inbox (FR-30)."""
-    return approved_ids(requests_for_run(run_id, settings))
-
-
 def approved_ids(requests: list[ApprovalRequest]) -> frozenset[str]:
-    """The check ids among these requests whose claim its owner approved, for a caller that already holds them."""
+    """The check ids among these requests whose claim its owner approved: what `CheckResult.blocking` lets through.
+    Nothing is approved until the owner decides in the inbox (FR-30)."""
     return frozenset(request.check_id for request in requests if request.status == "approved")
 
 

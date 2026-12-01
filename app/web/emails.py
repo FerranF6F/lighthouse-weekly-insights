@@ -25,7 +25,7 @@ from fastapi import APIRouter, HTTPException
 from ..config import Settings
 from ..contracts import ReviewPack, Team
 from ..marketing_os import approvals, runs, teams
-from ..marketing_os.work import EMAIL_APP
+from ..marketing_os.runs import EMAIL_APP
 from .edits import approved_draft
 from .export import hubspot_export, preview_html
 from .view_as import teams_config
@@ -45,7 +45,7 @@ def routes(settings: Settings) -> APIRouter:
         weeks: dict[tuple[dt.date, str], list[ReviewPack]] = {}
         for pack in packs:
             weeks.setdefault((week_of(pack.run.as_of), pack.audience), []).append(pack)
-        rows = [week_view(week, audience, versions, owner) for (week, audience), versions in weeks.items()]
+        rows = [week_view(week, versions, owner) for (week, _audience), versions in weeks.items()]
         rows.sort(key=lambda row: (row["week"], row["audience"]), reverse=True)
         audience = packs[0].audience if packs else ""
         current = next(
@@ -94,23 +94,23 @@ def week_of(day: dt.date) -> dt.date:
     return day - dt.timedelta(days=day.weekday())
 
 
-def week_view(week: dt.date, audience: str, versions: list[ReviewPack], owner: Team | None) -> dict[str, Any]:
+def week_view(week: dt.date, versions: list[ReviewPack], owner: Team | None) -> dict[str, Any]:
     """One week and audience: the email that counts, its latest approved run or else its latest run, and the week's
     other runs as its earlier versions, newest first. `versions` are newest run first."""
     approved = sorted(
         (pack for pack in versions if pack.run.approved_at), key=lambda pack: pack.run.approved_at, reverse=True
     )
-    counts = approved[0] if approved else versions[0]
-    earlier = [email_view(pack, owner) | version_words(pack, counts) for pack in versions if pack is not counts]
-    return email_view(counts, owner) | {"week": week.isoformat(), "earlier": earlier}
+    current = approved[0] if approved else versions[0]
+    earlier = [email_view(pack, owner) | version_words(pack, current) for pack in versions if pack is not current]
+    return email_view(current, owner) | {"week": week.isoformat(), "earlier": earlier}
 
 
-def version_words(pack: ReviewPack, counts: ReviewPack) -> dict[str, Any]:
-    """Where another version of the week stands beside the one that counts: approved and replaced by it; not
-    approved and started after it, so still in progress (`in_progress`); or not approved."""
-    in_progress = pack.run.approved_at is None and pack.run.started_at > counts.run.started_at
-    if pack.run.approved_at and counts.run.approved_at:
-        words = f"Replaced by the version approved on {approvals.when_words(counts.run.approved_at)}"
+def version_words(pack: ReviewPack, current: ReviewPack) -> dict[str, Any]:
+    """Where another version of the week stands beside the one that counts (`current`): approved and replaced by
+    it; not approved and started after it, so still in progress (`in_progress`); or not approved."""
+    in_progress = pack.run.approved_at is None and pack.run.started_at > current.run.started_at
+    if pack.run.approved_at and current.run.approved_at:
+        words = f"Replaced by the version approved on {approvals.when_words(current.run.approved_at)}"
     else:
         words = "In progress" if in_progress else "Not approved"
     return {"words": words, "in_progress": in_progress}

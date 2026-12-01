@@ -1,11 +1,8 @@
 """Run records: every run of the email app is kept, with its review pack, so that the owner's screen can be
 reloaded and the record can show whether the app is working (FR-34).
 
-Interface fixed by the lead before wave 3. W3.1 implements it; W3.2 calls `load_pack` and `record_approval` and does
-not edit this file.
-
 One table in the shared state file (`store.py`): one row per run, holding the run record and the whole review pack
-as JSON. The record is also kept on its own, so that later screens can read the records without the packs.
+as JSON. The record is also written to a column of its own, which nothing reads yet: the screens read the packs.
 """
 
 from __future__ import annotations
@@ -17,6 +14,8 @@ from contextlib import closing
 from ..config import Settings
 from ..contracts import OwnerEdit, ReviewPack, RunRecord
 from .store import connect
+
+EMAIL_APP = "weekly_email"  # the app whose runs this module stores, by its id in the teams configuration
 
 _TABLE = """CREATE TABLE IF NOT EXISTS runs (
     run_id TEXT PRIMARY KEY,
@@ -48,7 +47,7 @@ def load_pack(run_id: str, settings: Settings) -> ReviewPack | None:
 
 def recent_packs(settings: Settings, limit: int = 20) -> list[ReviewPack]:
     """The latest stored packs, newest run first: what My work, the sources page and the signals page read (FR-27,
-    FR-28, FR-29). Added by the lead before wave 4, so that no wave-4 task edits this file."""
+    FR-28, FR-29)."""
     with closing(connect(settings)) as connection:
         connection.execute(_TABLE)
         rows = connection.execute(

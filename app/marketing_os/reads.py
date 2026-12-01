@@ -5,10 +5,10 @@ of the shared state file, every text of every part a read was given after the dr
 tell a sentence the model has read from one it has not: a part whose text is neither the generated one, which the
 run's own second read read, nor one recorded here is shown as changed and not yet read, never as passing.
 
-A record belongs to one draft written for the run, named by the caller's key for it (`draft_key`): what was read on
-one draft says nothing once another draft, with flags of its own, replaces it, even one with the same words (D-47).
-Texts are only ever added. A part is named as the screen names it: "subject", "preview", "greeting", "body-0", "cta",
-"sign_off". An earlier table that keyed reads by run alone (`second_reads`) is left as it is and no longer read.
+A record belongs to one draft written for the run, named by the caller's key for it (`draft_key`): what was read on one
+draft says nothing once another draft, with flags of its own, replaces it, even one with the same words (D-47). Texts
+are only ever added. A part is named by its key, as the page's fields are: "subject", "preview", "greeting", "body-0",
+"cta", "sign_off". An earlier table that keyed reads by run alone (`second_reads`) is left as it is and no longer read.
 """
 
 from __future__ import annotations

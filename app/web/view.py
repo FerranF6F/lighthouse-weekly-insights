@@ -8,8 +8,8 @@ one exception is an amber claim its owner decided on in the approvals inbox: app
 it says so and asks for a rewrite (FR-30). The other is an amber claim no team can approve, because its owner matches
 no team or is the team that writes the email: it offers no Ask and says to rewrite it, or to name its owner (D-49).
 
-No requirement id reaches the screen (NFR-07): each check is shown under a plain title for its kind ("Numbers and
-proof points"), the groups that block approval first. The ids stay in the JSON, for the command line and the tests.
+No requirement id reaches the screen (NFR-07): checks are worded by sentence (`rows`); the ids stay in the JSON for
+the tests.
 """
 
 from __future__ import annotations
@@ -43,17 +43,6 @@ STATUS_WORDS = {  # the same words as the "check" table of STATES in common.js; 
     CheckStatus.WARNING: "To check",
     CheckStatus.GREEN: "Passes",
 }
-CHECK_TITLES = {  # the plain title each kind of check is shown under, in the order the screen lists them
-    "FR-17": "Promises, roadmap and competitors",
-    "FR-16": "Numbers and proof points",
-    "FR-18": "Product facts",
-    "FR-33": "Claims to confirm",
-    "FR-19": "Words to avoid",
-    "FR-15": "Format",
-    "FR-13": "Sources",
-    "FR-04": "Sources",
-}
-OTHER_CHECKS = "Other checks"
 PART_ORDER = ["subject", "preview", "greeting", "body", "cta", "sign_off", "draft"]
 PART_LABELS = {
     "subject": "Subject",
@@ -305,7 +294,7 @@ def _body(text: SourceText | None) -> str:
     """A source's text as an excerpt shows it: a section without its heading, which its label already gives."""
     if text is None:
         return ""
-    heading, _, rest = text.text.strip().partition("\n")
+    _, _, rest = text.text.strip().partition("\n")
     return rest if text.kind == "section" and rest.strip() else text.text
 
 
@@ -379,7 +368,6 @@ def _ignored(pack: ReviewPack) -> dict[str, Any]:
         (
             item.kind,
             {
-                "kind": IGNORED_WORDS[item.kind][0],
                 "label": evidence_label(item.ref, pack),
                 "reason": item.reason,
                 "detail": _cut(item.detail, DETAIL),
@@ -449,8 +437,8 @@ def checks_view(
         "checks": shown,
         "blocked": bool(blocking),
         "rows": rows(shown),
-        "worth_a_look": [view for view in shown if view["status"] == "warning" and not view["changed"]],  # the AI
-        # check's state says what changed (D-51)
+        # the warnings; the AI check's state says what changed since it read (D-51)
+        "worth_a_look": [view for view in shown if view["status"] == "warning" and not view["changed"]],
         "passed": [view for view in shown if view["status"] == "green"],
         "approve_label": approve_label(blocking, by_check, frozenset(no_team)),
         "blocking_reasons": blocking_reasons(blocking, by_check, frozenset(no_team)),
@@ -555,11 +543,6 @@ def _open(request: ApprovalRequest | None) -> bool:
     return request is None or request.status == "pending"
 
 
-def check_title(requirement: str) -> str:
-    """The plain title a check is shown under: "Numbers and proof points" for FR-16, never the id itself."""
-    return CHECK_TITLES.get(requirement, OTHER_CHECKS)
-
-
 def _requests_of(
     result: CheckResult, requests: list[ApprovalRequest], draft: Draft | None
 ) -> dict[str, ApprovalRequest]:
@@ -656,7 +639,6 @@ def _check(check: Check, request: ApprovalRequest | None, blocks: bool, no_team:
         "status": status.value,
         "status_words": status_words,
         "requirement": check.requirement,
-        "title": check_title(check.requirement),
         "part": check.part,
         "index": check.index,
         "part_label": part_label(check.part, check.index),

@@ -27,8 +27,8 @@ from urllib.parse import quote
 from ..config import Settings
 from ..contracts import ApprovalRequest, AssetRole, CheckStatus, ReviewPack, Team, TeamsConfig
 from . import approvals, runs, teams
+from .runs import EMAIL_APP  # the only app with work in progress so far
 
-EMAIL_APP = "weekly_email"  # the app whose runs `runs.py` stores: the only app with work in progress so far
 SOURCE_NAMES = {  # a source by its kind, as the Sources page names it (the web layer's own map cannot be imported here)
     AssetRole.BRIEF: "positioning brief",
     AssetRole.BLOG_POST: "blog post",

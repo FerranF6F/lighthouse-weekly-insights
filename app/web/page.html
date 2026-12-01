@@ -4,13 +4,13 @@
   One page, plain JavaScript, inside the shell every page shares (common.js, common.css and the brand's /brand.css).
   It renders what the server sends and sends back only the texts the owner wrote; the server checks every edit and
   decides whether the draft can be approved. Every text from the run is inserted as text (textContent), never as
-  HTML, because the week's files are untrusted data. The approvals inbox opens in another tab; back on this one, the
-  draft is checked again so the owners' decisions show, and unsent edits are kept in the tab so a reload does not
-  lose them.
+  HTML, because the week's files are untrusted data. Back on this tab, the draft is checked again so the owners'
+  decisions show, and unsent edits are kept in the tab so a reload does not lose them.
   The email app is a wizard of four steps (D-43), with a bar that names them, marks each one done and opens a done
   one again: 1 Files (the start form, then which file is which), 2 Draft & checks (one card whose tabs hold the
-  draft, each part its own field, why this angle, what was left out, what to check by hand and the sources, beside
-  a fixed panel with the checks by group and what blocks; amber claims are sent to their owner from here), 3
+  draft, each part its own field, why this angle, what it uses, what was left out, what to check by hand and the
+  sources, beside the checks panel in three parts (D-51): the two checks and their state, what stands before
+  approval by sentence with its one action, and, folded, what is worth a look and what passed), 3
   Approvals (this run's sentences sent for approval and where each stands; skipped when nothing is amber) and 4
   Approve & export (the email as it will look, then, once approved, its subject, preview and HTML to copy and what
   stays with people). Only the current step shows. The step comes from the run's state, and Next opens the next one
@@ -28,11 +28,6 @@
   /* starting a run */
   .start { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--space-4); align-items: start; }
   @media (max-width: 1023px) { .start { grid-template-columns: minmax(0, 1fr); } }
-  .source-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); margin-bottom: var(--space-3); }
-  .option { border: 1px solid var(--line); border-radius: 10px; padding: var(--space-2); display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-  .option:has(input[type=radio]:checked) { border-color: var(--ink-strong); }
-  .option-head { display: flex; gap: 8px; align-items: center; }
-  .option-head label { margin: 0; cursor: pointer; }
   /* step 1: one list of the week's files, from a sample, an earlier run or uploads, each one removable */
   .file-start { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin-bottom: var(--space-2); }
   .file-start label { margin: 0; font-weight: 500; }
@@ -44,7 +39,7 @@
   .file-list .name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; color: var(--ink-strong); }
   .file-list .added { font-size: 12px; color: var(--muted); }
   .file-list .empty { color: var(--muted); }
-  .finding .note, .approvals-list .note { color: var(--ink-strong); overflow-wrap: anywhere; }
+  .approvals-list .note { color: var(--ink-strong); overflow-wrap: anywhere; }
   .form-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-3); }
   .how ol { padding-left: 20px; display: flex; flex-direction: column; gap: 6px; color: var(--ink); }
   .how p { margin-top: var(--space-2); }
@@ -81,7 +76,6 @@
   .final iframe { display: block; width: 100%; height: 760px; border: 0; border-radius: 0 0 var(--radius-panel) var(--radius-panel); background: #fff; }
 
   /* the Emails list */
-  .emails-table td.when { white-space: nowrap; }
   #in-progress:not(:empty) { margin-bottom: var(--space-3); }
 
   /* the review: the draft, and the checks beside it */
@@ -131,9 +125,6 @@
   .button-link-note { font-size: 13px; color: var(--muted); padding: 0 var(--space-4) var(--space-3); overflow-wrap: anywhere; }
 
   .side .panel-body { display: flex; flex-direction: column; gap: var(--space-2); }
-  .counts { display: flex; flex-wrap: wrap; gap: 6px; }
-  .counts .status { font-size: 12px; padding: 1px 8px 1px 6px; }
-  .counts .status svg { width: 12px; height: 12px; }
   #approve svg { width: 18px; height: 18px; }
   .reasons { list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
   .reasons li { display: flex; gap: 8px; align-items: flex-start; }
@@ -179,16 +170,16 @@
   .used h3:first-child { margin-top: 0; }
   .used li + li { margin-top: var(--space-1); }
   .used .quote { color: var(--ink-mid); }
-  /* the folded parts: a row that opens, with how many lines it holds */
-  .check-group { border-top: 1px solid var(--stroke); }
-  .check-group > summary { display: flex; align-items: center; gap: 8px; padding: 11px var(--space-4); }
-  .check-group > summary:hover h3 { text-decoration: underline; text-underline-offset: 3px; }
-  .check-group > summary h3 { flex: 1 1 auto; min-width: 0; font-size: 13.5px; }
-  .check-group > summary::after {
+  /* the folded parts (worth a look, passed): a row that opens, with how many lines it holds */
+  .fold { border-top: 1px solid var(--stroke); }
+  .fold > summary { display: flex; align-items: center; gap: 8px; padding: 11px var(--space-4); }
+  .fold > summary:hover h3 { text-decoration: underline; text-underline-offset: 3px; }
+  .fold > summary h3 { flex: 1 1 auto; min-width: 0; font-size: 13.5px; }
+  .fold > summary::after {
     content: ""; width: 16px; height: 16px; flex: none; background-color: var(--muted); transform: rotate(-90deg); transition: transform 0.12s ease;
     -webkit-mask: var(--chevron-down) center / contain no-repeat; mask: var(--chevron-down) center / contain no-repeat;
   }
-  .check-group[open] > summary::after { transform: none; }
+  .fold[open] > summary::after { transform: none; }
   .no-checks { padding: var(--space-2) var(--space-4); }
 
   /* the card's tabs */
@@ -209,8 +200,6 @@
   /* the export */
   .done-title { display: flex; align-items: center; gap: 8px; color: var(--green-ink); }
   .done-title svg { width: 18px; height: 18px; }
-  .export-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-4); }
-  @media (max-width: 1023px) { .export-grid { grid-template-columns: minmax(0, 1fr); } }
   .copy-field { display: flex; gap: var(--space-1); align-items: flex-start; }
   .copy-field > input { flex: 1 1 auto; min-width: 0; }
   #export-html { font: 13px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; resize: vertical; }
@@ -416,7 +405,7 @@
 "use strict";
 // $, el, fill, api, setStatus, icon, chip, callout, sourceList and the shell come from common.js.
 
-const state = { folder: "", pack: null, texts: null, checks: null, sequence: 0, timer: null, busy: false, reading: null, openGroups: {}, step: 1, aiReading: false, aiError: "", aiNote: "" };
+const state = { folder: "", pack: null, texts: null, checks: null, sequence: 0, timer: null, busy: false, reading: null, openFolds: {}, step: 1, aiReading: false, aiError: "", aiNote: "" };
 
 function setBusy(busy) {
   state.busy = busy;
@@ -727,7 +716,7 @@ function goStep(step) {
 
 function showScreen(data) {
   const pack = data.pack;
-  if (!state.pack || state.pack.run_id !== pack.run_id) state.openGroups = {};
+  if (!state.pack || state.pack.run_id !== pack.run_id) state.openFolds = {};
   clearTimeout(state.timer);
   state.sequence++;  // a re-check still on its way belongs to the draft being replaced: it is not shown
   state.pack = pack;
@@ -1005,7 +994,7 @@ function sentenceRow(row) {
 // A folded part of the panel: its lines, each with where it is and, in the draft, a way to it.
 function folded(id, title, checks, tone) {
   if (!checks.length) return null;
-  return el("details", { class: "check-group", open: Boolean(state.openGroups[id]), ontoggle: (event) => { state.openGroups[id] = event.target.open; } },
+  return el("details", { class: "fold", open: Boolean(state.openFolds[id]), ontoggle: (event) => { state.openFolds[id] = event.target.open; } },
     el("summary", {}, el("h3", {}, `${title} (${checks.length})`)),
     el("ul", { class: "fold-lines" }, checks.map((check) => el("li", {}, el("span", { class: `tone-${tone}` }, icon(tone)),
       el("span", {}, check.part === "draft" ? null : el("b", {}, `${check.part_label}: `), check.reason,
@@ -1245,17 +1234,8 @@ async function loadApprovals() {
   }
 }
 
-// Where a sentence stands: waiting while one of its claims waits on a team; "no_team" when what is left waits on no
-// one, because its owner matches no team (D-49); otherwise rejected, approved or closed.
-function standingOf(group) {
-  const statuses = group.map((request) => request.status);
-  if (group.some((request) => request.status === "pending" && !request.no_team)) return "pending";
-  if (statuses.includes("pending")) return "no_team";
-  return statuses.includes("rejected") ? "rejected" : statuses.includes("approved") ? "approved" : "closed";
-}
-
 function drawApprovals(groups) {
-  const count = (status) => groups.filter((group) => standingOf(group) === status).length;
+  const count = (status) => groups.filter((group) => sentenceStanding(group) === status).length;
   const waiting = count("pending");
   const stuck = count("no_team");
   const rejected = count("rejected");
@@ -1267,7 +1247,7 @@ function drawApprovals(groups) {
     : callout("green", "Every sentence is approved.", "Next: approve and export."));
   fill($("approvals-list"), groups.map((group) => {
     const note = (group.find((request) => request.status === "rejected" && request.note) || {}).note;
-    const standing = standingOf(group);
+    const standing = sentenceStanding(group);
     const place = standing === "rejected" || standing === "no_team" ? partWithText(group[0].sentence) : null;
     return el("li", {}, standing === "no_team" ? chip("check", "amber", "No team") : chip("request", standing),
       el("div", { class: "what" }, el("p", { class: "said" }, group[0].sentence),
@@ -1327,10 +1307,10 @@ function emailRows(email) {
     ? el("div", {}, chip("work", "approved"), el("div", { class: "small muted" }, `${formatTime(email.approved_at)}${email.approved_by ? ` · by ${email.approved_by}` : ""}`))
     : chip("request", "closed", "Not approved");
   const open = el("a", { class: "action", href: withTeam(`${email.link}${email.approved ? "&step=4" : ""}`) }, "Open", el("span", { class: "visually-hidden" }, ` the email of the week of ${formatDate(email.week)}`), icon("arrow"));
-  const cells = [el("div", { class: "small muted" }, email.subject || "No draft"), email.audience || el("span", { class: "muted" }, "Not named"), email.subject || "", status, open];
+  const cells = [email.audience || el("span", { class: "muted" }, "Not named"), email.subject || "", status, open];
   const week = `Week of ${formatDate(email.week, true)}`;
-  if (!email.earlier.length) return [el("tr", {}, el("td", {}, el("b", {}, week)), cells.slice(1).map((cell) => el("td", {}, cell)))];
-  const [row, detail] = rowThatOpens(week, [el("div", { class: "small muted" }, `Earlier versions (${email.earlier.length})`), ...cells.slice(1)],
+  if (!email.earlier.length) return [el("tr", {}, el("td", {}, el("b", {}, week)), cells.map((cell) => el("td", {}, cell)))];
+  const [row, detail] = rowThatOpens(week, [el("div", { class: "small muted" }, `Earlier versions (${email.earlier.length})`), ...cells],
     el("ul", { class: "earlier-list plain-list" }, email.earlier.map(versionItem)), 5);
   return [row, detail];
 }

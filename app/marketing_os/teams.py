@@ -1,8 +1,8 @@
 """Teams: who sees which app, which team an owner named in an asset belongs to, and where signals go (FR-27, FR-29).
 
 Read from the teams configuration file (`Settings.teams_config`, `config/teams.toml`), which stands in for the
-company's directory groups and single sign-on (D-05). Written by the lead before wave 4, so that the "View as" screens
-(W4.1) and the routing of signals (W4.2) read teams the same way.
+company's directory groups and single sign-on (D-05). The "View as" screens and the routing of signals read teams
+here, the same way.
 """
 
 from __future__ import annotations

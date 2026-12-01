@@ -37,7 +37,7 @@ from app.web import pages
 from app.web.export import DEFAULT_BUTTON, hubspot_export
 from app.web.server import create_app
 from app.web.sources import NEXT_STEPS, OUTDATED_WITHOUT_DATE, next_step
-from app.web.view import CHECK_TITLES, OTHER_CHECKS, STATUS_WORDS, check_title, checks_view, evidence_label
+from app.web.view import STATUS_WORDS, checks_view, evidence_label
 
 from .checks_kit import example_draft
 from .conftest import KIT_DIR, REPO_ROOT, fast_settings
@@ -366,17 +366,6 @@ def test_nfr07_the_brand_orange_is_too_light_for_small_text_so_a_darker_shade_is
     assert pages.text_shade("#333645", [colours["background"]]) == "#333645"  # a dark colour is kept as it is
 
 
-def test_nfr07_the_primary_button_is_large_bold_text_so_white_on_the_orange_passes():
-    colours = tomllib.loads(BRAND.read_text(encoding="utf-8"))["colours"]
-    rule = re.search(r"\.button-primary \{([^}]*)\}", (WEB / "common.css").read_text(encoding="utf-8")).group(1)
-
-    size = float(re.search(r"font-size:\s*([\d.]+)px", rule).group(1))
-    weight = int(re.search(r"font-weight:\s*(\d+)", rule).group(1))
-
-    assert size >= 18.66 and weight >= 700  # WCAG's large text: 14 pt bold, where 3:1 is AA
-    assert "color: #fff" in rule and ratio(colours["white"], colours["primary"]) >= 3.0
-
-
 def test_nfr07_status_colours_pass_aa_and_stand_apart_from_the_brand_orange():
     status = custom_properties((WEB / "common.css").read_text(encoding="utf-8").split("}", 1)[0])
     colours = tomllib.loads(BRAND.read_text(encoding="utf-8"))["colours"]
@@ -452,7 +441,7 @@ def test_nfr07_status_is_a_tinted_pill_and_pills_are_for_status_only():
     assert "border-radius: var(--radius-pill)" in status and "text-transform" not in css
     rules = re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)  # the style sheet without its comments
     pills = {selector.strip() for selector in re.findall(r"([^{}]+)\{[^}]*border-radius: var\(--radius-pill\)", rules)}
-    assert pills == {".skip-link", ".button", "input[type=file]::file-selector-button", ".status"}
+    assert pills == {".skip-link", ".button", ".status"}
 
 
 def test_fr27_the_sidebar_lists_the_team_s_apps_with_icons_names_and_counts():
@@ -545,6 +534,15 @@ def test_nfr07_no_requirement_id_appears_on_a_page(client, path):
     assert not CODE_WORDS.search(shown + code)  # the app, not "code", on the screen
 
 
+def test_nfr07_the_screen_says_the_app_where_it_once_said_code():
+    for old, new in (
+        ("Not used: code is not sure of its role", "Not used: the app is not sure of its role"),
+        ("Code is not sure about these files", "The app is not sure about these files"),
+        ("Code could not read the date", "The app could not read the date"),
+    ):
+        assert CODE_WORDS.search(old) and not CODE_WORDS.search(new)  # what the screen tests would catch
+
+
 @pytest.mark.parametrize("path", PAGES)
 def test_nfr07_no_two_elements_of_a_page_share_an_id(client, path):
     ids = [attrs["id"] for _, attrs in Shown(client.get(path).text).tags if attrs.get("id")]
@@ -565,16 +563,9 @@ def test_nfr07_no_requirement_id_reaches_the_screen_on_the_kit(tmp_path):
     assert [text for text in shown if REQUIREMENT_ID.search(text)] == []
     assert [text for text in shown if "limiting element" in text.lower() or "second read" in text.lower()] == []
     assert [text for text in shown if CODE_WORDS.search(text)] == []  # "the app", never "code", in what is shown
-    assert {check["title"] for check in screen["checks"]["checks"]} <= set(CHECK_TITLES.values())
     left_out = [item["label"] for group in screen["pack"]["ignored"]["groups"] for item in group["items"]]
     assert left_out and not [label for label in left_out if re.search(r"#t?\d", label)]  # never a transcript's id
     assert "call transcript 1" in left_out or any(label.startswith("call transcript ") for label in left_out)
-
-
-def test_nfr07_each_kind_of_check_has_a_plain_title():
-    assert check_title("FR-16") == "Numbers and proof points" and check_title("FR-17").startswith("Promises")
-    assert check_title("FR-99") == OTHER_CHECKS
-    assert all(not REQUIREMENT_ID.search(title) and not re.search(r"\d", title) for title in CHECK_TITLES.values())
 
 
 def test_fr22_what_blocks_approval_is_one_row_per_part_each_line_saying_what_to_do():
@@ -704,7 +695,7 @@ def test_fr30_what_waits_on_a_team_is_counted_in_sentences_everywhere(client):
     work = page_script(client.get("/my-work").text)
     common = (WEB / "common.js").read_text(encoding="utf-8")
 
-    assert 'sentences(requests).filter((group) => standing(group) === "pending").length' in inbox  # its cards
+    assert 'bySentence(requests).filter((group) => sentenceStanding(group) === "pending").length' in inbox  # cards
     assert '`${counted(waiting, "sentence", "sentences")} waiting`' in inbox
     assert '"sentence to approve|sentences to approve"' in common  # the sidebar's badge
     assert '"Sentences waiting for you"' in work and "Claims waiting" not in work
@@ -964,7 +955,7 @@ def test_fr22_the_review_screen_puts_the_draft_beside_what_blocks(client):
         assert f'aria-controls="{tab}"' in page and f'id="{tab}"' in page
     order = [page.index(f'id="tab-{tab}"') for tab in ("draft", "why", "used", "ignored", "manual", "sources")]
     assert order == sorted(order) and "`(${ignored.count})`" in script and "`(${used.length})`" in script  # counted
-    assert "open: Boolean(state.openGroups[id])" in script  # a folded part the owner opened stays so
+    assert "open: Boolean(state.openFolds[id])" in script  # a folded part the owner opened stays so
     assert 'el("div", { class: "editor" }, body)' in script  # the body's parts, each its own field, in one box
     assert 'enabled ? [icon("send"), "Approve and export"]' in script  # the send icon when it can be pressed
     assert "state.pack && state.pack.draft && !state.pack.approved_at && state.checks" in script  # never with no draft
@@ -1073,7 +1064,8 @@ def test_fr24_the_inbox_offers_no_decision_on_a_request_no_team_may_decide(clien
     script = page_script(client.get("/inbox").text)
 
     assert 'const pending = group.filter((request) => request.status === "pending" && !request.no_team);' in script
-    assert 'if (statuses.includes("pending")) return "no_team";' in script
+    common = (WEB / "common.js").read_text(encoding="utf-8")
+    assert 'if (statuses.includes("pending")) return "no_team";' in common and "sentenceStanding(group)" in script
     assert 'chip("request", "closed", "No team can approve this")' in script
     assert 'else if (status === "no_team") card.append(el("p", { class: "decision small" }, NO_TEAM));' in script
 
@@ -1082,7 +1074,7 @@ def test_fr24_a_claim_no_team_can_approve_sends_the_owner_back_to_the_draft_to_r
     script = page_script(client.get("/").text)
 
     assert '!check.request || check.request.status !== "pending" || check.no_team)) return 2;' in script
-    assert 'if (statuses.includes("pending")) return "no_team";' in script  # in the approvals step, waiting on no one
+    assert "sentenceStanding(group)" in script  # in the approvals step, "no_team" waits on no one (common.js)
     assert '"No team can approve this; rewrite it."' in script and '"sentences")} no team can approve.`' in script
     assert 'no_team: ["check", "amber"]' in script and 'row.action === "ask" && unlockedForAsking()' in script
 

@@ -15,7 +15,7 @@ from fastapi import HTTPException
 from ..config import Settings
 from ..contracts import Team, TeamsConfig
 from ..marketing_os import teams
-from ..marketing_os.work import EMAIL_APP
+from ..marketing_os.runs import EMAIL_APP
 
 log = logging.getLogger(__name__)
 

@@ -5,7 +5,7 @@ approval requests (`app.marketing_os.approvals`). The browser sends only the tex
 rebuilds the draft, checks it and decides. Approval is refused here while anything blocks, whatever the page shows.
 The pipeline owns the stored pack: every route loads it again, and nothing here ever writes a pack back, because a
 copy held here can be older than the stored one (FR-34). The approvals inbox, where a claim's owner decides, has its
-routes in `inbox.py` (FR-30); the script and the style sheet both pages share are served from `/assets/`. Input a
+routes in `inbox.py` (FR-30); the script and the style sheet every page shares are served from `/assets/`. Input a
 route cannot read is refused in plain words, like every other refusal.
 
 Start it from the repository folder with `uvicorn app.web.server:create_app --factory`.
@@ -30,6 +30,7 @@ from ..contracts import AssetRole, Check, CheckResult, CheckStatus, Draft, Revie
 from ..llm import LLMError
 from ..llm.errors import LLMUnavailableError
 from ..marketing_os import approvals, reads, runs
+from ..marketing_os.runs import EMAIL_APP  # the app that asks for approval: this one
 from ..weekly_email import pipeline
 from . import emails, folders, inbox, pages, sources, work
 from .edits import DraftTexts, StaleDraftError, draft_key, owner_draft, owner_edits, sentence_of
@@ -37,7 +38,6 @@ from .export import hubspot_export, preview_html
 from .view import checks_view, pack_view
 from .view_as import readable_teams
 
-APP_ID = "weekly_email"  # this app's id in the teams configuration: who asks for approval
 CHANGED = "Changed: the AI reads it again when you continue."  # a part the second read has not read (D-45)
 CHANGED_NEXT = "Moving on from the draft runs the AI's read of the changed sentences; approval reads them too."
 PAGE = Path(__file__).with_name("page.html")
@@ -63,7 +63,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api = FastAPI(title="Weekly Insights review")
     api.add_exception_handler(RequestValidationError, _plain_validation_error)
     api.include_router(inbox.routes(settings))
-    for module in (work, sources, pages, emails):  # wave 4: each task owns one module
+    for module in (work, sources, pages, emails):  # one router per page and its API
         api.include_router(module.routes(settings))
 
     def stored_pack(run_id: str) -> ReviewPack:
@@ -113,7 +113,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         changed = changed_parts(runs.load_pack(run_id, settings), draft, settings)
         checked = CheckResult(checks=[*(result or CheckResult()).checks, *changed])
         config = readable_teams(settings)  # a claim whose owner is no team offers no Ask (D-49)
-        view = checks_view(checked, requests, approvals.approved_ids(requests), draft, config, APP_ID)
+        view = checks_view(checked, requests, approvals.approved_ids(requests), draft, config, EMAIL_APP)
         return view | {"changed": len(changed)}
 
     def screen(pack: ReviewPack) -> dict[str, Any]:
@@ -220,7 +220,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sentence, source_ids = sentence_of(draft, check)
         try:
             request = approvals.request_approval(
-                run_id, check, sentence, source_ids, requested_by=APP_ID, settings=settings, config=config
+                run_id, check, sentence, source_ids, requested_by=EMAIL_APP, settings=settings, config=config
             )
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
@@ -233,7 +233,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             other_sentence, other_sources = sentence_of(draft, other)
             try:
                 made = approvals.request_approval(
-                    run_id, other, other_sentence, other_sources, requested_by=APP_ID, settings=settings, config=config
+                    run_id,
+                    other,
+                    other_sentence,
+                    other_sources,
+                    requested_by=EMAIL_APP,
+                    settings=settings,
+                    config=config,
                 )
             except approvals.RejectedClaimError:  # its owner rejected these words: that claim waits for a rewrite
                 continue

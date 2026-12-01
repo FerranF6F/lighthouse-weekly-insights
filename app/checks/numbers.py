@@ -128,7 +128,6 @@ _COMPARATIVE = re.compile(
 _DURATION = re.compile(r"\s+(?:a|an)\s+(?:minute|hour|day|night|week|month|season|year|dozen)s?\b", re.IGNORECASE)
 _PERIOD_BEFORE = re.compile(r"\b(?:first|second|last)\s+$", re.IGNORECASE)  # "the first half of the year"
 _NEXT_WORD = re.compile(r"[\s-]*([^\W\d_]+)")
-_DETERMINER = re.compile(r"\s+(?:your|their|our|the|its|his|her|my|as|of)\b", re.IGNORECASE)
 _SKIPPED = re.compile(r"https?://\S+|www\.\S+|\{\{.*?\}\}")  # links and merge fields are not numbers of the text
 
 

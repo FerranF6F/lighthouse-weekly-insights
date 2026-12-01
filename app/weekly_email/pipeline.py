@@ -1,9 +1,8 @@
 """The pipeline: every step of the Weekly Insights email in order, from a folder of assets to the review pack
 (FR-01, FR-05, FR-08, FR-12, FR-20, FR-25, FR-26, FR-32, FR-33, FR-34, NFR-02, NFR-03).
 
-Interface fixed by the lead before wave 3. W3.1 implements it and the command line on top of it; W3.2's review
-screen calls these functions and does not edit this file. Every function that asks the model for a run records its
-requests in the run's record (`app.marketing_os.runs`). `compile_week` is the same run without the draft: the
+The command line and the review screen call these functions. Every function that asks the model for a run records
+its requests in the run's record (`app.marketing_os.runs`). `compile_week` is the same run without the draft: the
 command line checks a draft given as a file against it with `check_draft_file`, which changes no stored run (FR-26).
 
 A run, in order:
@@ -63,7 +62,7 @@ from ..knowledge import compile_knowledge, knowledge_provenance
 from ..knowledge.answer import STEP as KNOWLEDGE_STEP
 from ..knowledge.sources import with_every_source
 from ..llm import LLMClient, LLMError, build_client
-from ..marketing_os.runs import load_pack, save_pack
+from ..marketing_os.runs import EMAIL_APP, load_pack, save_pack
 from ..marketing_os.signals import remember_signals
 from ..text import is_verbatim
 from ..voc import voice_of_customer
@@ -83,7 +82,6 @@ from .screening import screened as screen
 from .second_read import STEP as SECOND_READ_STEP
 from .second_read import claim_check, second_read
 
-APP_ID = "weekly_email"  # this app's id in the teams configuration: it reads the run's sources and raises its signals
 CALL_ROLES = (AssetRole.CALL_EXPORT, AssetRole.CALL_TRANSCRIPTS)
 DOCUMENTS = (AssetRole.BRIEF, AssetRole.RULES, AssetRole.BLOG_POST, AssetRole.PREVIOUS_EMAIL)  # they reach a model
 USED = (*DOCUMENTS, *CALL_ROLES)  # the files a run reads: text hidden in them is shown (FR-08)
@@ -310,7 +308,7 @@ def _compile(
     model_calls = _from_cache(brief, rules, blog, client, settings)  # asked with the documents the model read
     # FR-04: the call files and the previous email are sources too, dated by code from every call, whatever its segment
     knowledge = with_every_source(
-        knowledge, clean_calls(call_assets, "").calls, call_assets, previous, APP_ID, settings
+        knowledge, clean_calls(call_assets, "").calls, call_assets, previous, EMAIL_APP, settings
     )
     flagged = {(flag.ref, flag.line) for flag in knowledge.instruction_flags}
     (brief, out_of_brief), (_, out_of_rules), (blog, out_of_blog) = (
@@ -416,7 +414,7 @@ def _left_to_owner(assets: list[Asset]) -> list[IgnoredItem]:
         IgnoredItem(
             kind=IgnoredKind.UNDECIDED,
             ref=asset.file_name,
-            reason=f"Not used: code is not sure of its role, so the owner confirms it or picks another. "
+            reason=f"Not used: the app is not sure of its role, so the owner confirms it or picks another. "
             f"{asset.role_reason}",
         )
         for asset in assets
@@ -440,7 +438,7 @@ def _not_ready(assets: list[Asset]) -> str:
     ]
     if waiting:
         return (
-            f"The run stopped before drafting. Code is not sure of the role of {', '.join(waiting)}: confirm it or "
+            f"The run stopped before drafting. The app is not sure of the role of {', '.join(waiting)}: confirm it or "
             "pick another, then run again."
         )
     return ""
@@ -638,7 +636,7 @@ def _saved(pack: ReviewPack, client: LLMClient | None, settings: Settings, fault
     pack = pack.model_copy(update={"run": record})
     save_pack(pack, settings)
     try:  # FR-29: counted once per run, however often the run is stored
-        remember_signals(pack, APP_ID, settings)
+        remember_signals(pack, EMAIL_APP, settings)
     except sqlite3.Error:  # the run is stored and its pack holds the signals: the owner's request still answers
         log.exception("Run %s is stored, but its signals could not be remembered.", pack.run.run_id)
     return pack
