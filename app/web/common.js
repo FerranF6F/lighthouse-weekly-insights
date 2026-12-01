@@ -392,8 +392,8 @@ function switchTeam(id) {
   location.assign(`/my-work#${new URLSearchParams({ team: id })}`);
 }
 
-// A team's name in two or three letters, for the folded sidebar: "Demand Generation" is "DG". The select keeps the
-// full name for screen readers, and the switcher's tooltip says it.
+// A team's name in two or three letters, for the folded sidebar: "Demand Generation" is "DG". The chooser, a button
+// that opens a list, keeps the full name for screen readers, and its tooltip says it.
 function initials(name) {
   const words = name.split(/\s+/).filter((word) => word && !["and", "of", "the", "&"].includes(word.toLowerCase()));
   return words.slice(0, 3).map((word) => word[0].toUpperCase()).join("");

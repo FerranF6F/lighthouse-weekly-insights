@@ -437,8 +437,8 @@ def checks_view(
         "checks": shown,
         "blocked": bool(blocking),
         "rows": rows(shown),
-        "worth_a_look": [view for view in shown if view["status"] == "warning" and not view["changed"]],  # the AI
-        # check's state says what changed (D-51)
+        # the warnings; the AI check's state says what changed since it read (D-51)
+        "worth_a_look": [view for view in shown if view["status"] == "warning" and not view["changed"]],
         "passed": [view for view in shown if view["status"] == "green"],
         "approve_label": approve_label(blocking, by_check, frozenset(no_team)),
         "blocking_reasons": blocking_reasons(blocking, by_check, frozenset(no_team)),

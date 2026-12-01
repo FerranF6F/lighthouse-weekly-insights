@@ -4,13 +4,13 @@
   One page, plain JavaScript, inside the shell every page shares (common.js, common.css and the brand's /brand.css).
   It renders what the server sends and sends back only the texts the owner wrote; the server checks every edit and
   decides whether the draft can be approved. Every text from the run is inserted as text (textContent), never as
-  HTML, because the week's files are untrusted data. The approvals inbox opens in another tab; back on this one, the
-  draft is checked again so the owners' decisions show, and unsent edits are kept in the tab so a reload does not
-  lose them.
+  HTML, because the week's files are untrusted data. Back on this tab, the draft is checked again so the owners'
+  decisions show, and unsent edits are kept in the tab so a reload does not lose them.
   The email app is a wizard of four steps (D-43), with a bar that names them, marks each one done and opens a done
   one again: 1 Files (the start form, then which file is which), 2 Draft & checks (one card whose tabs hold the
-  draft, each part its own field, why this angle, what was left out, what to check by hand and the sources, beside
-  a fixed panel with the checks by group and what blocks; amber claims are sent to their owner from here), 3
+  draft, each part its own field, why this angle, what it uses, what was left out, what to check by hand and the
+  sources, beside the checks panel in three parts (D-51): the two checks and their state, what stands before
+  approval by sentence with its one action, and, folded, what is worth a look and what passed), 3
   Approvals (this run's sentences sent for approval and where each stands; skipped when nothing is amber) and 4
   Approve & export (the email as it will look, then, once approved, its subject, preview and HTML to copy and what
   stays with people). Only the current step shows. The step comes from the run's state, and Next opens the next one
@@ -170,16 +170,16 @@
   .used h3:first-child { margin-top: 0; }
   .used li + li { margin-top: var(--space-1); }
   .used .quote { color: var(--ink-mid); }
-  /* the folded parts: a row that opens, with how many lines it holds */
-  .check-group { border-top: 1px solid var(--stroke); }
-  .check-group > summary { display: flex; align-items: center; gap: 8px; padding: 11px var(--space-4); }
-  .check-group > summary:hover h3 { text-decoration: underline; text-underline-offset: 3px; }
-  .check-group > summary h3 { flex: 1 1 auto; min-width: 0; font-size: 13.5px; }
-  .check-group > summary::after {
+  /* the folded parts (worth a look, passed): a row that opens, with how many lines it holds */
+  .fold { border-top: 1px solid var(--stroke); }
+  .fold > summary { display: flex; align-items: center; gap: 8px; padding: 11px var(--space-4); }
+  .fold > summary:hover h3 { text-decoration: underline; text-underline-offset: 3px; }
+  .fold > summary h3 { flex: 1 1 auto; min-width: 0; font-size: 13.5px; }
+  .fold > summary::after {
     content: ""; width: 16px; height: 16px; flex: none; background-color: var(--muted); transform: rotate(-90deg); transition: transform 0.12s ease;
     -webkit-mask: var(--chevron-down) center / contain no-repeat; mask: var(--chevron-down) center / contain no-repeat;
   }
-  .check-group[open] > summary::after { transform: none; }
+  .fold[open] > summary::after { transform: none; }
   .no-checks { padding: var(--space-2) var(--space-4); }
 
   /* the card's tabs */
@@ -405,7 +405,7 @@
 "use strict";
 // $, el, fill, api, setStatus, icon, chip, callout, sourceList and the shell come from common.js.
 
-const state = { folder: "", pack: null, texts: null, checks: null, sequence: 0, timer: null, busy: false, reading: null, openGroups: {}, step: 1, aiReading: false, aiError: "", aiNote: "" };
+const state = { folder: "", pack: null, texts: null, checks: null, sequence: 0, timer: null, busy: false, reading: null, openFolds: {}, step: 1, aiReading: false, aiError: "", aiNote: "" };
 
 function setBusy(busy) {
   state.busy = busy;
@@ -716,7 +716,7 @@ function goStep(step) {
 
 function showScreen(data) {
   const pack = data.pack;
-  if (!state.pack || state.pack.run_id !== pack.run_id) state.openGroups = {};
+  if (!state.pack || state.pack.run_id !== pack.run_id) state.openFolds = {};
   clearTimeout(state.timer);
   state.sequence++;  // a re-check still on its way belongs to the draft being replaced: it is not shown
   state.pack = pack;
@@ -994,7 +994,7 @@ function sentenceRow(row) {
 // A folded part of the panel: its lines, each with where it is and, in the draft, a way to it.
 function folded(id, title, checks, tone) {
   if (!checks.length) return null;
-  return el("details", { class: "check-group", open: Boolean(state.openGroups[id]), ontoggle: (event) => { state.openGroups[id] = event.target.open; } },
+  return el("details", { class: "fold", open: Boolean(state.openFolds[id]), ontoggle: (event) => { state.openFolds[id] = event.target.open; } },
     el("summary", {}, el("h3", {}, `${title} (${checks.length})`)),
     el("ul", { class: "fold-lines" }, checks.map((check) => el("li", {}, el("span", { class: `tone-${tone}` }, icon(tone)),
       el("span", {}, check.part === "draft" ? null : el("b", {}, `${check.part_label}: `), check.reason,

@@ -1,9 +1,8 @@
 """The pipeline: every step of the Weekly Insights email in order, from a folder of assets to the review pack
 (FR-01, FR-05, FR-08, FR-12, FR-20, FR-25, FR-26, FR-32, FR-33, FR-34, NFR-02, NFR-03).
 
-Interface fixed by the lead before wave 3. W3.1 implements it and the command line on top of it; W3.2's review
-screen calls these functions and does not edit this file. Every function that asks the model for a run records its
-requests in the run's record (`app.marketing_os.runs`). `compile_week` is the same run without the draft: the
+The command line and the review screen call these functions. Every function that asks the model for a run records
+its requests in the run's record (`app.marketing_os.runs`). `compile_week` is the same run without the draft: the
 command line checks a draft given as a file against it with `check_draft_file`, which changes no stored run (FR-26).
 
 A run, in order:

@@ -955,7 +955,7 @@ def test_fr22_the_review_screen_puts_the_draft_beside_what_blocks(client):
         assert f'aria-controls="{tab}"' in page and f'id="{tab}"' in page
     order = [page.index(f'id="tab-{tab}"') for tab in ("draft", "why", "used", "ignored", "manual", "sources")]
     assert order == sorted(order) and "`(${ignored.count})`" in script and "`(${used.length})`" in script  # counted
-    assert "open: Boolean(state.openGroups[id])" in script  # a folded part the owner opened stays so
+    assert "open: Boolean(state.openFolds[id])" in script  # a folded part the owner opened stays so
     assert 'el("div", { class: "editor" }, body)' in script  # the body's parts, each its own field, in one box
     assert 'enabled ? [icon("send"), "Approve and export"]' in script  # the send icon when it can be pressed
     assert "state.pack && state.pack.draft && !state.pack.approved_at && state.checks" in script  # never with no draft

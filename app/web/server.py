@@ -5,7 +5,7 @@ approval requests (`app.marketing_os.approvals`). The browser sends only the tex
 rebuilds the draft, checks it and decides. Approval is refused here while anything blocks, whatever the page shows.
 The pipeline owns the stored pack: every route loads it again, and nothing here ever writes a pack back, because a
 copy held here can be older than the stored one (FR-34). The approvals inbox, where a claim's owner decides, has its
-routes in `inbox.py` (FR-30); the script and the style sheet both pages share are served from `/assets/`. Input a
+routes in `inbox.py` (FR-30); the script and the style sheet every page shares are served from `/assets/`. Input a
 route cannot read is refused in plain words, like every other refusal.
 
 Start it from the repository folder with `uvicorn app.web.server:create_app --factory`.
@@ -63,7 +63,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api = FastAPI(title="Weekly Insights review")
     api.add_exception_handler(RequestValidationError, _plain_validation_error)
     api.include_router(inbox.routes(settings))
-    for module in (work, sources, pages, emails):  # wave 4: each task owns one module
+    for module in (work, sources, pages, emails):  # one router per page and its API
         api.include_router(module.routes(settings))
 
     def stored_pack(run_id: str) -> ReviewPack:

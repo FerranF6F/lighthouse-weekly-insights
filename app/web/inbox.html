@@ -5,7 +5,9 @@
   It lists what an app asked a claim's owner to approve and sends back only the owner's decision; the server records
   it once. The requests of one run about one exact sentence, for one owner (a product fact and a claim the model
   flagged, for example), are one card, with each claim and its reason, so the owner decides the sentence once; the
-  decision is sent for each of its requests. A card links to its run, named by its app and week. A decision is confirmed on the card before it is sent, since it cannot be undone.
+  decision is sent for each of its requests. A card names its run by its app and week, as text: the team that
+  decides does not use that app (D-48). A decision is confirmed on the card before it is sent, since it cannot be
+  undone.
   Every text of a request is inserted as text (textContent), never as HTML, because a claim, its sentence and its
   sources come from the week's files.
 -->
