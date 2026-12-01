@@ -366,17 +366,6 @@ def test_nfr07_the_brand_orange_is_too_light_for_small_text_so_a_darker_shade_is
     assert pages.text_shade("#333645", [colours["background"]]) == "#333645"  # a dark colour is kept as it is
 
 
-def test_nfr07_the_primary_button_is_large_bold_text_so_white_on_the_orange_passes():
-    colours = tomllib.loads(BRAND.read_text(encoding="utf-8"))["colours"]
-    rule = re.search(r"\.button-primary \{([^}]*)\}", (WEB / "common.css").read_text(encoding="utf-8")).group(1)
-
-    size = float(re.search(r"font-size:\s*([\d.]+)px", rule).group(1))
-    weight = int(re.search(r"font-weight:\s*(\d+)", rule).group(1))
-
-    assert size >= 18.66 and weight >= 700  # WCAG's large text: 14 pt bold, where 3:1 is AA
-    assert "color: #fff" in rule and ratio(colours["white"], colours["primary"]) >= 3.0
-
-
 def test_nfr07_status_colours_pass_aa_and_stand_apart_from_the_brand_orange():
     status = custom_properties((WEB / "common.css").read_text(encoding="utf-8").split("}", 1)[0])
     colours = tomllib.loads(BRAND.read_text(encoding="utf-8"))["colours"]
@@ -452,7 +441,7 @@ def test_nfr07_status_is_a_tinted_pill_and_pills_are_for_status_only():
     assert "border-radius: var(--radius-pill)" in status and "text-transform" not in css
     rules = re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)  # the style sheet without its comments
     pills = {selector.strip() for selector in re.findall(r"([^{}]+)\{[^}]*border-radius: var\(--radius-pill\)", rules)}
-    assert pills == {".skip-link", ".button", "input[type=file]::file-selector-button", ".status"}
+    assert pills == {".skip-link", ".button", ".status"}
 
 
 def test_fr27_the_sidebar_lists_the_team_s_apps_with_icons_names_and_counts():

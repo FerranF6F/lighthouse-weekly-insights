@@ -28,11 +28,6 @@
   /* starting a run */
   .start { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--space-4); align-items: start; }
   @media (max-width: 1023px) { .start { grid-template-columns: minmax(0, 1fr); } }
-  .source-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); margin-bottom: var(--space-3); }
-  .option { border: 1px solid var(--line); border-radius: 10px; padding: var(--space-2); display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-  .option:has(input[type=radio]:checked) { border-color: var(--ink-strong); }
-  .option-head { display: flex; gap: 8px; align-items: center; }
-  .option-head label { margin: 0; cursor: pointer; }
   /* step 1: one list of the week's files, from a sample, an earlier run or uploads, each one removable */
   .file-start { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin-bottom: var(--space-2); }
   .file-start label { margin: 0; font-weight: 500; }
@@ -44,7 +39,7 @@
   .file-list .name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; color: var(--ink-strong); }
   .file-list .added { font-size: 12px; color: var(--muted); }
   .file-list .empty { color: var(--muted); }
-  .finding .note, .approvals-list .note { color: var(--ink-strong); overflow-wrap: anywhere; }
+  .approvals-list .note { color: var(--ink-strong); overflow-wrap: anywhere; }
   .form-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-3); }
   .how ol { padding-left: 20px; display: flex; flex-direction: column; gap: 6px; color: var(--ink); }
   .how p { margin-top: var(--space-2); }
@@ -81,7 +76,6 @@
   .final iframe { display: block; width: 100%; height: 760px; border: 0; border-radius: 0 0 var(--radius-panel) var(--radius-panel); background: #fff; }
 
   /* the Emails list */
-  .emails-table td.when { white-space: nowrap; }
   #in-progress:not(:empty) { margin-bottom: var(--space-3); }
 
   /* the review: the draft, and the checks beside it */
@@ -131,9 +125,6 @@
   .button-link-note { font-size: 13px; color: var(--muted); padding: 0 var(--space-4) var(--space-3); overflow-wrap: anywhere; }
 
   .side .panel-body { display: flex; flex-direction: column; gap: var(--space-2); }
-  .counts { display: flex; flex-wrap: wrap; gap: 6px; }
-  .counts .status { font-size: 12px; padding: 1px 8px 1px 6px; }
-  .counts .status svg { width: 12px; height: 12px; }
   #approve svg { width: 18px; height: 18px; }
   .reasons { list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
   .reasons li { display: flex; gap: 8px; align-items: flex-start; }
@@ -209,8 +200,6 @@
   /* the export */
   .done-title { display: flex; align-items: center; gap: 8px; color: var(--green-ink); }
   .done-title svg { width: 18px; height: 18px; }
-  .export-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-4); }
-  @media (max-width: 1023px) { .export-grid { grid-template-columns: minmax(0, 1fr); } }
   .copy-field { display: flex; gap: var(--space-1); align-items: flex-start; }
   .copy-field > input { flex: 1 1 auto; min-width: 0; }
   #export-html { font: 13px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; resize: vertical; }

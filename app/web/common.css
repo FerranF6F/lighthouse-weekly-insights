@@ -10,8 +10,8 @@
 
    Restraint over decoration (D-38): white cards with a light shadow on the brand's sand, one radius, status as a
    tinted pill with its icon and word, icons in front of meta, and the brand's orange only for the primary action and
-   the app that is open. Orange text and small orange buttons use the shade of the orange that passes AA
-   (--accent-text, from /brand.css); the large primary button keeps the orange itself, as large text. */
+   the app that is open. Orange text and the orange buttons (`.button-accent`) use the shade of the orange that
+   passes AA with white (--accent-text, from /brand.css). */
 
 :root {
   /* the brand, mapped to what the screens use it for */
@@ -195,9 +195,6 @@ main { display: block; }
 .small { font-size: 13px; }
 .stack { display: flex; flex-direction: column; gap: var(--space-3); }
 .row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-.section + .section { margin-top: var(--space-5); }
-.section-title { display: flex; align-items: baseline; gap: var(--space-1); margin-bottom: var(--space-2); }
-.section-title .num { color: var(--muted); font-weight: 400; }
 .meta { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 13px; color: var(--muted); }
 .meta-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
 .meta-item > svg { width: 14px; height: 14px; flex: none; color: var(--muted); }
@@ -210,7 +207,6 @@ main { display: block; }
 .panel-body { padding: var(--space-3) var(--space-4); }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--stroke); flex-wrap: wrap; }
 .panel + .panel { margin-top: var(--space-3); }
-.divider { border: 0; border-top: 1px solid var(--stroke); margin: var(--space-3) 0; }
 
 /* ---------------------------------------------------------------- buttons and action links */
 
@@ -220,24 +216,18 @@ main { display: block; }
   font: 600 14px/1.2 var(--font-body); text-decoration: none; text-align: center;
 }
 .button svg { width: 17px; height: 17px; flex: none; }
-/* The primary action: the brand's orange with white text, set large and bold as the brand does, so that WCAG
-   counts it as large text (14 pt bold) and its 3:1 contrast passes AA. */
-.button-primary { background: var(--accent); color: #fff; font-size: 18.67px; font-weight: 700; padding: 10px 24px; min-height: 48px; }
-.button-primary:hover { background: color-mix(in srgb, var(--accent) 86%, #000); color: #fff; }
 .button-secondary { background: var(--ink); color: #fff; }
 .button-secondary:hover { background: var(--ink-strong); color: #fff; }
 .button-ghost { background: var(--surface); color: var(--ink-strong); border-color: var(--line); }
 .button-ghost:hover { border-color: var(--ink); color: var(--ink-strong); }
 .button-small { min-height: 32px; padding: 4px 12px; font-size: 13px; }
 .button:disabled { cursor: not-allowed; background: var(--card-strong); color: var(--ink-mid); border-color: var(--stroke); }
-.button-primary:disabled { background: var(--accent-soft); color: var(--ink-mid); border-color: transparent; }
-/* a smaller orange action (Approve in the inbox, Open source): the orange's text shade, where white passes AA at any
+/* an orange action (Write the draft, Approve, Open source): the orange's text shade, where white passes AA at any
    size */
 .button-accent { background: var(--accent-text); color: #fff; font-weight: 700; }
 .button-accent:hover { background: color-mix(in srgb, var(--accent-text) 85%, #000); color: #fff; }
 .button-outline { background: var(--surface); color: var(--ink-strong); border-color: var(--line); }
 .button-outline:hover { border-color: var(--ink-mid); color: var(--ink-strong); }
-.button-wide { width: 100%; }
 /* an action in a row or a list: a link that reads as one, not another box */
 .action { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; white-space: nowrap; background: none; border: 0; padding: 0; cursor: pointer; color: var(--ink-strong); text-decoration: none; font-size: inherit; }
 .action:hover { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; }
@@ -265,11 +255,6 @@ input[readonly], textarea[readonly] { background: var(--card); }
 .select::after {
   content: ""; position: absolute; right: 12px; top: 50%; width: 16px; height: 16px; margin-top: -8px; pointer-events: none;
   background-color: var(--ink); -webkit-mask: var(--chevron-down) center / contain no-repeat; mask: var(--chevron-down) center / contain no-repeat;
-}
-input[type=file] { width: 100%; font-size: 14px; color: var(--muted); }
-input[type=file]::file-selector-button {
-  margin-right: 12px; min-height: 36px; padding: 6px 14px; border-radius: var(--radius-pill); cursor: pointer;
-  border: 1px solid var(--line); background: var(--surface); color: var(--ink-strong); font: 600 14px var(--font-body);
 }
 input[type=checkbox], input[type=radio] { width: 18px; height: 18px; margin: 0; accent-color: var(--ink-strong); flex: none; cursor: pointer; }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
