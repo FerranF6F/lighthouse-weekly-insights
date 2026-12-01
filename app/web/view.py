@@ -516,7 +516,7 @@ def rows(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _possessive(name: str) -> str:
-    """ "PMM Independents'", "Product Marketing's": a name with its possessive ending."""
+    """ "Brand Partners'", "Finance's": a name with its possessive ending."""
     return f"{name}'" if name.endswith("s") else f"{name}'s"
 
 
