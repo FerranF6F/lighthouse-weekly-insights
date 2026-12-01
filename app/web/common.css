@@ -93,7 +93,7 @@ blockquote {
 [hidden] { display: none !important; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 .visually-hidden {
-  position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  position: absolute !important; width: 1px !important; height: 1px !important; margin: -1px; padding: 0; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
 .skip-link {
@@ -185,7 +185,9 @@ main { min-width: 0; }
 /* ---------------------------------------------------------------- page layout */
 
 main { display: block; }
-.page { max-width: 1280px; margin: 0 auto; padding: var(--space-4) var(--space-5) var(--space-6); }
+/* the page fills the space beside the sidebar, however wide the window: no cap and no centring; a long text block
+   caps its own line length where it would be hard to read */
+.page { padding: var(--space-4) var(--space-5) var(--space-6); }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-2) var(--space-4); flex-wrap: wrap; margin-bottom: var(--space-4); }
 .page-head .meta { margin-top: 6px; }
 .page-head-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; }

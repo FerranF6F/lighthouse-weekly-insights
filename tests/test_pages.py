@@ -1299,9 +1299,10 @@ def test_nfr07_in_chrome_no_page_scrolls_sideways_at_768_px_or_shows_a_requireme
                 " const side = document.querySelector('.side').getBoundingClientRect();"
                 " const tabs = document.querySelector('.review-card .tabs');"
                 " return [side.left >= draft.right, document.documentElement.scrollWidth <= innerWidth,"
-                " tabs.scrollWidth <= tabs.clientWidth]; })()"
+                " tabs.scrollWidth <= tabs.clientWidth && tabs.scrollHeight <= tabs.clientHeight]; })()"
             )
-            # with the sidebar open: the draft and its checks side by side, and the draft's tabs on one line
+            # with the sidebar open: the draft and its checks side by side, and the draft's tabs on one line, with no
+            # scrollbar either way
             for width in (1280, 1440):
                 call("Emulation.setDeviceMetricsOverride", width=width, height=1000, deviceScaleFactor=1, mobile=False)
                 call("Page.navigate", url="about:blank")
