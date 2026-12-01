@@ -85,7 +85,8 @@
   #in-progress:not(:empty) { margin-bottom: var(--space-3); }
 
   /* the review: the draft, and the checks beside it */
-  .review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 340px); gap: var(--space-4); align-items: start; }
+  /* the draft takes two thirds and the checks one, at least 320 px, so both grow with a wide window */
+  .review { display: grid; grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr); gap: var(--space-4); align-items: start; }
   .review > .side { position: sticky; top: var(--space-3); max-height: calc(100vh - 2 * var(--space-3)); overflow: auto; }
   @media (max-width: 1199px) {  /* below this, with the sidebar open, the draft and the checks no longer fit side by side */
     .review { grid-template-columns: minmax(0, 1fr); }

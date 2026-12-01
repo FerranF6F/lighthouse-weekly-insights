@@ -17,7 +17,6 @@
 <link rel="stylesheet" href="/brand.css">
 <link rel="stylesheet" href="/assets/common.css">
 <style>
-  .inbox { max-width: 880px; }
   .filters { display: flex; gap: var(--space-2) var(--space-4); flex-wrap: wrap; align-items: center; margin-bottom: var(--space-3); }
   .filters .field-inline { display: flex; gap: var(--space-1); align-items: center; }
   .filters label { margin: 0; font-weight: 400; color: var(--muted); }
@@ -48,7 +47,10 @@
   .request.asking .actions { flex-direction: row; flex-wrap: wrap; align-items: center; padding-top: var(--space-2); border-top: 1px solid var(--stroke); }
   .actions .question { flex: 1 1 100%; margin: 0; font-weight: 500; color: var(--ink-strong); }
   .decision { grid-column: 1 / -1; margin: 0; padding-top: var(--space-2); border-top: 1px solid var(--stroke); }
-  #requests > .panel + .panel { margin-top: var(--space-2); }
+  /* the cards fill the page in columns of at least 640 px, so a wide window shows more of them, not longer lines */
+  #requests { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 640px), 1fr)); gap: var(--space-2); align-items: start; }
+  #requests > .panel + .panel { margin-top: 0; }
+  #requests > .state, #requests > [role=status] { grid-column: 1 / -1; }  /* a message, or the loading lines, spans the page */
   @media (max-width: 767px) {
     .request { grid-template-columns: minmax(0, 1fr); }
     .actions { flex-direction: row; flex-wrap: wrap; }
