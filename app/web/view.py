@@ -15,7 +15,6 @@ proof points"), the groups that block approval first. The ids stay in the JSON, 
 from __future__ import annotations
 
 import re
-from collections import Counter
 from typing import Any
 
 from ..contracts import (
@@ -55,11 +54,10 @@ CHECK_TITLES = {  # the plain title each kind of check is shown under, in the or
     "FR-04": "Sources",
 }
 OTHER_CHECKS = "Other checks"
-TITLE_ORDER = [*dict.fromkeys(CHECK_TITLES.values()), OTHER_CHECKS]
 PART_ORDER = ["subject", "preview", "greeting", "body", "cta", "sign_off", "draft"]
 PART_LABELS = {
     "subject": "Subject",
-    "preview": "Preview",
+    "preview": "Preview text",
     "greeting": "Greeting",
     "cta": "Button",
     "sign_off": "Sign-off",
@@ -287,10 +285,13 @@ def used(pack: ReviewPack) -> list[dict[str, Any]]:
                     group, role = "Blog sections", text.role
                 else:
                     group, role = "Other sections", text.role if text else None
+                label = view["label"]
+                if not label.startswith(source_id):  # an id stays as written: "call_005 (call export)"
+                    label = label[0].upper() + label[1:]
                 items[source_id] = {
                     "group": group,
-                    "label": view["label"],
-                    "quote": _cut(" ".join(view["text"].split()), 140),
+                    "label": label,
+                    "quote": _cut(" ".join(_body(text).split()), 140),
                     "file": files.get(role, "") if role else "",
                     "used_in": [],
                 }
@@ -298,6 +299,14 @@ def used(pack: ReviewPack) -> list[dict[str, Any]]:
             if where not in items[source_id]["used_in"]:
                 items[source_id]["used_in"].append(where)
     return sorted(items.values(), key=lambda item: USED_GROUPS.index(item["group"]))
+
+
+def _body(text: SourceText | None) -> str:
+    """A source's text as an excerpt shows it: a section without its heading, which its label already gives."""
+    if text is None:
+        return ""
+    heading, _, rest = text.text.strip().partition("\n")
+    return rest if text.kind == "section" and rest.strip() else text.text
 
 
 def claim_places(pack: ReviewPack | None) -> dict[str, str]:
@@ -417,10 +426,8 @@ def checks_view(
     `draft` is the draft the checks are about, so a rejected sentence moved in it shows as rejected. With the teams
     configuration (`config`), a claim whose owner matches no team, or is the team that owns the `app`, is marked
     (`no_team`, D-49): it can be neither sent nor decided, and a request for it stored before then waits on no one.
-    `to_send` holds the sentences to send for approval: the amber claims of one sentence that share an owner, not
-    sent yet, go with one Ask (D-50). `counts` counts the checks by colour, except amber, counted in sentences.
-    The checks panel reads `rows`, what stands before approval by sentence, `worth_a_look`, the warnings, and
-    `passed` (D-51)."""
+    The checks panel reads `rows`, what stands before approval by sentence, where the amber claims of one sentence
+    that share an owner go with one Ask (D-50), `worth_a_look`, the warnings, and `passed` (D-51)."""
     by_check = _requests_of(result, requests, draft)
     blocking = result.blocking(approved)
     blocking_ids = {check.id for check in blocking}
@@ -438,17 +445,9 @@ def checks_view(
         ),
         key=lambda view: (STATUS_ORDER[view["status"]], PART_ORDER.index(view["part"]), view["index"] or 0),
     )
-    counts = Counter(view["status"] for view in shown)
-    # what needs approval is counted in sentences, by sentence and owner, as `to_send` and the reasons count it (D-50)
-    counts["amber"] = len(
-        {(view["part"], view["index"], view["approver"]) for view in shown if view["status"] == "amber"}
-    )
     return {
         "checks": shown,
-        "groups": _groups(shown),
-        "counts": {status.value: counts[status.value] for status in CheckStatus},
         "blocked": bool(blocking),
-        "to_send": to_send(blocking, by_check, frozenset(no_team), draft),
         "rows": rows(shown),
         "worth_a_look": [view for view in shown if view["status"] == "warning" and not view["changed"]],  # the AI
         # check's state says what changed (D-51)
@@ -485,8 +484,10 @@ def rows(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
         rejected = next((request for request in requests if request["status"] == "rejected"), None)
         stuck = next((view for view in ambers if view["no_team"]), None)
         askable = [view["id"] for view in ambers if view["can_ask"]]
-        owner = next((request["owner"] for request in requests), "") or next(
-            (view["approver"] for view in ambers if view["approver"]), "the brief's owner"
+        owner = (  # the owner an Ask sends to, when there is one to send; else whom the sentence waits on
+            next((view["approver"] for view in ambers if view["can_ask"] and view["approver"]), "")
+            or next((request["owner"] for request in requests), "")
+            or next((view["approver"] for view in ambers if view["approver"]), "the brief's owner")
         )
         if any(view["status"] == "red" for view in found):
             state, words, why = "must_change", "Must change", ""
@@ -522,52 +523,26 @@ def _possessive(name: str) -> str:
 
 def _lines(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """A row's findings, one line each, marked by who found it: "AI" for the second read's claims, "Code" for every
-    other check. Findings with the same words are one line, with every span they were found on."""
-    lines: dict[tuple[str, str, str], dict[str, Any]] = {}
+    other check, each with what to do (`next_step`, FR-22). Findings with the same words and the same next step are
+    one line, with every span they were found on."""
+    lines: dict[tuple[str, str, str, str], dict[str, Any]] = {}
     for view in views:
         by = view["by"]
         line = lines.setdefault(
-            (by, view["status"], view["reason"]),
-            {"by": by, "status": view["status"], "words": view["reason"], "spans": [], "check_ids": []},
+            (by, view["status"], view["reason"], view["next_step"]),
+            {
+                "by": by,
+                "status": view["status"],
+                "words": view["reason"],
+                "next_step": view["next_step"],
+                "spans": [],
+                "check_ids": [],
+            },
         )
         if view["span"] and view["span"] not in line["spans"]:
             line["spans"].append(view["span"])
         line["check_ids"].append(view["id"])
     return list(lines.values())
-
-
-def to_send(
-    blocking: list[Check], requests: dict[str, ApprovalRequest], no_team: frozenset[str], draft: Draft | None
-) -> list[dict[str, Any]]:
-    """The sentences whose amber claims are still to send, one entry per sentence and owner, in reading order: what
-    one Ask sends together (D-50), with the claims it carries. A claim no team can approve is not among them."""
-    groups: dict[tuple[str, int, str], list[Check]] = {}
-    for check in blocking:
-        if check.status is CheckStatus.AMBER and check.id not in requests and check.id not in no_team:
-            groups.setdefault((check.part, check.index or 0, check.approver), []).append(check)
-    entries = []
-    for (part, _index, approver), checks in sorted(
-        groups.items(), key=lambda item: (PART_ORDER.index(item[0][0]), item[0][1])
-    ):
-        whole = sentence_of(draft, checks[0])[0] if draft else ""
-        entries.append(
-            {
-                "part": part,
-                "index": checks[0].index,
-                "part_label": part_label(part, checks[0].index),
-                "owner": approver or "the brief's owner",
-                "check_ids": [check.id for check in checks],
-                "claims": [
-                    "the whole sentence" if _bare(check.span) == _bare(whole) else check.span for check in checks
-                ],
-            }
-        )
-    return entries
-
-
-def _bare(text: str) -> str:
-    """A sentence or a claim without the spaces and the end mark around it, to tell a claim on the whole sentence."""
-    return text.strip().rstrip(".!?").strip()
 
 
 def _sentence_count(checks: list[Check]) -> int:
@@ -583,28 +558,6 @@ def _open(request: ApprovalRequest | None) -> bool:
 def check_title(requirement: str) -> str:
     """The plain title a check is shown under: "Numbers and proof points" for FR-16, never the id itself."""
     return CHECK_TITLES.get(requirement, OTHER_CHECKS)
-
-
-def _groups(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The checks by title. A group that holds a more serious check comes first, so whatever blocks approval is on
-    top; groups as serious as each other keep the screen's fixed order. Each group keeps its checks' order."""
-    by_title: dict[str, list[dict[str, Any]]] = {}
-    for view in views:
-        by_title.setdefault(view["title"], []).append(view)
-    groups = []
-    for title, checks in by_title.items():
-        worst = min((CheckStatus(view["status"]) for view in checks), key=STATUS_ORDER.__getitem__)
-        groups.append(
-            {
-                "title": title,
-                "status": worst.value,
-                "open": sum(view["status"] != CheckStatus.GREEN.value for view in checks),
-                "checks": checks,
-            }
-        )
-    return sorted(
-        groups, key=lambda group: (STATUS_ORDER[CheckStatus(group["status"])], TITLE_ORDER.index(group["title"]))
-    )
 
 
 def _requests_of(

@@ -163,6 +163,8 @@
   .row-item .why { margin: 4px 0 0; color: var(--ink-strong); overflow-wrap: anywhere; }
   .lines { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
   .lines li { display: flex; gap: 6px; align-items: baseline; overflow-wrap: anywhere; }
+  .next-step { margin: 2px 0 0; color: var(--muted); }
+  .row-item > .next-step { margin-top: 6px; }
   .by { flex: none; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 6px; border-radius: 4px; background: var(--card-strong); color: var(--ink-mid); }
   .by-ai { background: var(--accent-tint); color: var(--accent-text); }
   .row-actions { margin-top: 6px; display: flex; gap: var(--space-2); flex-wrap: wrap; }
@@ -692,7 +694,9 @@ function drawCheckState() {
   const changed = unread() ? state.checks.changed : 0;
   if (!changed && !state.aiReading) state.aiError = "";  // nothing left to read: an old failure no longer matters
   const button = (words) => el("button", { type: "button", class: "button button-secondary button-small", id: "ai-check-button", disabled: state.busy, onclick: readChanges }, words);
-  const ai = state.aiReading ? { tone: "neutral", icon: "clock", words: "Reading…" }
+  const frozen = state.reading || (state.pack && state.pack.approved_at);  // an earlier version, or approved
+  const ai = frozen ? { tone: "neutral", icon: "neutral", words: "Read-only" }
+    : state.aiReading ? { tone: "neutral", icon: "clock", words: "Reading…" }
     : state.aiError ? { tone: "red", icon: "red", words: `Couldn't run: ${state.aiError}`, action: button("Try again") }
     : changed ? { tone: "warning", icon: "warning", words: `${counted(changed, "changed sentence", "changed sentences")} not read yet`, action: button("Check my changes with AI") }
     : { tone: "green", icon: "green", words: "Up to date", more: state.aiNote };
@@ -981,11 +985,18 @@ function sentenceRow(row) {
   const why = row.why ? el("p", { class: "why small" }, row.state === "rejected" ? [el("b", {}, "Their note: "), `“${row.why}”`] : row.why) : null;
   // a line names the spans it was found on, unless its words already quote them
   const spans = (line) => line.spans.filter((span) => line.by === "Code" && !line.words.includes(`"${span}"`));
+  // what to do, under each line (FR-22); a next step that several lines share, or that the row says, is said once;
+  // a sentence that waits on its owner has nothing to do until they decide
+  const step = (line) => (row.state !== "waiting" && line.next_step !== row.why ? line.next_step : "");
+  const steps = row.findings.map(step).filter(Boolean);
+  const shared = new Set(steps.filter((text, at) => steps.indexOf(text) !== at));
   return el("li", { class: `row-item state-${row.state}` },
     el("div", { class: "row-head" }, el("b", {}, row.part_label), chip(kind, key, row.state_words)), why,
     el("ul", { class: "lines" }, row.findings.map((line) => el("li", {},
       el("span", { class: `by by-${line.by.toLowerCase()}` }, line.by),
-      el("span", {}, spans(line).length ? `${spans(line).map((span) => `“${span}”`).join(", ")}: ` : "", line.words)))),
+      el("div", {}, spans(line).length ? `${spans(line).map((span) => `“${span}”`).join(", ")}: ` : "", line.words,
+        step(line) && !shared.has(step(line)) ? el("p", { class: "next-step small" }, step(line)) : null)))),
+    [...shared].map((text) => el("p", { class: "next-step small" }, text)),
     action ? el("div", { class: "row-actions" }, action) : null);
 }
 
@@ -1179,7 +1190,7 @@ function renderUsed(used) {
   const groups = [...new Set(used.map((item) => item.group))];
   fill($("used"), el("div", { class: "used" }, groups.map((group) => [el("h3", {}, group),
     el("ul", { class: "plain-list" }, used.filter((item) => item.group === group).map((item) => el("li", {},
-      el("b", {}, capitalised(item.label)), item.file ? el("span", { class: "small muted" }, ` · ${item.file}`) : null,
+      el("b", {}, item.label), item.file ? el("span", { class: "small muted" }, ` · ${item.file}`) : null,
       item.quote ? el("div", { class: "quote small" }, `“${item.quote}”`) : null,
       el("div", { class: "small" }, `Used in: ${item.used_in.join(", ")}`))))])));
 }

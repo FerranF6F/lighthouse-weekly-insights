@@ -354,7 +354,7 @@ def test_fr22_a_run_on_a_sample_folder_shows_the_whole_pack(client, backend, set
     }
     assert pack["banners"] == ["The brief is overdue for its quarterly review."]
     assert "Overdue for its quarterly review" in pack["sources"][0]["note"]
-    assert checks["counts"]["amber"] == 1 and checks["blocked"]
+    assert [row["state"] for row in checks["rows"]] == ["needs_approval"] and checks["blocked"]
 
 
 def test_fr22_the_evidence_names_languages_and_keeps_a_code_it_does_not_know():
@@ -885,7 +885,7 @@ def test_fr30_once_pmm_approves_the_claim_is_green_and_the_draft_can_be_approved
     assert (claim["status"], claim["status_words"], claim["blocks"]) == ("green", "Approved by its owner", False)
     assert claim["request"]["words"].startswith(f"{BRIEF_OWNER} approved this sentence on ")
     assert claim["next_step"] == "" and claim["reason"]  # nothing left to do, and still why it needed approval
-    assert (reloaded["counts"]["amber"], reloaded["blocked"], reloaded["approve_label"]) == (
+    assert (len(reloaded["rows"]), reloaded["blocked"], reloaded["approve_label"]) == (
         0,
         False,
         "Approve and export",
@@ -1261,7 +1261,7 @@ def test_fr24_one_ask_sends_every_unsent_amber_of_its_sentence_and_owner_and_cou
     sentence = f"{example_draft().body[APPROVAL_MODE_INDEX].text} {SECOND_READ_SENTENCE}"  # a product fact, a promise
     edited = texts(body={APPROVAL_MODE_INDEX: sentence})
     read = client.post("/api/runs/run-1/read", json=edited).json()["checks"]
-    (group,) = read["to_send"]
+    (group,) = read["rows"]
 
     asked = client.post("/api/runs/run-1/ask", json={"check_id": group["check_ids"][0], "texts": edited}).json()
 
@@ -1271,9 +1271,10 @@ def test_fr24_one_ask_sends_every_unsent_amber_of_its_sentence_and_owner_and_cou
         2,  # two claims, one sentence, one owner: one Ask
     )
     assert "1 sentence to send for approval or rewrite" in read["blocking_reasons"]  # counted in sentences
-    assert sum(check["status"] == "amber" for check in read["checks"]) == 2 and read["counts"]["amber"] == 1  # the pill
+    assert sum(check["status"] == "amber" for check in read["checks"]) == 2 and len(read["rows"]) == 1
     assert {request["check_id"] for request in asked["requests"]} == set(group["check_ids"])
-    assert asked["checks"]["to_send"] == [] and "1 sentence waiting on" in asked["checks"]["approve_label"]
+    assert [row["action"] for row in asked["checks"]["rows"]] == [""]  # sent: it waits
+    assert "1 sentence waiting on" in asked["checks"]["approve_label"]
     assert {request["sentence"] for request in inbox(client)["requests"]} == {sentence}  # one card in the inbox
 
 
@@ -1312,19 +1313,29 @@ def test_fr24_two_numbers_of_one_proof_point_missing_the_same_element_are_one_li
     assert (amber["state"], amber["action"], len(amber["check_ids"])) == ("needs_approval", "ask", 2)
     assert (red["state"], red["state_words"], red["action"]) == ("must_change", "Must change", "show")
     assert [line["spans"] for line in red["findings"]] == [["8%", "six"]]  # one line for both numbers
+    # and each says what to do (FR-22)
+    assert line["next_step"] == f'Ask {BRIEF_OWNER} to approve this wording, or use the brief\'s words, "n=310".'
+    assert [line["next_step"] for line in red["findings"]] == ["Add what is missing, or remove the number."]
 
 
 def test_fr22_the_used_tab_lists_what_the_draft_uses_and_where(client):
     used = start(client)["pack"]["used"]
 
     proof_point = next(item for item in used if item["group"] == "Proof points")
-    assert proof_point["label"] == "positioning brief: proof point 1" and proof_point["file"] == FILES[AssetRole.BRIEF]
+    assert proof_point["label"] == "Positioning brief: proof point 1" and proof_point["file"] == FILES[AssetRole.BRIEF]
     assert f"Sentence {PP1_INDEX + 1}" in proof_point["used_in"] and proof_point["quote"]
     groups = [item["group"] for item in used]
     assert groups == sorted(
         groups, key=["Proof points", "Key messages", "Brief sections", "Blog sections", "Other sections", "Calls"].index
     )
-    assert "Subject" in {where for item in used for where in item["used_in"]}  # every cited part, by its name
+    places = {where for item in used for where in item["used_in"]}
+    assert {"Subject", "Preview text"} <= places  # every cited part, by the name the draft gives it
+    calls = [item["label"] for item in used if item["group"] == "Calls"]
+    assert any(label.startswith("call_") for label in calls)  # a call id as written, never "Call_…"
+    for item in used:
+        if item["group"].endswith("sections"):  # the excerpt is the section's text, its heading is the label
+            heading = item["label"].split(": ", 1)[1]
+            assert not item["quote"].startswith(heading.rstrip("…")), item
 
 
 def test_fr33_the_checks_view_marks_what_the_ai_found_and_what_changed_since_it_read(client):
@@ -1345,7 +1356,7 @@ def test_fr24_an_ask_skips_only_a_claim_of_its_sentence_already_rejected(client,
     edited = texts(
         body={APPROVAL_MODE_INDEX: f"{example_draft().body[APPROVAL_MODE_INDEX].text} {SECOND_READ_SENTENCE}"}
     )
-    (group,) = client.post("/api/runs/run-1/read", json=edited).json()["checks"]["to_send"]
+    (group,) = client.post("/api/runs/run-1/read", json=edited).json()["checks"]["rows"]
     asked, other = group["check_ids"]
     real = approvals.request_approval
 

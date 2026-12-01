@@ -577,7 +577,7 @@ def test_nfr07_each_kind_of_check_has_a_plain_title():
     assert all(not REQUIREMENT_ID.search(title) and not re.search(r"\d", title) for title in CHECK_TITLES.values())
 
 
-def test_nfr07_the_groups_that_block_approval_come_first():
+def test_fr22_what_blocks_approval_is_one_row_per_part_each_line_saying_what_to_do():
     part = whole_draft(example_draft())
     result = CheckResult(
         checks=[
@@ -590,11 +590,14 @@ def test_nfr07_the_groups_that_block_approval_come_first():
 
     view = checks_view(result, [], frozenset())
 
-    assert [(group["title"], group["status"], group["open"]) for group in view["groups"]] == [
-        ("Words to avoid", "red", 1),  # as serious as Format, and listed before it
-        ("Format", "red", 1),
-        ("Sources", "warning", 1),
+    (row,) = view["rows"]  # the two reds, on one part: one row, one action
+    assert (row["part_label"], row["state"], row["action"]) == ("Whole draft", "must_change", "show")
+    assert [(line["by"], line["words"], line["next_step"]) for line in row["findings"]] == [
+        ("Code", '"x" is a word not to use.', "Use another."),  # what is wrong, and what to do (FR-22)
+        ("Code", "The subject is too long.", "Shorten it."),
     ]
+    assert [check["reason"] for check in view["worth_a_look"]] == ["The brief is overdue."]
+    assert not {"groups", "to_send", "counts"} & set(view)  # the panel reads the rows
     assert view["blocking_reasons"] == ["2 red checks to fix"]
     assert view["approve_label"] == "Approve and export: blocked, 2 red checks to fix"
 
@@ -1045,6 +1048,7 @@ def test_fr33_the_ai_check_says_where_it_stands_and_reads_on_asking_without_movi
     )
     assert '`${counted(changed, "changed sentence", "changed sentences")} not read yet`' in states
     assert 'action: button("Check my changes with AI")' in states and 'words: "Up to date"' in states
+    assert 'const ai = frozen ? { tone: "neutral", icon: "neutral", words: "Read-only" }' in states  # nothing to read
     assert "onclick: readChanges" in states and "goStep" not in read and "showStep" not in read  # reads, stays
     assert "Code checks each edit as you type; the AI reads changed sentences when you continue." in script
 
@@ -1060,6 +1064,9 @@ def test_fr24_the_checks_panel_lists_each_sentence_before_approval_with_its_find
     assert 'el("span", { class: `by by-${line.by.toLowerCase()}` }, line.by)' in script  # AI or Code, on each line
     assert 'folded("worth", "Worth a look", checks.worth_a_look || [], "warning")' in script  # folded below
     assert 'folded("passed", "Passed", checks.passed || [], "green")' in script
+    assert 'step(line) && !shared.has(step(line)) ? el("p", { class: "next-step small" }, step(line)) : null' in script
+    assert '[...shared].map((text) => el("p", { class: "next-step small" }, text))' in script  # a shared step once
+    assert 'row.state !== "waiting" && line.next_step !== row.why ? line.next_step : ""' in script
 
 
 def test_fr24_the_inbox_offers_no_decision_on_a_request_no_team_may_decide(client):
