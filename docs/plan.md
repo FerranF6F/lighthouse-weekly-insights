@@ -14,8 +14,8 @@ wizard of four steps with its approved emails (D-43), approved by the user (2026
 
 ## Calendar
 
-The interview is on Thursday 3 December 2026. The memo and the repository link go out on **Tuesday 1 December, in
-the evening** (the case asks for at least 24 hours before). If a wave runs late, the OS layer stops where it is and the
+The interview is on Friday 4 December 2026, at 15:00. The memo and the repository link go out on **Wednesday 2
+December** (the case asks for at least 24 hours before). If a wave runs late, the OS layer stops where it is and the
 memo says what would come next (D-06).
 
 | Day | Work | Done by the end of the day |
@@ -143,7 +143,7 @@ in the contracts), three empty web modules already included by the server (`app/
 | W5.3 | Answers to the four questions and a deck of about eight slides with speaker notes | Every sub-question in `docs/case-requirements.md` answered |
 | W5.4 | Demo script and backup video | A 25-minute run-through including a live run on a new asset |
 | W5.5 | Guided code walkthrough for the user, file by file, and a timed rehearsal | The user can explain every file |
-| W5.6 | Send the memo and the repository link on Tuesday 1 December, in the evening | Sent |
+| W5.6 | Send the memo and the repository link on Wednesday 2 December | Sent |
 
 ## Out of scope (say so in the memo)
 
