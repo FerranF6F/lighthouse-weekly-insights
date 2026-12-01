@@ -286,7 +286,7 @@ def used(pack: ReviewPack) -> list[dict[str, Any]]:
                 else:
                     group, role = "Other sections", text.role if text else None
                 label = view["label"]
-                if not label.startswith(source_id):  # an id stays as written: "call_005 (call export)"
+                if not label.startswith(source_id):  # an id stays as written, as an export's own call id is
                     label = label[0].upper() + label[1:]
                 items[source_id] = {
                     "group": group,
