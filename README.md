@@ -4,8 +4,9 @@ The email owner drops in the week's files: the positioning brief, the blog post,
 and the previous email. The app **writes** the Weekly Insights draft and hands it over with the checks it ran on its
 own draft: every sentence shows its sources; a claim that breaks the brief or the rules is red until it is rewritten,
 and one the brief does not cover is amber until its owner approves it. The owner edits, approves and exports a
-HubSpot-ready email. An AI model (Gemini) reads the brief and the calls and writes the draft; plain code does the
-counting, the checks and the approval rules.
+HubSpot-ready email. An AI model (Gemini) reads the brief, the rules, the blog post and the calls and writes the
+draft, then reads it once more for claims the patterns miss, which it can only flag; plain code does the counting,
+every check that can pass a claim, and the approval rules.
 
 Around that one app sits a thin Marketing OS, laid out after the case's four promises: My work tracks each team's
 work and hand-offs; each team's own apps guide a process (Weekly Insights for Demand Generation, Approvals for
@@ -46,9 +47,9 @@ uvicorn app.web.server:create_app --factory
 
 ## A walk through it
 
-Weekly Insights opens on the emails already approved. A new week goes through four steps, shown in a bar at the top:
-Files, Draft & checks, Approvals, and Approve & export. Only the current step is on screen, and a step already done
-can be opened again from the bar.
+Weekly Insights opens on its emails, one row per week and audience, approved or not, and offers to continue a week in
+progress. A new week goes through four steps, shown in a bar at the top: Files, Draft & checks, Approvals, and Approve
+& export. Only the current step is on screen, and a step already done can be opened again from the bar.
 
 1. **Files.** Press "Start a new week", pick the kit under "Start from" (or add the week's files with "Add files";
    any file can be removed from the list), type the button's link (any https address), then press "Write the
@@ -60,15 +61,18 @@ can be opened again from the bar.
    as you type; a sentence you change is not yet read by the AI model, which reads it when you press "Check my
    changes with AI" or move on. The tabs show why this angle was chosen, what the draft used from the week's files
    and where ("Used"), and what it set aside ("Left out").
-3. **Approvals.** The sentences sent and where each stands. Next stays off until every one is approved.
+3. **Approvals.** The sentences sent and where each stands; one you have rewritten since shows "Replaced by a
+   rewrite" and no longer counts. Next stays off until every sentence is approved, and the step says what is left.
 4. **View as Product Marketing.** In the sidebar, switch team: My work opens, with the sentences waiting for you.
    "Open in Approvals" leads to the inbox, which shows each sentence, the claim, the reason and its source; approve
    it, or reject it with a line on why, which the email owner sees beside it.
 5. **Back as Demand Generation: Approve & export.** Open Weekly Insights and continue the week. The email shows as it
-   will look (its button shows its address but does not open). "Approve and export" gives the subject, preview and
-   HTML body to paste into HubSpot, and a "Before you send" list of what stays with people, such as the checks the
-   app cannot make, the visuals and the audience. The email joins "All emails", one per week: a later approved version
-   of the same week replaces it there, and the earlier one stays folded under it, read-only.
+   will look (its button shows its address but does not open). If you changed the draft, "Approve and export" has the
+   AI model read it once more; if that read finds a claim the earlier reads missed, approval is refused and the screen
+   says in which part and what to do. Otherwise it gives the subject, preview and HTML body to paste into HubSpot, and
+   a "Before you send" list of what stays with people, such as the checks the app cannot make, the visuals and the
+   audience. The email joins the list, one per week and audience: a later approved version of the same week replaces
+   it there, and the earlier one stays folded under it, read-only.
 6. **Sources and Signals.** Every source with its owner, freshness and the apps that use it, the team's own first.
    Each team's signals with the app that found them and what to do next. Run the kit a second time: a signal seen
    again is counted, not repeated.
@@ -128,4 +132,5 @@ kit content is in the code or the prompts.
 | `docs/decisions.md` | Every decision taken, and why |
 | `docs/kit-analysis.md` | The traps and data problems found in the starter kit |
 | `docs/constitution.md` | The principles everything follows |
-| `fixtures/redteam/REPORT.md` | The attacks on the app and their results |
+| `fixtures/redteam/REPORT.md` | The red team's attack run: 154 of 164 cases passed; each failure was then fixed, with a test (`docs/decisions.md`) |
+| `CLAUDE.md`, `.claude/agents/` | How it was built: a lead session with coder, code-reviewer, case-criteria-reviewer and red-team agents, spec first |
