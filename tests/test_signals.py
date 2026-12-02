@@ -16,10 +16,29 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.contracts import AssetRole, Evidence, ReviewPack, RunRecord, Signal, SignalKind, SourceInfo
+from app.contracts import (
+    ActionRequest,
+    AssetRole,
+    Call,
+    ClaimsRegister,
+    Contradiction,
+    Evidence,
+    FormatRules,
+    KeyMessage,
+    Knowledge,
+    RepIssue,
+    RepIssueKind,
+    ReviewPack,
+    RunRecord,
+    Signal,
+    SignalKind,
+    SourceInfo,
+    VoiceOfCustomer,
+)
 from app.marketing_os.runs import load_pack, save_pack
 from app.marketing_os.signals import Remembered, remember_signals, remembered, routed
 from app.marketing_os.teams import load_teams
+from app.voc.signals import build_signals
 from app.web.server import create_app
 from app.web.sources import KIND_WORDS, NEXT_STEPS
 from app.weekly_email import pipeline
@@ -351,6 +370,55 @@ def test_fr29_a_later_run_raises_the_count_and_moves_the_last_seen_date(tmp_path
 
     assert (item.signal.count, item.first_seen, item.signal.last_seen) == (2, KIT_AS_OF, KIT_AS_OF + dt.timedelta(7))
     assert item.run_id == "week-2" and item.files == {"r1": ""}  # a ref code cannot place has no file
+
+
+def heard(**found: object) -> list[Signal]:
+    """The signals the voice-of-customer step raises for what it found, on a brief with one key message."""
+    knowledge = Knowledge(
+        claims=ClaimsRegister(key_messages=[KeyMessage(id="KM1", text="Local demand is built in.")]),
+        rules=FormatRules(),
+        sources=[SourceInfo(role=AssetRole.BRIEF, file_name="brief.docx", owner="PMM")],
+    )
+    calls = [Call(id=call_id, source_file="calls.xlsx") for call_id in ("c1", "c2")]
+    return build_signals(VoiceOfCustomer(**found), calls, None, knowledge)
+
+
+def test_fr29_two_runs_that_quote_the_same_contradiction_differently_give_one_signal_counted_twice(tmp_path):
+    settings = fast_settings(data_dir=tmp_path / "data")
+    said = "They show local events too."
+    for run_id, quote, days in (("week-1", said, 0), ("week-2", f"{said} Is that something you have?", 7)):
+        found = [Contradiction(ref="c1", target_id="KM1", quote=quote, explanation="Another tool shows events.")]
+        as_of = KIT_AS_OF + dt.timedelta(days=days)
+        remember_signals(pack(*heard(contradictions=found), run_id=run_id, as_of=as_of), "weekly_email", settings)
+
+    [item] = remembered(settings)
+
+    assert (item.signal.kind, item.signal.count, item.run_id) == (SignalKind.FIELD_CONTRADICTION, 2, "week-2")
+    assert item.signal.evidence[-1].quote == f"{said} Is that something you have?"  # the latest run's quote
+
+
+def test_fr29_findings_about_the_same_thing_in_one_run_are_one_signal_with_every_quote():
+    promised = [
+        RepIssue(call_id="c1", kind=RepIssueKind.GUARANTEE, quote=quote, explanation="A guarantee.")
+        for quote in ("We guarantee it.", "It is guaranteed.", "We guarantee it.")
+    ]
+    elsewhere = RepIssue(call_id="c2", kind=RepIssueKind.GUARANTEE, quote="We guarantee it.", explanation="Again.")
+    asked = [
+        ActionRequest(ref="r1", quote="Remove me.", action="remove the contact from the list"),
+        ActionRequest(ref="r1", quote="And stop the calls.", action="stop the calls"),
+    ]
+
+    signals = heard(rep_issues=[*promised, elsewhere], action_requests=asked)
+
+    assert len({signal.key for signal in signals}) == len(signals) == 3  # never two of a run with one key
+    one_call, other_call, reply = signals
+    assert [item.quote for item in one_call.evidence] == ["We guarantee it.", "It is guaranteed."]  # each quote once
+    assert [item.ref for item in other_call.evidence] == ["c2"]  # another call is another signal
+    assert (
+        reply.title
+        == "A reply to the previous email asks for an action: remove the contact from the list; stop the calls"
+    )
+    assert [item.quote for item in reply.evidence] == ["Remove me.", "And stop the calls."]
 
 
 def test_fr29_the_same_run_stored_again_replaces_its_signals_and_counts_once(tmp_path):
