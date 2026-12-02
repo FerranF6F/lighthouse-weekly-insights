@@ -25,18 +25,10 @@ from typing import Any
 from urllib.parse import quote
 
 from ..config import Settings
-from ..contracts import ApprovalRequest, AssetRole, CheckStatus, ReviewPack, Team, TeamsConfig
+from ..contracts import ASSET_ROLE_NAMES, ApprovalRequest, CheckStatus, ReviewPack, Team, TeamsConfig
+from ..text import counted, iso_utc
 from . import approvals, runs, teams
 from .runs import EMAIL_APP  # the only app with work in progress so far
-
-SOURCE_NAMES = {  # a source by its kind, as the Sources page names it (the web layer's own map cannot be imported here)
-    AssetRole.BRIEF: "positioning brief",
-    AssetRole.BLOG_POST: "blog post",
-    AssetRole.RULES: "email rules",
-    AssetRole.CALL_EXPORT: "call export",
-    AssetRole.CALL_TRANSCRIPTS: "call transcripts",
-    AssetRole.PREVIOUS_EMAIL: "previous email",
-}
 
 
 def my_work(team: Team, config: TeamsConfig, settings: Settings) -> dict[str, Any]:
@@ -76,7 +68,7 @@ def _role(team: Team, pack: ReviewPack, asked: list[ApprovalRequest], config: Te
     approvers = [request.owner_team for request in asked]
     approvers += [check.approver for check in checks if check.status is CheckStatus.AMBER]
     approves = any(_owns(team, owner, config) for owner in approvers)
-    owned = [_source_name(source.role) for source in pack.sources if _owns(team, source.owner, config)]
+    owned = [ASSET_ROLE_NAMES[source.role] for source in pack.sources if _owns(team, source.owner, config)]
     reasons = ["you approve its claims"] if approves else []
     if owned:
         reasons.append(f"it reads your {_listed(list(dict.fromkeys(owned)))}")
@@ -97,11 +89,6 @@ def _link(role: str, team: Team, pack: ReviewPack, config: TeamsConfig) -> str:
         owned = next((source.file_name for source in pack.sources if _owns(team, source.owner, config)), "")
         return f"/sources#file={quote(owned, safe='')}" if owned else "/sources"
     return f"/#run={run}"
-
-
-def _source_name(role: AssetRole) -> str:
-    """A source by its kind, in the Sources page's words; a kind the map does not name, in its own words."""
-    return SOURCE_NAMES.get(role, role.value.replace("_", " "))
 
 
 def _owns(team: Team, owner: str, config: TeamsConfig) -> bool:
@@ -140,8 +127,8 @@ def _item(
         "status_words": words,
         "waiting_on": waits,
         "updated_at": max(moment.astimezone(dt.UTC) for moment in moments if moment).isoformat(),
-        "draft_ready_at": _utc(run.draft_ready_at),  # with approved_at, what the page's recent activity lists
-        "approved_at": _utc(run.approved_at),
+        "draft_ready_at": iso_utc(run.draft_ready_at),  # with approved_at, what the page's recent activity lists
+        "approved_at": iso_utc(run.approved_at),
         "link": f"/#run={quote(run.run_id, safe='')}",
     }
 
@@ -154,11 +141,6 @@ def _waiting_words(wait: dict[str, Any], viewer: Team) -> str:
     return f"{wait['what']} waiting on {wait['team_name']}"
 
 
-def _utc(moment: dt.datetime | None) -> str | None:
-    """A moment as ISO 8601 in UTC, or None when it has not happened."""
-    return moment.astimezone(dt.UTC).isoformat() if moment else None
-
-
 def _waits(requests: list[ApprovalRequest], config: TeamsConfig) -> list[dict[str, Any]]:
     """The approvals these requests wait on, by owner team, in the order first asked. One approval is one decision on
     one sentence, so they are counted in sentences (`sentence_count`), whatever number of claims a sentence carries.
@@ -169,7 +151,7 @@ def _waits(requests: list[ApprovalRequest], config: TeamsConfig) -> list[dict[st
         if team is not None:
             groups.setdefault(team.id, (team, []))[1].append(request)
     return [
-        {"team": team.id, "team_name": team.name, "what": _counted(count, "approval"), "count": count}
+        {"team": team.id, "team_name": team.name, "what": counted(count, "approval", "approvals"), "count": count}
         for team, asked in groups.values()
         for count in [sentence_count(asked)]
     ]
@@ -199,7 +181,7 @@ def _for_you(team: Team, waiting: list[ApprovalRequest], config: TeamsConfig) ->
         if any(other != key and other in key for other in names):
             continue  # counted in the entry of the shorter name it contains
         count = sentence_count(approvals.of_owners(waiting, [name]))
-        words = f"{_counted(count, 'sentence')} to approve for {name}"
+        words = f"{counted(count, 'sentence', 'sentences')} to approve for {name}"
         entries.append(
             {"kind": "approval", "count": count, "words": words, "link": f"/inbox#owner={quote(name, safe='')}"}
         )
@@ -209,7 +191,3 @@ def _for_you(team: Team, waiting: list[ApprovalRequest], config: TeamsConfig) ->
 def _listed(names: list[str]) -> str:
     """ "call transcripts and call export": names joined as a sentence lists them."""
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
-
-
-def _counted(count: int, noun: str) -> str:
-    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"

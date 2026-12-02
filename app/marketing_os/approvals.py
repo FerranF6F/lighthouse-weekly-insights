@@ -37,7 +37,6 @@ _COLUMNS = (
 )
 NOTE_LIMIT = 200  # characters: a rejection's note is one line
 CLOSED_WORDS = "Closed: the run was approved without this sentence, so nothing waits on this decision."
-NO_TEAM_WORDS = "No team can approve this; rewrite it."  # a request stored before D-49 whose owner is no team
 TEAMS_UNREADABLE = (
     "The teams configuration could not be read, so no claim can be sent for approval or decided now. Ask whoever runs "
     "the app."

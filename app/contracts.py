@@ -39,6 +39,18 @@ class AssetRole(StrEnum):
     UNKNOWN = "unknown"
 
 
+ASSET_ROLE_NAMES = {  # each role as the pages name it, and My work's sentences
+    AssetRole.BRIEF: "positioning brief",
+    AssetRole.BLOG_POST: "blog post",
+    AssetRole.RULES: "email rules",
+    AssetRole.CALL_EXPORT: "call export",
+    AssetRole.CALL_TRANSCRIPTS: "call transcripts",
+    AssetRole.PREVIOUS_EMAIL: "previous email",
+    AssetRole.NOT_EMAIL_ASSET: "not an email asset",
+    AssetRole.UNKNOWN: "not sure",
+}
+
+
 class Section(Contract):
     """A heading and the lines under it, from a document; a section includes its heading (FR-01, FR-16)."""
 

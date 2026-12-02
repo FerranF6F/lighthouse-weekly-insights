@@ -32,12 +32,29 @@ from fastapi.testclient import TestClient
 
 from app.checks import make_check
 from app.checks.parts import Part, whole_draft
-from app.contracts import ApprovalRequest, CheckResult, CheckStatus, Evidence, Freshness, Signal, SignalKind
+from app.contracts import (
+    ApprovalRequest,
+    Asset,
+    AssetRole,
+    CheckResult,
+    CheckStatus,
+    Evidence,
+    Freshness,
+    Section,
+    Signal,
+    SignalKind,
+)
+from app.ingest import AssetsNotReadyError, require_assets
+from app.knowledge.answer import BlogAnswer, DocumentFacts, ProductFactAnswer
+from app.knowledge.facts import compile_facts
+from app.knowledge.sources import compile_source
+from app.knowledge.verify import Document, Verifier
 from app.web import pages
 from app.web.export import DEFAULT_BUTTON, hubspot_export
 from app.web.server import create_app
 from app.web.sources import NEXT_STEPS, OUTDATED_WITHOUT_DATE, next_step
-from app.web.view import STATUS_WORDS, checks_view, evidence_label
+from app.web.view import checks_view, evidence_label
+from app.weekly_email import pipeline
 
 from .checks_kit import example_draft
 from .conftest import KIT_DIR, REPO_ROOT, fast_settings
@@ -483,12 +500,6 @@ def test_fr27_the_sidebar_shows_my_work_then_the_team_s_apps_then_the_pages_ever
     assert "font-size: 12.5px" in label_rule and "color: var(--muted)" in label_rule and "uppercase" not in css
 
 
-def test_nfr07_the_page_and_the_server_word_a_check_status_the_same():
-    words = {status.value: word for status, word in STATUS_WORDS.items()}
-
-    assert {status: state[1] for status, state in js_data("STATES")["check"].items()} == words
-
-
 def test_fr27_each_team_sees_only_its_apps_in_the_navigation(client):
     apps = {app["id"] for app in js_data("APPS")}
 
@@ -534,13 +545,51 @@ def test_nfr07_no_requirement_id_appears_on_a_page(client, path):
     assert not CODE_WORDS.search(shown + code)  # the app, not "code", on the screen
 
 
-def test_nfr07_the_screen_says_the_app_where_it_once_said_code():
-    for old, new in (
-        ("Not used: code is not sure of its role", "Not used: the app is not sure of its role"),
-        ("Code is not sure about these files", "The app is not sure about these files"),
-        ("Code could not read the date", "The app could not read the date"),
-    ):
-        assert CODE_WORDS.search(old) and not CODE_WORDS.search(new)  # what the screen tests would catch
+def _file(name: str, role: AssetRole, confident: bool, *lines: str) -> Asset:
+    """A file of the week with one section, read and classified."""
+    section = Section(id="0000aaaa#1", heading=lines[0] if lines else "", level=1, lines=list(lines[1:]))
+    return Asset(
+        file_name=name,
+        sha256="0" * 64,
+        key="0000aaaa",
+        role=role,
+        role_confident=confident,
+        role_reason="",
+        sections=[section] if lines else [],
+    )
+
+
+def test_nfr07_the_messages_the_app_writes_when_unsure_say_the_app():
+    """Made by the functions that write them, each message reaches the screen as an ignored item or a stop."""
+    check = Verifier()
+    about = DocumentFacts(date="sometime soon", review_rhythm="now and then")
+    source = _file("notes.docx", AssetRole.BRIEF, True, "About", "Updated sometime soon.", "Reviewed now and then.")
+    compile_source(about, Document("brief", source), AssetRole.BRIEF, {}, dt.date(2026, 1, 5), check)
+    post = _file("post.docx", AssetRole.BLOG_POST, True, "Planner", "Planner shows the week ahead.", "Out some day.")
+    fact = ProductFactAnswer(feature="Planner", introduced="some day", quote="Planner shows the week ahead.")
+    answer = BlogAnswer(product_facts=[fact])
+    compile_facts(answer, Document("blog post", post), Document("brief", source), dt.date(2026, 1, 5), check)
+    documents = [
+        _file(f"{role.value}.docx", role, True, "Heading", "A line.")
+        for role in (AssetRole.BRIEF, AssetRole.RULES, AssetRole.BLOG_POST)
+    ]
+    unsure = _file("last week.docx", AssetRole.PREVIOUS_EMAIL, False, "Heading", "A line.")
+    with pytest.raises(AssetsNotReadyError) as stopped:
+        require_assets([*documents[1:], _file("maybe.docx", AssetRole.BRIEF, False, "Heading", "A line."), unsure])
+
+    messages = {
+        "could not read the date": check.ignored[0].reason,
+        "could not read the review rhythm": check.ignored[1].reason,
+        "could not resolve when": check.ignored[2].reason,
+        "confirm which file it is, as the app is not sure": str(stopped.value),
+        "The app is not sure about these files": str(stopped.value),
+        "The app is not sure of the role of last week.docx": pipeline._not_ready([*documents, unsure]),
+        "Not used: the app is not sure of its role": pipeline._left_to_owner([unsure])[0].reason,
+    }
+    assert len(check.ignored) == 3
+    for words, message in messages.items():
+        assert words in message and not CODE_WORDS.search(message), message
+    assert all(message.startswith("The app could not") for message in (item.reason for item in check.ignored))
 
 
 @pytest.mark.parametrize("path", PAGES)

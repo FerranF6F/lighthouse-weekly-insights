@@ -89,8 +89,8 @@ def after_removal(document: Document, removed: set[Line]) -> Document:
     return Document(document.name, document.asset.model_copy(update={"sections": sections}))
 
 
-def without_flagged(
-    answer: KnowledgeAnswer, brief: Document, rules: Document, _blog: Document, removed: set[Line], check: Verifier
+def answer_without_removed_lines(
+    answer: KnowledgeAnswer, brief: Document, rules: Document, removed: set[Line], check: Verifier
 ) -> KnowledgeAnswer:
     """A copy of the answer without the items the documents no longer hold once the removed lines are gone, each one
     reported. Product facts are kept (`outside_brief`)."""

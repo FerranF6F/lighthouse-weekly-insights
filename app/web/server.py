@@ -24,9 +24,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict
 
-from ..checks import make_check, reading_order
 from ..config import Settings
-from ..contracts import AssetRole, Check, CheckResult, CheckStatus, Draft, ReviewPack
+from ..contracts import AssetRole, CheckResult, CheckStatus, Draft, ReviewPack
 from ..llm import LLMError
 from ..llm.errors import LLMUnavailableError
 from ..marketing_os import approvals, reads, runs
@@ -38,8 +37,6 @@ from .export import hubspot_export, preview_html
 from .view import checks_view, pack_view
 from .view_as import readable_teams
 
-CHANGED = "Changed: the AI reads it again when you continue."  # a part the second read has not read (D-45)
-CHANGED_NEXT = "Moving on from the draft runs the AI's read of the changed sentences; approval reads them too."
 PAGE = Path(__file__).with_name("page.html")
 ASSETS = {"common.js": "text/javascript", "common.css": "text/css"}  # what every page shares; nothing else is served
 
@@ -103,14 +100,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def record_read(run_id: str, texts: DraftTexts, draft: Draft) -> None:
         """Keep that the second read has read `draft`, the owner's texts, for the draft of the run they were written
         on, once they are checked to still belong to the stored one."""
-        reads.record_read(run_id, written_draft(still_stored(run_id, texts)), part_texts(draft), settings)
+        reads.record_read(run_id, written_draft(still_stored(run_id, texts)), pipeline.part_texts(draft), settings)
 
     def checks_for(run_id: str, result: CheckResult | None, draft: Draft | None) -> dict[str, Any]:
         """The screen's checks of `draft`, with where each claim's approval request stands, and a warning on each
         part the second read has not read yet (`changed`, D-45): such a part is never shown as passing on code
         alone. `changed` says how many there are, so moving on knows to have them read."""
         requests = approvals.requests_for_run(run_id, settings)  # read once, for the checks and their requests
-        changed = changed_parts(runs.load_pack(run_id, settings), draft, settings)
+        pack = runs.load_pack(run_id, settings)
+        read = reads.read_texts(run_id, written_draft(pack), settings) if pack else {}  # what later reads were given
+        changed = pipeline.changed_parts(pack, draft, read)
         checked = CheckResult(checks=[*(result or CheckResult()).checks, *changed])
         config = readable_teams(settings)  # a claim whose owner is no team offers no Ask (D-49)
         view = checks_view(checked, requests, approvals.approved_ids(requests), draft, config, EMAIL_APP)
@@ -320,33 +319,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return api
 
 
-def part_texts(draft: Draft) -> dict[str, str]:
-    """Each part's text, named as the screen names a part: "subject", "body-0", "sign_off"."""
-    return {
-        part.name if part.index is None else f"{part.name}-{part.index}": part.text for part in reading_order(draft)
-    }
-
-
 def written_draft(pack: ReviewPack) -> str:
     """Which draft of the run the reads belong to: the one written at `draft_ready_at`, which every new draft sets,
     with its texts' fingerprint. A draft written again with the same texts (another angle, then this one again) loses
     its flags, so it is another draft and starts with nothing read (D-47)."""
     ready = pack.run.draft_ready_at
     return f"{draft_key(pack.draft) if pack.draft else ''}@{ready.isoformat() if ready else ''}"
-
-
-def changed_parts(pack: ReviewPack | None, draft: Draft | None, settings: Settings) -> list[Check]:
-    """A warning for each part of `draft` the second read has not read: its text is neither the one the run wrote,
-    which the run's own second read read, nor one a later read of this same draft written was given (`reads`); a
-    read of another draft, even with the same texts, counts for nothing here. An approved run changes no more."""
-    if pack is None or pack.draft is None or draft is None or pack.run.approved_at is not None:
-        return []
-    generated, read = part_texts(pack.draft), reads.read_texts(pack.run.run_id, written_draft(pack), settings)
-    return [
-        make_check(part, "FR-33", "changed", CheckStatus.WARNING, part.text, CHANGED, CHANGED_NEXT)
-        for part, (key, text) in zip(reading_order(draft), part_texts(draft).items(), strict=True)
-        if text.strip() and text != generated.get(key) and text not in read.get(key, set())
-    ]
 
 
 def _names(given: str) -> list[str]:

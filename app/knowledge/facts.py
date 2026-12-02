@@ -45,7 +45,9 @@ def compile_facts(
         introduced = check.one(item.introduced, own_section, f'When "{feature}" was introduced')
         introduced_on = start_date(introduced, published) if introduced else None
         if introduced and introduced_on is None:
-            reason = f'Code could not resolve when "{feature}" was introduced from the post and its date: left empty.'
+            reason = (
+                f'The app could not resolve when "{feature}" was introduced from the post and its date: left empty.'
+            )
             check.report(blog.asset.file_name, reason, introduced, IgnoredKind.UNDECIDED)
         facts.append(
             ProductFact(

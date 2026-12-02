@@ -15,9 +15,11 @@ the tests.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 from ..contracts import (
+    ASSET_ROLE_NAMES,
     Angle,
     ApprovalRequest,
     AssetRole,
@@ -33,16 +35,11 @@ from ..contracts import (
     SourceText,
     TeamsConfig,
 )
-from ..marketing_os.approvals import NO_TEAM_WORDS, decision_words, no_team_reason
+from ..marketing_os.approvals import no_team_reason
+from ..text import counted, cut
 from .edits import draft_key, sentence_of
 
 STATUS_ORDER = {CheckStatus.RED: 0, CheckStatus.AMBER: 1, CheckStatus.WARNING: 2, CheckStatus.GREEN: 3}
-STATUS_WORDS = {  # the same words as the "check" table of STATES in common.js; a test keeps them in step
-    CheckStatus.RED: "Must change",
-    CheckStatus.AMBER: "Needs approval",
-    CheckStatus.WARNING: "To check",
-    CheckStatus.GREEN: "Passes",
-}
 PART_ORDER = ["subject", "preview", "greeting", "body", "cta", "sign_off", "draft"]
 PART_LABELS = {
     "subject": "Subject",
@@ -51,16 +48,6 @@ PART_LABELS = {
     "cta": "Button",
     "sign_off": "Sign-off",
     "draft": "Whole draft",
-}
-ROLE_NAMES = {
-    AssetRole.BRIEF: "positioning brief",
-    AssetRole.BLOG_POST: "blog post",
-    AssetRole.RULES: "email rules",
-    AssetRole.CALL_EXPORT: "call export",
-    AssetRole.CALL_TRANSCRIPTS: "call transcripts",
-    AssetRole.PREVIOUS_EMAIL: "previous email",
-    AssetRole.NOT_EMAIL_ASSET: "not an email asset",
-    AssetRole.UNKNOWN: "not sure",
 }
 IGNORED_WORDS = {  # (one, more than one)
     IgnoredKind.OTHER_SEGMENT: ("call from another segment", "calls from other segments"),
@@ -130,14 +117,16 @@ def pack_view(pack: ReviewPack) -> dict[str, Any]:
             {
                 "file_name": asset.file_name,
                 "role": asset.role.value,
-                "role_label": ROLE_NAMES[asset.role],
+                "role_label": ASSET_ROLE_NAMES[asset.role],
                 "confident": asset.role_confident,
                 "reason": asset.role_reason,
             }
             for asset in pack.assets
         ],
         "role_choices": [
-            {"value": role.value, "label": ROLE_NAMES[role]} for role in AssetRole if role is not AssetRole.UNKNOWN
+            {"value": role.value, "label": ASSET_ROLE_NAMES[role]}
+            for role in AssetRole
+            if role is not AssetRole.UNKNOWN
         ],
         "angles": [_angle(angle, pack) for angle in pack.angles],
         "why_angle": _why_angle(pack),
@@ -156,7 +145,7 @@ def pack_view(pack: ReviewPack) -> dict[str, Any]:
         "sources": [
             {
                 "file_name": source.file_name,
-                "role_label": ROLE_NAMES[source.role],
+                "role_label": ASSET_ROLE_NAMES[source.role],
                 "version": source.version,
                 "last_updated": source.last_updated.isoformat() if source.last_updated else "",
                 "owner": source.owner or "no owner",
@@ -177,7 +166,7 @@ def evidence_words(angle: Angle) -> str:
     ]
     by_count = sorted(named, key=lambda item: (-item[1], item[0]))
     languages = ", ".join(f"{count} in {language}" for language, count in by_count)
-    calls = _count(angle.evidence_calls, "call", "calls")
+    calls = counted(angle.evidence_calls, "call", "calls")
     verb = "asks" if angle.evidence_calls == 1 else "ask"
     return f"{calls} {verb} about this" + (f" ({languages})" if languages else "") + "."
 
@@ -280,7 +269,7 @@ def used(pack: ReviewPack) -> list[dict[str, Any]]:
                 items[source_id] = {
                     "group": group,
                     "label": label,
-                    "quote": _cut(" ".join(_body(text).split()), 140),
+                    "quote": cut(" ".join(_body(text).split()), 140),
                     "file": files.get(role, "") if role else "",
                     "used_in": [],
                 }
@@ -304,7 +293,7 @@ def claim_places(pack: ReviewPack | None) -> dict[str, str]:
     claims = pack.knowledge.claims if pack and pack.knowledge else None
     if claims is None:
         return {}
-    brief = ROLE_NAMES[AssetRole.BRIEF]
+    brief = ASSET_ROLE_NAMES[AssetRole.BRIEF]
     places = {item.id: f"{brief}: proof point {n}" for n, item in enumerate(claims.proof_points, 1)}
     return places | {item.id: f"{brief}: key message {n}" for n, item in enumerate(claims.key_messages, 1)}
 
@@ -315,7 +304,7 @@ def source_view(source_id: str, text: SourceText | None, places: dict[str, str] 
     if text is None:
         return {"id": source_id, "label": f"{source_id} (not in this week's documents)", "text": ""}
     if text.kind == "proof_point":
-        label = (places or {}).get(source_id, f"{ROLE_NAMES[AssetRole.BRIEF]}: proof point {source_id}")
+        label = (places or {}).get(source_id, f"{ASSET_ROLE_NAMES[AssetRole.BRIEF]}: proof point {source_id}")
     elif text.kind == "call":
         number = TRANSCRIPT.search(source_id) if text.role is AssetRole.CALL_TRANSCRIPTS else None
         if number:
@@ -324,8 +313,8 @@ def source_view(source_id: str, text: SourceText | None, places: dict[str, str] 
             label = f"{source_id} (call export)" if text.role is AssetRole.CALL_EXPORT else f"call {source_id}"
     else:
         heading = text.text.strip().splitlines()[0] if text.text.strip() else source_id
-        label = f"{ROLE_NAMES[text.role] if text.role else 'document'}: {_cut(heading, 60)}"
-    return {"id": source_id, "label": label, "text": _cut(text.text, EXCERPT)}
+        label = f"{ASSET_ROLE_NAMES[text.role] if text.role else 'document'}: {cut(heading, 60)}"
+    return {"id": source_id, "label": label, "text": cut(text.text, EXCERPT)}
 
 
 def evidence_label(ref: str, pack: ReviewPack | None, file_name: str = "") -> str:
@@ -341,7 +330,7 @@ def evidence_label(ref: str, pack: ReviewPack | None, file_name: str = "") -> st
     if ref in texts:
         return source_view(ref, texts[ref])["label"]
     if ref in {role.value for role in AssetRole}:
-        return ROLE_NAMES[AssetRole(ref)]
+        return ASSET_ROLE_NAMES[AssetRole(ref)]
     key, hashed, number = ref.partition("#")
     if hashed and pack and not file_name:  # "<asset key>#<n>": the key names the file, whatever its role
         file_name = {digest[:8]: name for name, digest in pack.run.asset_files.items()}.get(key, "")
@@ -370,7 +359,7 @@ def _ignored(pack: ReviewPack) -> dict[str, Any]:
             {
                 "label": evidence_label(item.ref, pack),
                 "reason": item.reason,
-                "detail": _cut(item.detail, DETAIL),
+                "detail": cut(item.detail, DETAIL),
             },
         )
         for item in items.values()
@@ -379,7 +368,7 @@ def _ignored(pack: ReviewPack) -> dict[str, Any]:
     for kind in IgnoredKind:  # one group per kind, in a fixed order, each titled with its count
         of_kind = [view for item_kind, view in views if item_kind is kind]
         if of_kind:
-            line = _count(len(of_kind), *IGNORED_WORDS[kind])
+            line = counted(len(of_kind), *IGNORED_WORDS[kind])
             if kind is IgnoredKind.OTHER_SEGMENT and pack.audience:
                 line += f" (the audience is {pack.audience})"
             groups.append({"title": line, "items": of_kind})
@@ -533,9 +522,11 @@ def _lines(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(lines.values())
 
 
-def _sentence_count(checks: list[Check]) -> int:
-    """How many sentences these claims are in, counted as one Ask sends them: by sentence and owner (D-50)."""
-    return len({(check.part, check.index, check.approver) for check in checks})
+def _sentence_count(checks: list[Check], owner: Callable[[Check], str]) -> int:
+    """How many sentences these claims are in, one per part of the draft and owner (D-50). `owner` names a claim's
+    owner: the brief's approver, as one Ask sends a sentence's claims, or the team its request went to, as the inbox
+    counts its cards."""
+    return len({(check.part, check.index, owner(check)) for check in checks})
 
 
 def _open(request: ApprovalRequest | None) -> bool:
@@ -588,11 +579,18 @@ def blocking_reasons(
     reasons: list[str] = []
     reds = sum(check.status is CheckStatus.RED for check in blocking)
     if reds:
-        reasons.append(f"{_count(reds, 'red check', 'red checks')} to fix")
-    stuck = _sentence_count([check for check in blocking if check.id in no_team])
+        reasons.append(f"{counted(reds, 'red check', 'red checks')} to fix")
+
+    def approver(check: Check) -> str:  # whom one Ask sends the claim to
+        return check.approver
+
+    def asked(check: Check) -> str:  # the team its request went to, as the inbox counts its cards
+        return requests[check.id].owner_team
+
+    stuck = _sentence_count([check for check in blocking if check.id in no_team], approver)
     if stuck:
         reasons.append(
-            f"{_count(stuck, 'sentence', 'sentences')} no team can approve: rewrite {'it' if stuck == 1 else 'them'}"
+            f"{counted(stuck, 'sentence', 'sentences')} no team can approve: rewrite {'it' if stuck == 1 else 'them'}"
         )
     ambers = [check for check in blocking if check.status is CheckStatus.AMBER and check.id not in no_team]
     unsent = [check for check in ambers if check.id not in requests]
@@ -600,36 +598,28 @@ def blocking_reasons(
     rejected = [check for check in ambers if check.id in requests and requests[check.id].status == "rejected"]
     if pending:
         owners = sorted({check.approver or "the brief's owner" for check in pending})
-        reasons.append(
-            f"{_count(_sentences(pending, requests), 'sentence', 'sentences')} waiting on {', '.join(owners)}"
-        )
+        waiting = _sentence_count(pending, asked)
+        reasons.append(f"{counted(waiting, 'sentence', 'sentences')} waiting on {', '.join(owners)}")
     if unsent:
-        reasons.append(f"{_count(_sentence_count(unsent), 'sentence', 'sentences')} to send for approval or rewrite")
+        to_send = _sentence_count(unsent, approver)
+        reasons.append(f"{counted(to_send, 'sentence', 'sentences')} to send for approval or rewrite")
     if rejected:
         owners = sorted({requests[check.id].owner_team or "the brief's owner" for check in rejected})
-        count = _sentences(rejected, requests)
+        count = _sentence_count(rejected, asked)
         them = "it" if count == 1 else "them"
-        reasons.append(f"{_count(count, 'sentence', 'sentences')} rejected by {', '.join(owners)}: rewrite {them}")
+        reasons.append(f"{counted(count, 'sentence', 'sentences')} rejected by {', '.join(owners)}: rewrite {them}")
     return reasons
-
-
-def _sentences(checks: list[Check], requests: dict[str, ApprovalRequest]) -> int:
-    """How many sentences these claims are in, one per part of the draft and owner, as the inbox counts its cards."""
-    return len({(check.part, check.index, requests[check.id].owner_team) for check in checks})
 
 
 def _check(check: Check, request: ApprovalRequest | None, blocks: bool, no_team: str = "") -> dict[str, Any]:
     """One check as the screen shows it. An amber claim that no longer blocks was approved by its owner for this
     exact sentence, so it is shown green; one its owner rejected says that these words cannot be sent (FR-30). One no
-    team can approve (`no_team`, its reason) stays amber, offers no Ask and says what to do instead (D-49); a request
-    for it stored before then says it waits on no one."""
-    status, status_words, next_step = check.status, STATUS_WORDS[check.status], check.next_step
-    if no_team:
-        next_step = no_team
+    team can approve (`no_team`, its reason) stays amber, offers no Ask and says what to do instead, even when a
+    request for it was stored before then (D-49)."""
+    status, next_step = check.status, no_team or check.next_step
     if check.status is CheckStatus.AMBER and not blocks:
-        status, status_words, next_step = CheckStatus.GREEN, "Approved by its owner", ""  # nothing left to do
+        status, next_step = CheckStatus.GREEN, ""  # approved by its owner: nothing left to do
     elif check.status is CheckStatus.AMBER and request is not None and request.status == "rejected":
-        status_words = "Rejected by its owner"
         next_step = (
             "Rewrite or remove this sentence: its owner rejected these exact words. The new sentence is checked "
             "again and, if it still needs approval, can be sent again."
@@ -637,7 +627,6 @@ def _check(check: Check, request: ApprovalRequest | None, blocks: bool, no_team:
     return {
         "id": check.id,
         "status": status.value,
-        "status_words": status_words,
         "requirement": check.requirement,
         "part": check.part,
         "index": check.index,
@@ -652,23 +641,15 @@ def _check(check: Check, request: ApprovalRequest | None, blocks: bool, no_team:
         # who found it, "AI" (the second read) or "Code", and whether it only says the part changed since (D-45, D-51)
         "by": "AI" if check.requirement == "FR-33" and check.status is CheckStatus.AMBER else "Code",
         "changed": check.requirement == "FR-33" and check.status is CheckStatus.WARNING,
-        "request": (_request(request) | ({"words": NO_TEAM_WORDS} if no_team else {})) if request else None,
+        "request": _request(request) if request else None,
     }
 
 
 def _request(request: ApprovalRequest) -> dict[str, str]:
-    """Where a claim's approval request stands: waiting, or its owner's decision with its time."""
-    owner = request.owner_team or "the brief's owner"
-    if request.status == "pending":
-        words = f"Sent to {owner}: waiting for their approval."
-    else:
-        words = f"{decision_words(request)}."
-    return {"id": request.id, "status": request.status, "owner": owner, "words": words, "note": request.note}
-
-
-def _count(number: int, one: str, more: str) -> str:
-    return f"{number} {one if number == 1 else more}"
-
-
-def _cut(text: str, length: int) -> str:
-    return text if len(text) <= length else text[: length - 1].rstrip() + "…"
+    """Where a claim's approval request stands, the owner it went to and their note, which a row words (`rows`)."""
+    return {
+        "id": request.id,
+        "status": request.status,
+        "owner": request.owner_team or "the brief's owner",
+        "note": request.note,
+    }

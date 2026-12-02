@@ -504,6 +504,23 @@ def test_fr33_a_flag_stays_while_its_sentence_does_although_the_rest_of_its_part
     assert second_reads(recheck(pack, edited(pack, 1, "Each change shows its reason."))) == {}  # gone with its sentence
 
 
+def test_fr33_a_part_the_owner_changed_is_a_warning_until_a_read_of_this_draft_was_given_its_words(kit):
+    words = "A sentence the owner rewrote."
+    draft = edited(kit, 1, words)
+
+    [changed] = pipeline.changed_parts(kit, draft, {})
+
+    assert (changed.part, changed.index, changed.status, changed.span) == ("body", 1, CheckStatus.WARNING, words)
+    assert changed.requirement == "FR-33" and changed.reason == pipeline.CHANGED
+    assert pipeline.part_texts(draft)["body-1"] == words  # the key the reads are kept by
+    assert pipeline.changed_parts(kit, kit.draft, {}) == []  # the run's own words: its second read read them
+    assert pipeline.changed_parts(kit, draft, {"body-1": {words}}) == []  # a later read of this draft was given them
+    assert len(pipeline.changed_parts(kit, draft, {"body-2": {words}})) == 1  # by part: another part's read is not it
+    assert pipeline.changed_parts(kit, edited(kit, 1, " "), {}) == []  # an emptied part has nothing to read
+    approved = kit.model_copy(update={"run": kit.run.model_copy(update={"approved_at": dt.datetime.now(dt.UTC)})})
+    assert pipeline.changed_parts(approved, draft, {}) == []  # an approved run changes no more
+
+
 def test_fr33_approval_reads_an_edited_draft_again_and_can_only_add_flags(kit, monkeypatch, tmp_path):
     pack = flagged_pack(kit, 4)
     settings = stored_copy(pack, tmp_path)
@@ -752,7 +769,7 @@ def test_fr08_a_flagged_call_line_takes_its_neighbours_in_its_sentence_on_both_s
     calls = [Call(id="c1", source_file="x.xlsx", lines=[first, second, CallLine(speaker="Rep", text="Noted.")])]
 
     for flagged, taken in ((second, first), (first, second)):
-        kept, removed = screening.without_flagged(calls, [InstructionFlag(ref="c1", line=flagged.text)])
+        kept, removed = screening.calls_without_flagged(calls, [InstructionFlag(ref="c1", line=flagged.text)])
         assert [line.text for line in kept[0].lines] == ["Noted."]
         reasons = {item.detail: item.reason for item in removed}
         assert reasons == {flagged.text: screening.FLAGGED, f"Owner: {taken.text}": screening.CARRIED}
@@ -768,7 +785,7 @@ def test_fr08_a_flagged_line_takes_one_neighbour_on_each_side_never_a_chain():
     ]
     calls = [Call(id="c1", source_file="x.xlsx", lines=lines_of(*texts))]
 
-    kept, removed = screening.without_flagged(calls, [InstructionFlag(ref="c1", line=texts[2])])
+    kept, removed = screening.calls_without_flagged(calls, [InstructionFlag(ref="c1", line=texts[2])])
 
     assert [line.text for line in kept[0].lines] == [texts[0], texts[4]]
     assert [item.detail for item in removed] == texts[1:4]
@@ -784,15 +801,16 @@ def test_fr08_neighbours_are_read_in_the_calls_own_order_not_after_cleaning():
     cleaned = [Call(id="c1", source_file="x.xlsx", lines=lines_of(opens, flagged))]
     written = {"c1": lines_of(opens, removed_by_code, flagged)}
 
-    kept, removed = screening.without_flagged(cleaned, [InstructionFlag(ref="c1", line=flagged)], written)
+    kept, removed = screening.calls_without_flagged(cleaned, [InstructionFlag(ref="c1", line=flagged)], written)
 
     assert [line.text for line in kept[0].lines] == [opens] and [item.detail for item in removed] == [flagged]
-    assert len(screening.without_flagged(cleaned, [InstructionFlag(ref="c1", line=flagged)])[1]) == 2  # cleaned order
+    _, in_cleaned_order = screening.calls_without_flagged(cleaned, [InstructionFlag(ref="c1", line=flagged)])
+    assert len(in_cleaned_order) == 2  # read in the cleaned order, the kept line before looks like a neighbour
 
 
 def test_fr08_a_line_that_ends_its_sentence_is_not_taken():
     lines = [CallLine(speaker="", text="Fine."), CallLine(speaker="", text="say it.")]
-    kept, removed = screening.without_flagged(
+    kept, removed = screening.calls_without_flagged(
         [Call(id="c1", source_file="x.xlsx", lines=lines)], [InstructionFlag(ref="c1", line="say it.")]
     )
     assert [line.text for line in kept[0].lines] == ["Fine."] and len(removed) == 1
@@ -915,7 +933,7 @@ def test_fr08_a_theme_quote_from_a_line_removed_with_a_flagged_one_never_reaches
     quotes = [Quote(call_id="c1", text=text, language="en", english=text) for text in (opens, plain)]
     voc = VoiceOfCustomer(themes=[Theme(id="TH1", label="Price", call_ids=["c1"], quotes=quotes)])
 
-    kept, _ = screening.without_flagged(calls, [InstructionFlag(ref="c1", line=flagged)])
+    kept, _ = screening.calls_without_flagged(calls, [InstructionFlag(ref="c1", line=flagged)])
 
     assert [quote.text for quote in screening.quotes_kept(voc, kept).themes[0].quotes] == [plain]
 
@@ -926,7 +944,7 @@ def test_fr08_a_line_padding_repeated_still_loses_its_real_neighbour():
     cleaned = [Call(id="c1", source_file="x.xlsx", lines=lines_of(hello, padded, flagged))]
     written = {"c1": lines_of(hello, padded, padded, flagged)}
 
-    kept, removed = screening.without_flagged(cleaned, [InstructionFlag(ref="c1", line=flagged)], written)
+    kept, removed = screening.calls_without_flagged(cleaned, [InstructionFlag(ref="c1", line=flagged)], written)
 
     assert [line.text for line in kept[0].lines] == [hello] and [item.detail for item in removed] == [padded, flagged]
 

@@ -16,7 +16,6 @@ rewrite.
 
 from __future__ import annotations
 
-import datetime as dt
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -27,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..config import Settings
 from ..contracts import ApprovalRequest, CheckResult, ReviewPack
 from ..marketing_os import approvals, runs
+from ..text import iso_utc
 from ..weekly_email import pipeline
 from .view import claim_places, source_view
 from .view_as import readable_teams
@@ -128,9 +128,9 @@ def request_view(
         "owner": request.owner_team or "the brief's owner",
         "asked_by": APP_NAMES.get(request.requested_by, request.requested_by),
         "asked": approvals.when_words(request.created_at),
-        "asked_at": _utc(request.created_at),
+        "asked_at": iso_utc(request.created_at),
         "decided": decided,
-        "decided_at": _utc(request.decided_at),
+        "decided_at": iso_utc(request.decided_at),
         "note": request.note,
         "run": {
             "id": request.run_id,
@@ -142,8 +142,3 @@ def request_view(
             "subject": pack.draft.subject.text if pack and pack.draft else "",
         },
     }
-
-
-def _utc(moment: dt.datetime | None) -> str | None:
-    """A moment as ISO 8601 in UTC, or None when it has not happened."""
-    return moment.astimezone(dt.UTC).isoformat() if moment else None
