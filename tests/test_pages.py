@@ -1529,7 +1529,7 @@ def walk_the_steps(call: Any, base: str, run_id: str) -> None:
     assert evaluate(call, f"[{frame}.getAttribute('sandbox'), {frame}.srcdoc.includes('href=')]") == ["", False]
     open_page(f"{base}/#team=demand_generation")
     _, _, text = rendered(call)
-    assert "1 approved email" in text and evaluate(call, SHOWN_STEPS) == []
+    assert "1 week · 1 email · 1 approved" in text and evaluate(call, SHOWN_STEPS) == []  # the Emails list
     evaluate(call, "document.querySelector('#emails a.action').click()")
     _, _, text = rendered(call)
     assert evaluate(call, SHOWN_STEPS) == ["step-export"] and "Approved · ready for HubSpot" in text
