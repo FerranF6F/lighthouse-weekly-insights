@@ -10,7 +10,8 @@ of those requirements, the constitution and the contracts.
 Status: spec approved (2026-11-27); waves 0, 1 and 2 built and approved by the user (2026-11-28); wave 3 built,
 attacked, fixed and approved by the user, with W4.3 done early (2026-11-29, D-36, D-37); wave 4 built, reviewed against
 the case (D-41), restyled (D-38) and approved by the user (2026-11-30); after the demo review, two teams (D-42) and the email app as a
-wizard of four steps with its approved emails (D-43), approved by the user (2026-11-30).
+wizard of four steps with its approved emails (D-43), approved by the user (2026-11-30); the user's demo review
+(D-44 to D-51, 2026-11-30 and 2026-12-01) and full manual test (D-52, D-53, 2026-12-02), each fix reviewed and merged.
 
 ## Calendar
 

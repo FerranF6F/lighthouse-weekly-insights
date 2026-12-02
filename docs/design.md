@@ -57,7 +57,9 @@ rhythm come from the asset, otherwise from the sources configuration, otherwise 
 
 ### Step 3 · Clean the calls
 Deterministic:
-- keep the segment of the email's audience;
+- keep the segment of the email's audience; when no call matches the audience the brief names, the one part of it
+  (split at a comma, colon, middle dot or spaced dash) that the calls' segments match, said on screen; with none or
+  several, nothing is guessed (D-53);
 - drop duplicates (same date and same text after normalising whitespace and case);
 - drop failed recordings (no line of speech);
 - collapse repeated lines;
@@ -314,13 +316,15 @@ ISO 8601. Every list is ordered as the page shows it.
   `draft_ready`, `waiting_on_others`, `waiting_on_you` (the run waits on the selected team, "Waiting for you"),
   `approved`. `role` is `owner` (the team owns the app), `approver` (it approves the run's claims) or
   `source_owner` (it owns a source the run reads); `role_words` says why in plain words, for example "You approve
-  its claims" or "It reads your call export", and is "" for `owner` (D-41). `link` leads to the team's own page:
+  its claims" or "It reads your call export", and is "" for `owner` (D-41). The page shows another team's
+  `draft_ready` as "Draft written", since "Ready for review" is the owner's step (D-53). `link` leads to the team's own page:
   the run for `owner`, the approvals inbox for `approver`, Sources for `source_owner` (D-48). Approvals waiting on a team are counted with
   `approvals.waiting()`.
 - **What waits on a team is counted in sentences, not claims.** One sentence can carry two claims (a product fact
   code found and the second read's flag on the whole sentence), and its owner decides them together. My work, the
   sidebar and the inbox count one per run, sentence and owner, the way the inbox groups its cards.
-- `GET /api/approvals` (W4.3, W4.0): each request also gives `asked_at` and `decided_at` (ISO UTC or null), from which
+- `GET /api/approvals` (W4.3, W4.0): each request also gives `team`, the id of the team its owner maps to (D-52),
+  and `asked_at` and `decided_at` (ISO UTC or null), from which
   My work lists recent activity together with each run's `draft_ready_at` and `approved_at`: all of it to the team
   that owns the app, and to any other team only the sentences sent to it, its decisions and the approval of those
   emails (D-52).
@@ -338,13 +342,16 @@ ISO 8601. Every list is ordered as the page shows it.
   brief, as at approval, storing its flags; it approves nothing. `{"read": true, "checks"}`, or 503 with `{"read":
   false, "message", "checks"}` when the model cannot run. What was read is recorded per draft written and part, so
   a new draft starts unread, even with the same texts; approval reads again any draft that differs from the generated
-  one (D-47).
+  one (D-47). When approval is refused because that read found claims it had not flagged before, its message names
+  their parts and what to do (D-52). An approved run shows its draft as approved, rebuilt from the run record's owner
+  edits, with that draft's checks; nothing can be sent for approval from it (D-52, FR-24).
 - Every checks view gives `changed`, the number of parts the second read has not read, and each such part a
   warning that never shows as passing and blocks nothing.
 - Every checks view gives, for the draft step's panel (D-51), `rows`: one entry per part that stands before
   approval, `{"part", "index", "part_label", "state", "state_words", "why", "owner", "action", "check_ids",
   "findings": [{"by": "AI" | "Code", "status", "words", "next_step", "spans", "check_ids"}]}`, findings with the same
-  words and next step merged; then `worth_a_look` (warnings) and `passed` (greens). `/api/runs/{run_id}/ask` sends
+  words and next step merged; then `worth_a_look` (warnings) and `passed` (greens), where a claim its owner approved
+  gives `approved_by` (D-52). `/api/runs/{run_id}/ask` sends
   every unsent claim of the row's sentence and owner with one ask, returning `requests` (D-50). What blocks approval
   is counted in sentences.
 - The screen also gives `used`: the items the draft cites (proof points, brief and blog sections, calls), each with
