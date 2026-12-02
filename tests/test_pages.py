@@ -817,6 +817,18 @@ def test_fr22_a_claim_its_owner_approved_says_who_approved_it_among_the_passed_c
     assert body.index("`${check.part_label}: `") < approved < body.index("check.reason")  # who, then why it was amber
 
 
+def test_fr27_another_teams_run_shows_a_draft_as_written_not_ready_for_review(client):
+    script = page_script(client.get("/my-work").text)
+    start = script.index("function stateChip(item) {")
+    body = script[start : script.index("\n}\n", start)]
+
+    assert 'sharedItem(item) && item.status === "draft_ready" ? chip("work", "draft_ready", "Draft written")' in body
+    assert ': chip("work", item.status);' in body  # the owner team's "Ready for review", and every other state
+    assert 'if (item.status !== "no_draft") return stateChip(item);' in script  # this week's line
+    assert 'earlier.map((run) => el("li", {}, stateChip(run),' in script  # and its earlier runs
+    assert js_data("STATES")["work"]["draft_ready"][1] == "Ready for review"
+
+
 def test_fr27_recent_activity_says_draft_written_and_shows_another_team_only_its_sentences(client):
     script = page_script(client.get("/my-work").text)
     body = script[script.index("function activity(items, requests) {") :]
@@ -1171,6 +1183,19 @@ def test_fr24_a_claim_no_team_can_approve_sends_the_owner_back_to_the_draft_to_r
     assert 'no_team: ["check", "amber"]' in script and 'row.action === "ask" && unlockedForAsking()' in script
 
 
+def test_fr24_the_approvals_step_never_says_every_sentence_is_approved_while_the_draft_still_blocks(client):
+    script = page_script(client.get("/").text)
+    body = script[script.index("function drawApprovals(groups) {") :]
+    body = body[: body.index("\n}\n")]
+
+    assert "state.checks && state.checks.blocked ? state.checks.blocking_reasons : []" in body  # the server's words
+    assert body.index('? callout("red"') < body.index('left.length ? callout("amber", "Still before approval:"')
+    assert body.index('"Still before approval:", `${left.join("; ")}.`, back())') < body.index(
+        '"Every sentence is approved."'
+    )
+    assert '!current.length && !left.length ? el("p"' in body  # "nothing was sent" only when nothing is left either
+
+
 def test_fr24_the_approvals_step_of_an_approved_run_says_it_is_approved(client):
     script = page_script(client.get("/").text)
     body = script[script.index("function drawApprovals(groups) {") :]
@@ -1199,7 +1224,9 @@ def test_fr24_a_sentence_rewritten_since_it_was_sent_shows_as_replaced_and_count
     )  # no longer in the owner's draft
     assert "const current = groups.filter((group) => !replacedByRewrite(group));" in body
     assert "current.filter((group) => sentenceStanding(group) === status).length" in body  # waiting, no team, rejected
-    assert '!current.length ? el("p"' in body and '"Every sentence is approved."' in body  # what is left decides
+    assert (
+        '!current.length && !left.length ? el("p"' in body and '"Every sentence is approved."' in body
+    )  # what is left
     assert 'replaced ? chip("request", "closed", "Replaced by a rewrite")' in body  # a neutral pill
     assert 'const standing = replaced ? "replaced" : sentenceStanding(group);' in body  # no way back to the draft
 

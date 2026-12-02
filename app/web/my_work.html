@@ -159,8 +159,15 @@ function waitingLine(entry) {
     el("a", { class: "button button-outline button-small", href: withTeam(entry.link) }, "Open", el("span", { class: "visually-hidden" }, `: ${entry.words}`), icon("arrow")));
 }
 
+// A run's state as the viewing team reads it (D-53). "Ready for review" is the step of the team that writes the email,
+// so a team that approves its claims or owns a source it reads sees such a draft as written; whatever waits on a team,
+// and an approved run, read the same for every team. The status itself stays one for all, as the figures count it.
+function stateChip(item) {
+  return sharedItem(item) && item.status === "draft_ready" ? chip("work", "draft_ready", "Draft written") : chip("work", item.status);
+}
+
 function standing(item) {
-  if (item.status !== "no_draft") return chip("work", item.status);
+  if (item.status !== "no_draft") return stateChip(item);
   const reason = item.status_words.replace(/^No draft\.\s*/, "");
   return el("div", {}, chip("work", item.status),
     el("details", { class: "disclosure failed" }, el("summary", {}, "Details"), el("p", { class: "disclosure-body" }, FAILED, " ", reason)));
@@ -194,7 +201,7 @@ function workLine({ latest: item, earlier }) {
       shared && item.role_words ? el("div", { class: "reason" }, item.role_words) : null),
     el("div", { class: "end" }, standing(item), actionFor(item)),
     earlier.length ? el("details", { class: "disclosure earlier-runs" }, el("summary", {}, counted(earlier.length, "earlier run", "earlier runs")),
-      el("ul", { class: "earlier disclosure-body" }, earlier.map((run) => el("li", {}, chip("work", run.status),
+      el("ul", { class: "earlier disclosure-body" }, earlier.map((run) => el("li", {}, stateChip(run),
         el("span", { class: "small muted" }, `${run.title} · updated ${formatTime(run.updated_at)}`),
         el("a", { class: "action small", href: withTeam(run.link) }, "Open", el("span", { class: "visually-hidden" }, ` the run updated ${formatTime(run.updated_at)}`)))))) : null);
 }

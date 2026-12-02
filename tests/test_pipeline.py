@@ -33,6 +33,7 @@ from app.contracts import (
     IgnoredItem,
     IgnoredKind,
     InstructionFlag,
+    Knowledge,
     OwnerEdit,
     Quote,
     ReviewPack,
@@ -652,6 +653,43 @@ def test_fr05_the_owners_audience_wins_over_the_briefs_and_a_banner_names_both(t
     [banner] = [banner for banner in pack.banners if banner.startswith("The audience is")]
     assert '"Chains"' in banner and '"Independents"' in banner
     assert len(ignored(pack, IgnoredKind.OTHER_SEGMENT)) > 17  # the brief's segment is filtered out now
+
+
+def briefs_audience(monkeypatch: pytest.MonkeyPatch, named: str) -> None:
+    """The knowledge step reads the brief's audience as `named`, as a model may answer with more than the segment."""
+    compile_knowledge = pipeline.compile_knowledge
+
+    def read(*args: Any, **kwargs: Any) -> Knowledge:
+        knowledge = compile_knowledge(*args, **kwargs)
+        claims = knowledge.claims.model_copy(update={"audience_segment": named})
+        return knowledge.model_copy(update={"claims": claims})
+
+    monkeypatch.setattr(pipeline, "compile_knowledge", read)
+
+
+def test_fr05_a_brief_audience_with_more_than_its_segment_keeps_the_calls_of_the_one_part_they_name(
+    kit, monkeypatch, tmp_path
+):
+    briefs_audience(monkeypatch, "Independents, Pricing Manager")  # the brief's title
+
+    pack = run_week(KIT_DIR, settings=settings_in(tmp_path))
+
+    assert pack.audience == "Independents"  # the run's audience, which the email's title shows
+    assert pack.banners[0] == (
+        'The audience is "Independents", the part of "Independents, Pricing Manager", as the brief names it, that '
+        'the calls name: the calls were kept for "Independents".'
+    )
+    assert ignored(pack, IgnoredKind.OTHER_SEGMENT) == ignored(kit, IgnoredKind.OTHER_SEGMENT)  # the kit's calls
+
+
+@pytest.mark.parametrize("named", ["Independents, Enterprise", "Resorts, Pricing Manager"])
+def test_fr05_a_brief_audience_with_two_matching_parts_or_none_is_not_corrected(monkeypatch, tmp_path, named):
+    briefs_audience(monkeypatch, named)
+
+    pack = run_week(KIT_DIR, settings=settings_in(tmp_path))
+
+    assert pack.audience == named and not texts(pack, "call")  # as before: nothing is guessed
+    assert f'No call was kept for the audience "{named}"' in pack.banners[0]
 
 
 def test_fr05_an_owners_audience_the_brief_names_too_shows_no_banner(tmp_path):

@@ -32,7 +32,7 @@ from collections.abc import Mapping, Set
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..calls import clean_calls
+from ..calls import audience_in_calls, clean_calls
 from ..calls.parse import segment_matches
 from ..calls.quarantine import line_text
 from ..checks import check_draft, find_span, make_check, reading_order
@@ -342,7 +342,9 @@ def _compile(
         for document, source in zip((brief, rules, blog), written[:3], strict=True)
     )
     citable = [brief, blog]  # neither a draft nor the drafting model sees a flagged line
-    audience = audience.strip() or knowledge.claims.audience_segment
+    given, named = audience.strip(), knowledge.claims.audience_segment
+    narrowed = "" if given else audience_in_calls(named, call_assets)  # the one part of it the calls name (D-53)
+    audience = given or narrowed or named
     calls = clean_calls(call_assets, audience)
     gone = [item for item in [*pack.ignored, *calls.ignored] if item.kind is IgnoredKind.QUARANTINED_LINE]
     pack = pack.model_copy(
@@ -366,7 +368,10 @@ def _compile(
         voc = voice_of_customer(calls, previous, knowledge, client)
     except LLMError as exc:
         error = _failed(exc)
-        return _evidence(pack, call_assets, audience, settings, citable, knowledge, calls.calls, error=error), client
+        evidence = _evidence(
+            pack, call_assets, audience, settings, citable, knowledge, calls.calls, error=error, narrowed=bool(narrowed)
+        )
+        return evidence, client
     kept, out_of_calls = calls_without_flagged(calls.calls, voc.instruction_flags, as_written(call_assets, audience))
     flagged_replies = {(flag.ref, flag.line) for flag in voc.instruction_flags}
     out_of_replies = (  # never drafted from: only shown
@@ -385,7 +390,7 @@ def _compile(
             ],
         }
     )
-    return _evidence(pack, call_assets, audience, settings, citable, knowledge, kept), client
+    return _evidence(pack, call_assets, audience, settings, citable, knowledge, kept, narrowed=bool(narrowed)), client
 
 
 def _evidence(
@@ -398,10 +403,12 @@ def _evidence(
     calls: list[Call] | None = None,
     *,
     error: str = "",
+    narrowed: bool = False,
 ) -> ReviewPack:
     """The pack with the kept calls, everything a sentence may cite, the banners and the reason there is no draft,
     if any. Calls not cleaned yet are cleaned here for the owner's audience: before the brief is compiled, the
-    owner's audience is the only one there is, and without it the segment filter is not applied (FR-05)."""
+    owner's audience is the only one there is, and without it the segment filter is not applied (FR-05). `narrowed`:
+    the audience is the one part of the brief's that the calls name (`audience_in_calls`)."""
     if calls is None:
         audience = audience.strip()
         cleaned = clean_calls(call_assets, audience)
@@ -412,7 +419,7 @@ def _evidence(
         update={
             "audience": audience,
             "source_texts": _source_texts(citable or [], calls, roles, knowledge),
-            "banners": _banners(audience, knowledge, calls, call_assets, pack.voc, settings),
+            "banners": _banners(audience, knowledge, calls, call_assets, pack.voc, settings, narrowed),
             "error": error,
         }
     )
@@ -532,13 +539,20 @@ def _banners(
     call_assets: list[Asset],
     voc: VoiceOfCustomer | None,
     settings: Settings,
+    narrowed: bool = False,
 ) -> list[str]:
-    """What the owner must know before reading the draft: an audience that is unknown, that is not the brief's, or
-    that kept no call (FR-05), and little customer evidence, by the same rule drafting uses (FR-12, FR-25). The
-    owner's audience and the brief's differ when the rule that matches calls to the audience tells them apart."""
+    """What the owner must know before reading the draft: an audience that is unknown, that is not the brief's, that
+    is only the part of the brief's the calls name (`narrowed`, D-53), or that kept no call (FR-05), and little
+    customer evidence, by the same rule drafting uses (FR-12, FR-25). The owner's audience and the brief's differ
+    when the rule that matches calls to the audience tells them apart."""
     banners = []
     brief_segment = knowledge.claims.audience_segment if knowledge else ""
-    if audience and brief_segment and not segment_matches(audience, brief_segment):
+    if narrowed:
+        banners.append(
+            f'The audience is "{audience}", the part of "{brief_segment}", as the brief names it, that the calls name: '
+            f'the calls were kept for "{audience}".'
+        )
+    elif audience and brief_segment and not segment_matches(audience, brief_segment):
         banners.append(
             f'The audience is "{audience}", as you gave it, not "{brief_segment}", the segment the brief names: the '
             f'calls were kept for "{audience}".'
