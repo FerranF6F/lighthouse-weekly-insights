@@ -180,13 +180,20 @@ def _labelled(owner: str, document: Document) -> bool:
     return any(stated.search(comparable(line)) for line in document.lines)
 
 
+def review_date(last_updated: date | None, rhythm: str, as_of: date) -> date | None:
+    """When the source's next review is or was due, or None when that cannot be told: without a date or a rhythm,
+    or with a last update after the "as of" date. The freshness and the Sources page both read it here."""
+    if last_updated is None or not rhythm or last_updated > as_of:
+        return None
+    return next_review(last_updated, rhythm)
+
+
 def freshness(last_updated: date | None, rhythm: str, as_of: date) -> Freshness:
     """Current; due in the 14 days before the next review, or in the last half of the review period when that is
-    shorter (a weekly source: 3 days, D-40); overdue after it. Unknown without a date or a rhythm, or with a last
-    update after the "as of" date."""
-    if last_updated is None or not rhythm or last_updated > as_of:
+    shorter (a weekly source: 3 days, D-40); overdue after it. Unknown without a next review (`review_date`)."""
+    review = review_date(last_updated, rhythm, as_of)
+    if review is None:
         return Freshness.UNKNOWN
-    review = next_review(last_updated, rhythm)
     if as_of > review:
         return Freshness.OVERDUE
     window = min(DUE_DAYS, (review - last_updated).days // 2)  # a month of 28 days or more keeps the 14 days

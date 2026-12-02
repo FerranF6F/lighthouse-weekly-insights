@@ -32,7 +32,8 @@ from ..contracts import (
     Team,
     TeamsConfig,
 )
-from ..knowledge.dates import next_review, spoken
+from ..knowledge.dates import spoken
+from ..knowledge.sources import review_date
 from ..marketing_os import runs, teams
 from ..marketing_os.signals import Remembered, counts, remembered, routed, seen_by
 from ..marketing_os.sources import LatestSource, latest_sources
@@ -127,7 +128,7 @@ def source_view(entry: LatestSource, config: TeamsConfig, viewer: Team | None = 
     and `own_words` why, when the source names no owner of a team."""
     source = entry.source
     team = teams.team_for_owner(source.owner, config)
-    review = next_review(source.last_updated, source.review_rhythm) if _reviewable(source, entry.as_of) else None
+    review = review_date(source.last_updated, source.review_rhythm, entry.as_of)
     apps = {app.id: app.name for app in config.apps}
     names = [apps.get(app, f"{app} (an app the teams configuration does not name)") for app in source.used_by]
     own, own_words = _own(source, team, viewer, config)
@@ -166,11 +167,6 @@ def _own(source: SourceInfo, team: Team | None, viewer: Team | None, config: Tea
         return False, ""
     why = f"{source.owner} matches no team" if source.owner else "It names no owner"
     return True, f"{why}, so it comes to {viewer.name}, which runs {' and '.join(owned)}."
-
-
-def _reviewable(source: SourceInfo, as_of: dt.date) -> bool:
-    """Whether the source has a next review: a last update not after the "as of" date and a rhythm code read."""
-    return source.last_updated is not None and source.review_rhythm != "" and source.last_updated <= as_of
 
 
 def status_words(source: SourceInfo, review: dt.date | None) -> str:
