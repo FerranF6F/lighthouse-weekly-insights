@@ -25,8 +25,9 @@ memo says what would come next (D-06).
 | Sat 28 Nov | Wave 1, then wave 2 | Every building block tested on its own |
 | Sun 29 Nov | Wave 3 | The email app runs end to end, attacked by the red team |
 | Mon 30 Nov | Wave 4; fixes from the red-team report; README and memo drafts | Prototype complete |
-| Tue 1 Dec | Memo, README, final checks, private GitHub repository | **Memo and link sent in the evening** |
-| Wed 2 Dec | Deck, demo script, backup video, code walkthrough, timed rehearsal | Ready for the interview |
+| Tue 1 Dec | Memo, README, final checks, private GitHub repository | Deliverables ready for the manual test |
+| Wed 2 Dec | Full manual test and its fixes (D-52, D-53); memo and link sent | **Memo and link sent** |
+| Thu 3 Dec | Deck, demo script, backup video, code walkthrough, timed rehearsal | Ready for the interview |
 
 The live model needs billing enabled on the Gemini key before wave 3: the free tier (about five requests per minute)
 is too slow for the red-team run.
@@ -146,7 +147,7 @@ in the contracts), three empty web modules already included by the server (`app/
 | W5.5 | Guided code walkthrough for the user, file by file, and a timed rehearsal | The user can explain every file |
 | W5.6 | Send the memo and the repository link on Wednesday 2 December | Sent |
 
-## Out of scope (say so in the memo)
+## Out of scope (say so in the memo or the deck)
 
 Visuals, translation, the real audience in HubSpot (checklist only), a real HubSpot push (export only), real login
 (configuration file), cloud deployment unless the user decides otherwise, the proof point coverage gap (told in the

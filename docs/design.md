@@ -5,7 +5,7 @@ in which order it is built.
 
 ## In one sentence
 
-The email owner drops in the week's assets and presses **Generate**. The app writes the Weekly Insights draft and
+The email owner drops in the week's assets and presses **Write the draft**. The app writes the Weekly Insights draft and
 hands it over with the evidence and checks that make it safe to send. The owner reviews in about two minutes, edits
 if needed, asks PMM for approval when a claim needs it, and approves.
 
@@ -188,10 +188,13 @@ unsubscribed contacts and support escalations.
 [Approve and export: blocked, 1 claim waiting on PMM]   [Edit]   [Ask PMM]
 ```
 
+(The early sketch: the built screen is the four steps under "Wave 4: screens and API", and what blocks is counted
+in sentences, D-50.)
+
 This draft is the reference example for the checker's tests: it passes every format check, every number is green,
 and its only blocking item is the approval-mode claim.
 
-What keeps the review fast: one screen; every sentence traceable to its source; checks re-run instantly on edit
+What keeps the review fast: one step at a time, with the draft and its checks side by side; every sentence traceable to its source; checks re-run instantly on edit
 (they are code); every red or amber says in plain words what is wrong and what to do; amber items come with a
 ready-made request for their owner; nothing the owner must hunt for.
 
@@ -256,7 +259,7 @@ page. A change to a shape below goes through the lead.
    it again as a new run, and the earlier run stays as it was (D-46).
 2. **Draft & checks**: the draft to edit and its checks; amber claims are sent to their owner from here. A changed
    sentence shows as changed and not yet read; moving on, by Next or by the bar, has the model read the changed
-   sentences first, and stays on this step if that read adds an amber or cannot run (D-45). "Read my changes now"
+   sentences first, and stays on this step if that read adds an amber or cannot run (D-45). "Check my changes with AI"
    asks for that read without moving on, and a line says that code checks every edit as it is typed (D-48).
 3. **Approvals**: the sentences sent for approval and where each stands; skipped when nothing is amber.
 4. **Approve & export**: the final email as it will look, its subject, preview and HTML to copy, and what stays

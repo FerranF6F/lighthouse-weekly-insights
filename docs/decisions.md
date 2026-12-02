@@ -84,7 +84,7 @@ failure. The kit stays in the repository because the app runs on it; the reposit
 **D-14 · A short deck (about eight slides, with speaker notes) for the four questions, plus the one-page memo.**
 Built with the same pptxgenjs pipeline the user used before.
 
-**D-15 · Repository outside the corporate OneDrive**, at `~/repos/lighthouse-email`.
+**D-15 · Repository in a plain local folder, outside any synced cloud folder**, at `~/repos/lighthouse-email`.
 
 ## Way of working
 
@@ -458,9 +458,11 @@ the earlier reads had missed it. Last, after two runs of the kit three signals s
 their evidence, and the quotes the model picks vary between runs ("They show local events too." with or without "Is
 that something you have?"). A signal is now known by what it is about: the claim contradicted, the call and what the
 rep said, the reply. Why: the owner should be told the truth at each step, in the words that fit what happened, and
-a second run should count what it sees again, as FR-29 already required.
+a second run should count what it sees again, as FR-29 already required. The review of these fixes found one more:
+an approved run, opened again, showed the generated draft instead of the one approved; it now shows the approved
+draft, rebuilt from the recorded edits, and sends nothing for approval.
 
-**D-53 · Three more fixes from the same test, asked for by the user.** On a clean store, with no cached knowledge,
+**D-53 · Four more fixes from the same test, asked for by the user.** On a clean store, with no cached knowledge,
 the real model read the kit's audience as "Independents, Pricing Manager", the brief's title, although the prompt asks
 for the segment's name without the product; every earlier compile had answered "Independents". No call matched, so
 the draft was written from the blog post alone. The screen said so and offered the audience field, but the answer

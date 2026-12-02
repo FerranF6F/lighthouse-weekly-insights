@@ -22,7 +22,8 @@ table at the end; the lead updates it at merge time.
 The case asks to state assumptions and carry on. These hold for every requirement below.
 
 - **Audience.** The email's audience is the segment the brief names. Calls are matched to it through their segment
-  field; if no value matches, the owner picks the segment. When the brief could not be compiled (for example with no
+  field; when none matches and exactly one part of the brief's audience matches the calls' segments, that part is
+  used and the screen says so (D-53); otherwise the owner picks the segment. When the brief could not be compiled (for example with no
   model), the owner can give the audience; otherwise calls are cleaned without the segment filter and a banner says
   so.
 - **Language.** The email is written in English; translation is out of scope (D-03). Language patterns in code
