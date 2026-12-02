@@ -930,11 +930,13 @@ function renderChecks(checks) {
   else drawSteps();
 }
 
+const APPROVED = "Approved. Start a new run to send a new version.";  // what the page says of an approved run
+
 // What blocks approval, or that nothing does, or that the run is approved.
 function reasonItems(checks) {
   const approved = Boolean(state.pack.approved_at);
   return (approved
-    ? [el("li", { class: "ok" }, icon("green"), el("span", {}, "Approved. Start a new run to send a new version."))]
+    ? [el("li", { class: "ok" }, icon("green"), el("span", {}, APPROVED))]
     : !state.pack.draft ? [el("li", {}, icon("red"), el("span", {}, "There is no draft to approve."))]
     : checks.blocked ? checks.blocking_reasons.map((reason) => el("li", {}, icon("red"), el("span", {}, capitalised(reason))))
     : [el("li", { class: "ok" }, icon("green"), el("span", {}, "Nothing blocks approval."))]);
@@ -1041,6 +1043,7 @@ async function askOwner(checkId) {
   try {
     const data = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/ask`, { check_id: checkId, texts: state.texts });
     renderChecks(data.checks);
+    fill($("refusal"));  // the owner did what a refused approval asked: the row now says it waits
     refreshCounts();  // the sidebar's counts follow
     const claims = (data.requests || [data.request]).length;
     setStatus("checks-status", `Sent to ${data.request.owner_team || "the brief's owner"}${claims > 1 ? `, with the sentence's ${claims} claims together` : ""}. Their decision shows here when you come back to this tab.`, "done");
@@ -1258,7 +1261,7 @@ function drawApprovals(groups) {
     : waiting ? callout("amber", `${counted(waiting, "sentence waits", "sentences wait")} for a decision.`, "This page checks again when you come back to it.")
     : stuck ? callout("amber", `${counted(stuck, "sentence", "sentences")} no team can approve.`, "Rewrite it in the draft so that it claims only what the brief approves.", back())
     : rejected ? callout("red", `${counted(rejected, "sentence was", "sentences were")} rejected.`, "Rewrite or remove it in the draft, then send it again.", back())
-    : callout("green", "Every sentence is approved.", "Next: approve and export."));
+    : callout("green", "Every sentence is approved.", state.pack && state.pack.approved_at ? APPROVED : "Next: approve and export."));
   fill($("approvals-list"), groups.map((group) => {
     const note = (group.find((request) => request.status === "rejected" && request.note) || {}).note;
     const replaced = replacedByRewrite(group);

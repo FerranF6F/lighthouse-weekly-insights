@@ -1171,6 +1171,24 @@ def test_fr24_a_claim_no_team_can_approve_sends_the_owner_back_to_the_draft_to_r
     assert 'no_team: ["check", "amber"]' in script and 'row.action === "ask" && unlockedForAsking()' in script
 
 
+def test_fr24_the_approvals_step_of_an_approved_run_says_it_is_approved(client):
+    script = page_script(client.get("/").text)
+    body = script[script.index("function drawApprovals(groups) {") :]
+    body = body[: body.index("\n}\n")]
+
+    assert 'const APPROVED = "Approved. Start a new run to send a new version.";' in script
+    assert '"Every sentence is approved.", state.pack && state.pack.approved_at ? APPROVED : "Next: approve' in body
+    assert 'el("span", {}, APPROVED)' in script  # the same words as the final step's
+
+
+def test_fr20_a_successful_ask_clears_a_refused_approval_s_reason(client):
+    script = page_script(client.get("/").text)
+    start = script.index("async function askOwner(checkId) {")
+    body = script[start : script.index("\n}\n", start)]
+
+    assert body.index("renderChecks(data.checks);") < body.index('fill($("refusal"));') < body.index("} catch")
+
+
 def test_fr24_a_sentence_rewritten_since_it_was_sent_shows_as_replaced_and_counts_for_nothing(client):
     script = page_script(client.get("/").text)
     body = script[script.index("function drawApprovals(groups) {") :]
