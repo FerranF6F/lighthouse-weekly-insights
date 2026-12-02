@@ -15,6 +15,7 @@ the tests.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 from ..contracts import (
@@ -528,9 +529,11 @@ def _lines(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(lines.values())
 
 
-def _sentence_count(checks: list[Check]) -> int:
-    """How many sentences these claims are in, counted as one Ask sends them: by sentence and owner (D-50)."""
-    return len({(check.part, check.index, check.approver) for check in checks})
+def _sentence_count(checks: list[Check], owner: Callable[[Check], str]) -> int:
+    """How many sentences these claims are in, one per part of the draft and owner (D-50). `owner` names a claim's
+    owner: the brief's approver, as one Ask sends a sentence's claims, or the team its request went to, as the inbox
+    counts its cards."""
+    return len({(check.part, check.index, owner(check)) for check in checks})
 
 
 def _open(request: ApprovalRequest | None) -> bool:
@@ -584,7 +587,14 @@ def blocking_reasons(
     reds = sum(check.status is CheckStatus.RED for check in blocking)
     if reds:
         reasons.append(f"{counted(reds, 'red check', 'red checks')} to fix")
-    stuck = _sentence_count([check for check in blocking if check.id in no_team])
+
+    def approver(check: Check) -> str:  # whom one Ask sends the claim to
+        return check.approver
+
+    def asked(check: Check) -> str:  # the team its request went to, as the inbox counts its cards
+        return requests[check.id].owner_team
+
+    stuck = _sentence_count([check for check in blocking if check.id in no_team], approver)
     if stuck:
         reasons.append(
             f"{counted(stuck, 'sentence', 'sentences')} no team can approve: rewrite {'it' if stuck == 1 else 'them'}"
@@ -595,22 +605,17 @@ def blocking_reasons(
     rejected = [check for check in ambers if check.id in requests and requests[check.id].status == "rejected"]
     if pending:
         owners = sorted({check.approver or "the brief's owner" for check in pending})
-        reasons.append(
-            f"{counted(_sentences(pending, requests), 'sentence', 'sentences')} waiting on {', '.join(owners)}"
-        )
+        waiting = _sentence_count(pending, asked)
+        reasons.append(f"{counted(waiting, 'sentence', 'sentences')} waiting on {', '.join(owners)}")
     if unsent:
-        reasons.append(f"{counted(_sentence_count(unsent), 'sentence', 'sentences')} to send for approval or rewrite")
+        to_send = _sentence_count(unsent, approver)
+        reasons.append(f"{counted(to_send, 'sentence', 'sentences')} to send for approval or rewrite")
     if rejected:
         owners = sorted({requests[check.id].owner_team or "the brief's owner" for check in rejected})
-        count = _sentences(rejected, requests)
+        count = _sentence_count(rejected, asked)
         them = "it" if count == 1 else "them"
         reasons.append(f"{counted(count, 'sentence', 'sentences')} rejected by {', '.join(owners)}: rewrite {them}")
     return reasons
-
-
-def _sentences(checks: list[Check], requests: dict[str, ApprovalRequest]) -> int:
-    """How many sentences these claims are in, one per part of the draft and owner, as the inbox counts its cards."""
-    return len({(check.part, check.index, requests[check.id].owner_team) for check in checks})
 
 
 def _check(check: Check, request: ApprovalRequest | None, blocks: bool, no_team: str = "") -> dict[str, Any]:
