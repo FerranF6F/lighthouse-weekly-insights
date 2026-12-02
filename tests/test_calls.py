@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from app.calls import clean_calls
+from app.calls import audience_in_calls, clean_calls
 from app.calls.parse import segment_matches
 from app.calls.quarantine import quarantine
 from app.contracts import Asset, AssetRole, Call, CallLine, CleanCalls, IgnoredKind, Section
@@ -315,6 +315,24 @@ def test_fr05_document_without_any_transcript_is_reported():
     result = clean_calls([asset], "Independent")
 
     assert (result.calls, [item.kind for item in result.ignored]) == ([], [IgnoredKind.UNREADABLE])
+
+
+@pytest.mark.parametrize(
+    ("audience", "found"),
+    [
+        ("Independents, Pricing Manager", "Independents"),  # the brief's title: one part names the calls' segment
+        ("Pricing Manager · independent", "independent"),
+        ("Independent", ""),  # the whole names a segment: nothing to correct
+        ("Independents, Enterprise", ""),  # two segments: code does not choose
+        ("Independents: independent", "Independents"),  # two parts, one segment
+        ("Resorts - Pricing Manager", ""),  # no part names a segment
+        ("Chain-group", ""),  # a hyphen inside a word does not split it
+    ],
+)
+def test_fr05_an_audience_that_names_more_than_a_segment_is_the_one_part_the_calls_name(kit, audience, found):
+    export, transcripts, _ = kit
+
+    assert audience_in_calls(audience, [export, transcripts]) == found
 
 
 def test_fr05_assets_of_other_roles_are_left_alone():

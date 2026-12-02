@@ -21,6 +21,35 @@ from .quarantine import line_text, quarantine
 _BRACKETED = re.compile(r"\[[^\]]*\]|\([^)]*\)")  # notes in square or round brackets: [no audio], (laughs)
 _LETTER_OR_DIGIT = re.compile(r"[^\W_]")
 _BLOCK = 5  # the longest block of lines that padding repeats back to back
+# Where an audience that names more than a segment splits: a comma, a colon, a middle dot, an en or em dash, or a
+# hyphen between spaces, since one inside a word ("Guest-house") joins it.
+_AUDIENCE_PARTS = re.compile(r"[,:\u00b7\u2013\u2014]|\s-\s")
+
+
+def audience_in_calls(audience: str, assets: list[Asset]) -> str:
+    """The one part of an audience that the calls name, when the whole names no call's segment (FR-05, D-53): a brief
+    may give its audience with more than the segment ("Guest houses, spring offer"). The audience is split at a
+    comma, a colon, a middle dot or a dash. "" when the whole matches a call, or when no part or parts of two
+    segments do: code does not choose between segments."""
+    if not audience.strip() or _names_a_call(assets, audience):
+        return ""
+    parts = dict.fromkeys(part.strip() for part in _AUDIENCE_PARTS.split(audience) if part.strip())
+    found = [part for part in parts if _names_a_call(assets, part)]
+    return found[0] if found and all(segment_matches(part, found[0]) for part in found) else ""
+
+
+def _names_a_call(assets: list[Asset], audience: str) -> bool:
+    """Whether a call of the call files has this audience as its segment, whatever else cleaning would drop."""
+    for asset in assets:
+        if asset.role is AssetRole.CALL_EXPORT:
+            found, _ = export_calls(asset, audience)
+        elif asset.role is AssetRole.CALL_TRANSCRIPTS:
+            found, _ = transcript_calls(asset, audience)
+        else:
+            continue
+        if any(segment_matches(call.segment, audience) for call in found):
+            return True
+    return False
 
 
 def clean_calls(assets: list[Asset], audience: str) -> CleanCalls:
