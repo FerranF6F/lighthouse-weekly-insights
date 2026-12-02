@@ -1313,7 +1313,8 @@ function drawEmails(data) {
   state.emails = data;
   const emails = data.emails || [];
   const approved = emails.filter((email) => email.approved).length;
-  fill($("run-meta"), el("span", {}, emails.length ? `${counted(emails.length, "week", "weeks")} · ${counted(approved, "approved email", "approved emails")}` : "No email yet"));
+  const weeks = new Set(emails.map((email) => email.week)).size;  // a week holds an email for each audience (D-53)
+  fill($("run-meta"), el("span", {}, emails.length ? `${counted(weeks, "week", "weeks")} · ${counted(emails.length, "email", "emails")} · ${approved} approved` : "No email yet"));
   if (!emails.length) {
     fill($("emails"), emptyState({ iconName: "mail", title: "No email yet", text: "An email shows here once a week's draft is written.", heading: "h3" }));
     return;
