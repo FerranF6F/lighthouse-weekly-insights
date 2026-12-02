@@ -33,16 +33,10 @@ from ..contracts import (
     SourceText,
     TeamsConfig,
 )
-from ..marketing_os.approvals import NO_TEAM_WORDS, decision_words, no_team_reason
+from ..marketing_os.approvals import no_team_reason
 from .edits import draft_key, sentence_of
 
 STATUS_ORDER = {CheckStatus.RED: 0, CheckStatus.AMBER: 1, CheckStatus.WARNING: 2, CheckStatus.GREEN: 3}
-STATUS_WORDS = {  # the same words as the "check" table of STATES in common.js; a test keeps them in step
-    CheckStatus.RED: "Must change",
-    CheckStatus.AMBER: "Needs approval",
-    CheckStatus.WARNING: "To check",
-    CheckStatus.GREEN: "Passes",
-}
 PART_ORDER = ["subject", "preview", "greeting", "body", "cta", "sign_off", "draft"]
 PART_LABELS = {
     "subject": "Subject",
@@ -621,15 +615,12 @@ def _sentences(checks: list[Check], requests: dict[str, ApprovalRequest]) -> int
 def _check(check: Check, request: ApprovalRequest | None, blocks: bool, no_team: str = "") -> dict[str, Any]:
     """One check as the screen shows it. An amber claim that no longer blocks was approved by its owner for this
     exact sentence, so it is shown green; one its owner rejected says that these words cannot be sent (FR-30). One no
-    team can approve (`no_team`, its reason) stays amber, offers no Ask and says what to do instead (D-49); a request
-    for it stored before then says it waits on no one."""
-    status, status_words, next_step = check.status, STATUS_WORDS[check.status], check.next_step
-    if no_team:
-        next_step = no_team
+    team can approve (`no_team`, its reason) stays amber, offers no Ask and says what to do instead, even when a
+    request for it was stored before then (D-49)."""
+    status, next_step = check.status, no_team or check.next_step
     if check.status is CheckStatus.AMBER and not blocks:
-        status, status_words, next_step = CheckStatus.GREEN, "Approved by its owner", ""  # nothing left to do
+        status, next_step = CheckStatus.GREEN, ""  # approved by its owner: nothing left to do
     elif check.status is CheckStatus.AMBER and request is not None and request.status == "rejected":
-        status_words = "Rejected by its owner"
         next_step = (
             "Rewrite or remove this sentence: its owner rejected these exact words. The new sentence is checked "
             "again and, if it still needs approval, can be sent again."
@@ -637,7 +628,6 @@ def _check(check: Check, request: ApprovalRequest | None, blocks: bool, no_team:
     return {
         "id": check.id,
         "status": status.value,
-        "status_words": status_words,
         "requirement": check.requirement,
         "part": check.part,
         "index": check.index,
@@ -652,18 +642,18 @@ def _check(check: Check, request: ApprovalRequest | None, blocks: bool, no_team:
         # who found it, "AI" (the second read) or "Code", and whether it only says the part changed since (D-45, D-51)
         "by": "AI" if check.requirement == "FR-33" and check.status is CheckStatus.AMBER else "Code",
         "changed": check.requirement == "FR-33" and check.status is CheckStatus.WARNING,
-        "request": (_request(request) | ({"words": NO_TEAM_WORDS} if no_team else {})) if request else None,
+        "request": _request(request) if request else None,
     }
 
 
 def _request(request: ApprovalRequest) -> dict[str, str]:
-    """Where a claim's approval request stands: waiting, or its owner's decision with its time."""
-    owner = request.owner_team or "the brief's owner"
-    if request.status == "pending":
-        words = f"Sent to {owner}: waiting for their approval."
-    else:
-        words = f"{decision_words(request)}."
-    return {"id": request.id, "status": request.status, "owner": owner, "words": words, "note": request.note}
+    """Where a claim's approval request stands, the owner it went to and their note, which a row words (`rows`)."""
+    return {
+        "id": request.id,
+        "status": request.status,
+        "owner": request.owner_team or "the brief's owner",
+        "note": request.note,
+    }
 
 
 def _count(number: int, one: str, more: str) -> str:

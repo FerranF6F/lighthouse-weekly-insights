@@ -53,7 +53,7 @@ from app.web import pages
 from app.web.export import DEFAULT_BUTTON, hubspot_export
 from app.web.server import create_app
 from app.web.sources import NEXT_STEPS, OUTDATED_WITHOUT_DATE, next_step
-from app.web.view import STATUS_WORDS, checks_view, evidence_label
+from app.web.view import checks_view, evidence_label
 from app.weekly_email import pipeline
 
 from .checks_kit import example_draft
@@ -498,12 +498,6 @@ def test_fr27_the_sidebar_shows_my_work_then_the_team_s_apps_then_the_pages_ever
     assert 'el("ul", { "aria-labelledby": label ? id : null }, pages.map(link))' in common  # each group is named
     label_rule = re.search(r"\.nav-group-label \{([^}]*)\}", css).group(1)
     assert "font-size: 12.5px" in label_rule and "color: var(--muted)" in label_rule and "uppercase" not in css
-
-
-def test_nfr07_the_page_and_the_server_word_a_check_status_the_same():
-    words = {status.value: word for status, word in STATUS_WORDS.items()}
-
-    assert {status: state[1] for status, state in js_data("STATES")["check"].items()} == words
 
 
 def test_fr27_each_team_sees_only_its_apps_in_the_navigation(client):

@@ -127,8 +127,7 @@ function sentenceStanding(group) {
 }
 
 // How every status a page shows looks: its tone, its word and its icon. Written as data (a test reads it), so each
-// status the server can send has all three; the "check" words are view.py's STATUS_WORDS, which a test keeps in
-// step. An overdue source is a warning: it never blocks anything.
+// status the server can send has all three. An overdue source is a warning: it never blocks anything.
 const STATES = {
   "check": {"red": ["red", "Must change", "red"], "amber": ["amber", "Needs approval", "amber"], "warning": ["warning", "To check", "warning"], "green": ["green", "Passes", "green"]},
   "work": {"no_draft": ["red", "No draft", "red"], "draft_ready": ["warning", "Ready for review", "mail"], "waiting_on_others": ["amber", "Waiting on others", "clock"], "waiting_on_you": ["amber", "Waiting for you", "clock"], "approved": ["green", "Approved", "green"]},

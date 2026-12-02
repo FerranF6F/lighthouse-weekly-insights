@@ -681,8 +681,10 @@ def test_fr20_an_approved_claim_no_longer_blocks(client, backend, settings):
     response = client.post(f"/api/runs/{run_id}/approve", json=texts())
 
     assert response.status_code == 200 and response.json()["approved"] is True
-    claim = next(check for check in response.json()["checks"]["checks"] if check["requirement"] == "FR-18")
-    assert (claim["status"], claim["blocks"], claim["status_words"]) == ("green", False, "Approved by its owner")
+    checks = response.json()["checks"]
+    claim = next(check for check in checks["checks"] if check["requirement"] == "FR-18")
+    assert (claim["status"], claim["blocks"]) == ("green", False)
+    assert claim["id"] in {check["id"] for check in checks["passed"]}  # the page lists it as passed
 
 
 def test_fr20_editing_an_approved_sentence_opens_it_again(client, backend, settings):
@@ -760,7 +762,9 @@ def test_fr24_ask_pmm_stores_the_claim_the_sentence_and_its_sources(client, sett
     )
     assert [stored.id for stored in approvals.requests_for_run(run_id, settings)] == [request["id"]]
     amber = next(check for check in answer.json()["checks"]["checks"] if check["status"] == "amber")
-    assert amber["request"]["words"] == f"Sent to {BRIEF_OWNER}: waiting for their approval." and not amber["can_ask"]
+    assert amber["request"]["status"] == "pending" and not amber["can_ask"]
+    row = row_of(answer.json()["checks"], amber)
+    assert (row["state"], row["state_words"], row["action"]) == ("waiting", f"Waiting on {BRIEF_OWNER}", "")
     assert (
         answer.json()["checks"]["approve_label"] == f"Approve and export: blocked, 1 sentence waiting on {BRIEF_OWNER}"
     )
@@ -801,6 +805,11 @@ def decide(client: TestClient, request_id: str, status: str):
 
 def claim_of(checks: dict[str, Any], check_id: str) -> dict[str, Any]:
     return next(check for check in checks["checks"] if check["id"] == check_id)
+
+
+def row_of(checks: dict[str, Any], claim: dict[str, Any]) -> dict[str, Any]:
+    """The row the page shows for the claim's sentence, before approval."""
+    return next(row for row in checks["rows"] if (row["part"], row["index"]) == (claim["part"], claim["index"]))
 
 
 def test_fr24_the_request_reaches_the_inbox_with_the_claim_the_sentence_and_its_sources(client):
@@ -882,9 +891,9 @@ def test_fr30_once_pmm_approves_the_claim_is_green_and_the_draft_can_be_approved
 
     assert decided.status_code == 200 and decided.json()["request"]["status"] == "approved"
     claim = claim_of(reloaded, request["check_id"])
-    assert (claim["status"], claim["status_words"], claim["blocks"]) == ("green", "Approved by its owner", False)
-    assert claim["request"]["words"].startswith(f"{BRIEF_OWNER} approved this sentence on ")
-    assert claim["next_step"] == "" and claim["reason"]  # nothing left to do, and still why it needed approval
+    assert (claim["status"], claim["blocks"], claim["request"]["status"]) == ("green", False, "approved")
+    assert claim["id"] in {check["id"] for check in reloaded["passed"]}  # the page lists it as passed...
+    assert claim["next_step"] == "" and claim["reason"]  # ...with nothing left to do, and still why it needed approval
     assert (len(reloaded["rows"]), reloaded["blocked"], reloaded["approve_label"]) == (
         0,
         False,
@@ -902,14 +911,10 @@ def test_fr30_a_rejection_keeps_approval_blocked_and_tells_the_owner_to_rewrite(
     answer = client.post("/api/runs/run-1/approve", json=texts())
 
     claim = claim_of(reloaded, request["check_id"])
-    assert (claim["status"], claim["status_words"], claim["blocks"], claim["can_ask"]) == (
-        "amber",
-        "Rejected by its owner",
-        True,
-        False,
-    )
-    assert claim["request"]["words"].startswith(f"{BRIEF_OWNER} rejected this sentence on ")
-    assert claim["next_step"].startswith("Rewrite or remove this sentence")
+    assert (claim["status"], claim["blocks"], claim["can_ask"]) == ("amber", True, False)
+    row = row_of(reloaded, claim)
+    assert (row["state"], row["state_words"], row["action"]) == ("rejected", f"Rejected by {BRIEF_OWNER}", "show")
+    assert any(line["next_step"].startswith("Rewrite or remove this sentence") for line in row["findings"])
     assert reloaded["approve_label"] == f"Approve and export: blocked, 1 sentence rejected by {BRIEF_OWNER}: rewrite it"
     assert answer.status_code == 409 and answer.json()["message"] == reloaded["approve_label"]
     assert backend.approvals == []
@@ -940,8 +945,11 @@ def test_fr30_a_rejected_sentence_moved_in_the_draft_shows_as_rejected_at_once(c
 
     claim = next(check for check in checks["checks"] if check["requirement"] == "FR-18")
     assert (claim["index"], claim["id"] != request["check_id"]) == (moved, True)  # another place, another check id
-    assert (claim["status_words"], claim["can_ask"], claim["blocks"]) == ("Rejected by its owner", False, True)
-    assert claim["request"]["words"].startswith(f"{BRIEF_OWNER} rejected this sentence on ")
+    assert (claim["can_ask"], claim["blocks"]) == (False, True)
+    assert (row_of(checks, claim)["state"], row_of(checks, claim)["state_words"]) == (
+        "rejected",
+        f"Rejected by {BRIEF_OWNER}",
+    )
     assert checks["approve_label"] == f"Approve and export: blocked, 1 sentence rejected by {BRIEF_OWNER}: rewrite it"
 
 
@@ -957,7 +965,7 @@ def test_fr30_a_rewritten_sentence_is_a_new_claim_and_the_rejected_words_stay_re
 
     new_claim = next(check for check in after_rewrite["checks"] if check["requirement"] == "FR-18")
     assert new_claim["can_ask"] and new_claim["request"] is None and new_claim["id"] != request["check_id"]
-    assert claim_of(written_back, request["check_id"])["status_words"] == "Rejected by its owner"
+    assert row_of(written_back, claim_of(written_back, request["check_id"]))["state"] == "rejected"
     assert written_back["blocked"]
 
 
@@ -1404,11 +1412,10 @@ def test_fr24_a_request_stored_before_d49_whose_owner_is_no_team_asks_for_a_rewr
     (request,) = inbox(client, decided="true")["requests"]
 
     claim = next(check for check in checks["checks"] if check["id"] == claim_id)
-    assert (claim["status"], claim["no_team"], claim["request"]["words"]) == (
-        "amber",
-        True,
-        "No team can approve this; rewrite it.",
-    )
+    assert (claim["status"], claim["no_team"], claim["request"]["status"]) == ("amber", True, "pending")
+    row = row_of(checks, claim)
+    assert (row["state"], row["state_words"], row["action"]) == ("no_team", "No team can approve this", "show")
+    assert row["why"].startswith("No team can approve this:") and "Rewrite the sentence" in row["why"]
     assert request["no_team"] is True  # the approvals step shows it as one to rewrite, waiting on no one
 
 
@@ -1459,8 +1466,10 @@ def test_fr30_a_rejection_with_a_note_shows_the_note_to_the_email_owner_with_the
     decided = client.post(f"/api/approvals/{request['id']}/decision", json={"status": "rejected", "note": note})
 
     assert decided.status_code == 200 and decided.json()["request"]["note"] == note
-    claim = claim_of(client.get("/api/runs/run-1").json()["checks"], request["check_id"])
-    assert claim["request"]["status"] == "rejected" and claim["request"]["note"] == note  # beside it in the draft
+    checks = client.get("/api/runs/run-1").json()["checks"]
+    row = row_of(checks, claim_of(checks, request["check_id"]))
+    assert (row["state"], row["why"]) == ("rejected", note)  # the row shows the note...
+    assert texts()["body"][row["index"]] == request["sentence"]  # ...with the rejected sentence, in the draft
     (listed,) = inbox(client, decided="true")["requests"]
     assert (listed["note"], listed["sentence"]) == (note, request["sentence"])  # and in the approvals step
 
