@@ -1,10 +1,12 @@
 """Text helpers every step shares, so that "the same text" means the same thing everywhere: when code checks that
 something the model extracted is verbatim in its source (constitution, principle 9), when it compares segments,
 when it counts words, and when it decides that a line carries on the one before (FR-02, FR-05, FR-08, FR-15, FR-31,
-FR-32, FR-33)."""
+FR-32, FR-33). The pages and the API also write a count, a long text and a moment the same way everywhere
+(`counted`, `cut`, `iso_utc`)."""
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 import unicodedata
 
@@ -74,3 +76,18 @@ def with_neighbours(texts: list[str], removed: set[int]) -> set[int]:
 def word_count(text: str) -> int:
     """Words as a reader counts them: runs of characters between spaces."""
     return len(normalise(text).split())
+
+
+def counted(number: int, one: str, more: str) -> str:
+    """A number with its noun, as a sentence says it: "1 sentence", "2 sentences"."""
+    return f"{number} {one if number == 1 else more}"
+
+
+def cut(text: str, length: int) -> str:
+    """The text, cut to at most `length` characters with an ellipsis where it is quoted, so that it stays readable."""
+    return text if len(text) <= length else text[: length - 1].rstrip() + "…"
+
+
+def iso_utc(moment: dt.datetime | None) -> str | None:
+    """A moment as ISO 8601 in UTC, or None when it has not happened."""
+    return moment.astimezone(dt.UTC).isoformat() if moment else None

@@ -34,6 +34,7 @@ from ..contracts import (
     TeamsConfig,
 )
 from ..marketing_os.approvals import no_team_reason
+from ..text import counted, cut
 from .edits import draft_key, sentence_of
 
 STATUS_ORDER = {CheckStatus.RED: 0, CheckStatus.AMBER: 1, CheckStatus.WARNING: 2, CheckStatus.GREEN: 3}
@@ -171,7 +172,7 @@ def evidence_words(angle: Angle) -> str:
     ]
     by_count = sorted(named, key=lambda item: (-item[1], item[0]))
     languages = ", ".join(f"{count} in {language}" for language, count in by_count)
-    calls = _count(angle.evidence_calls, "call", "calls")
+    calls = counted(angle.evidence_calls, "call", "calls")
     verb = "asks" if angle.evidence_calls == 1 else "ask"
     return f"{calls} {verb} about this" + (f" ({languages})" if languages else "") + "."
 
@@ -274,7 +275,7 @@ def used(pack: ReviewPack) -> list[dict[str, Any]]:
                 items[source_id] = {
                     "group": group,
                     "label": label,
-                    "quote": _cut(" ".join(_body(text).split()), 140),
+                    "quote": cut(" ".join(_body(text).split()), 140),
                     "file": files.get(role, "") if role else "",
                     "used_in": [],
                 }
@@ -318,8 +319,8 @@ def source_view(source_id: str, text: SourceText | None, places: dict[str, str] 
             label = f"{source_id} (call export)" if text.role is AssetRole.CALL_EXPORT else f"call {source_id}"
     else:
         heading = text.text.strip().splitlines()[0] if text.text.strip() else source_id
-        label = f"{ROLE_NAMES[text.role] if text.role else 'document'}: {_cut(heading, 60)}"
-    return {"id": source_id, "label": label, "text": _cut(text.text, EXCERPT)}
+        label = f"{ROLE_NAMES[text.role] if text.role else 'document'}: {cut(heading, 60)}"
+    return {"id": source_id, "label": label, "text": cut(text.text, EXCERPT)}
 
 
 def evidence_label(ref: str, pack: ReviewPack | None, file_name: str = "") -> str:
@@ -364,7 +365,7 @@ def _ignored(pack: ReviewPack) -> dict[str, Any]:
             {
                 "label": evidence_label(item.ref, pack),
                 "reason": item.reason,
-                "detail": _cut(item.detail, DETAIL),
+                "detail": cut(item.detail, DETAIL),
             },
         )
         for item in items.values()
@@ -373,7 +374,7 @@ def _ignored(pack: ReviewPack) -> dict[str, Any]:
     for kind in IgnoredKind:  # one group per kind, in a fixed order, each titled with its count
         of_kind = [view for item_kind, view in views if item_kind is kind]
         if of_kind:
-            line = _count(len(of_kind), *IGNORED_WORDS[kind])
+            line = counted(len(of_kind), *IGNORED_WORDS[kind])
             if kind is IgnoredKind.OTHER_SEGMENT and pack.audience:
                 line += f" (the audience is {pack.audience})"
             groups.append({"title": line, "items": of_kind})
@@ -582,11 +583,11 @@ def blocking_reasons(
     reasons: list[str] = []
     reds = sum(check.status is CheckStatus.RED for check in blocking)
     if reds:
-        reasons.append(f"{_count(reds, 'red check', 'red checks')} to fix")
+        reasons.append(f"{counted(reds, 'red check', 'red checks')} to fix")
     stuck = _sentence_count([check for check in blocking if check.id in no_team])
     if stuck:
         reasons.append(
-            f"{_count(stuck, 'sentence', 'sentences')} no team can approve: rewrite {'it' if stuck == 1 else 'them'}"
+            f"{counted(stuck, 'sentence', 'sentences')} no team can approve: rewrite {'it' if stuck == 1 else 'them'}"
         )
     ambers = [check for check in blocking if check.status is CheckStatus.AMBER and check.id not in no_team]
     unsent = [check for check in ambers if check.id not in requests]
@@ -595,15 +596,15 @@ def blocking_reasons(
     if pending:
         owners = sorted({check.approver or "the brief's owner" for check in pending})
         reasons.append(
-            f"{_count(_sentences(pending, requests), 'sentence', 'sentences')} waiting on {', '.join(owners)}"
+            f"{counted(_sentences(pending, requests), 'sentence', 'sentences')} waiting on {', '.join(owners)}"
         )
     if unsent:
-        reasons.append(f"{_count(_sentence_count(unsent), 'sentence', 'sentences')} to send for approval or rewrite")
+        reasons.append(f"{counted(_sentence_count(unsent), 'sentence', 'sentences')} to send for approval or rewrite")
     if rejected:
         owners = sorted({requests[check.id].owner_team or "the brief's owner" for check in rejected})
         count = _sentences(rejected, requests)
         them = "it" if count == 1 else "them"
-        reasons.append(f"{_count(count, 'sentence', 'sentences')} rejected by {', '.join(owners)}: rewrite {them}")
+        reasons.append(f"{counted(count, 'sentence', 'sentences')} rejected by {', '.join(owners)}: rewrite {them}")
     return reasons
 
 
@@ -654,11 +655,3 @@ def _request(request: ApprovalRequest) -> dict[str, str]:
         "owner": request.owner_team or "the brief's owner",
         "note": request.note,
     }
-
-
-def _count(number: int, one: str, more: str) -> str:
-    return f"{number} {one if number == 1 else more}"
-
-
-def _cut(text: str, length: int) -> str:
-    return text if len(text) <= length else text[: length - 1].rstrip() + "…"

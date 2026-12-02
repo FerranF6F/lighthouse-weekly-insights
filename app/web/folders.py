@@ -18,11 +18,13 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from ..config import Settings
+from ..text import cut
 
 UPLOADS = "uploads"
 MAX_FILES = 30  # files in one upload
 MAX_FILE_BYTES = 20 * 1024 * 1024  # 20 MB for each file
 MAX_NAME = 150  # characters in a file name: a whole path on Windows has about 260, and the upload folder needs ~100
+QUOTED_NAME = 60  # characters of a file name a message quotes: a longer one is cut
 _UPLOAD = re.compile(r"upload:([0-9a-f]{32})")
 _DEVICES = {"CON", "PRN", "AUX", "NUL", *(f"COM{n}" for n in range(1, 10)), *(f"LPT{n}" for n in range(1, 10))}
 _NOT_IN_A_NAME = re.compile(r'[:*?"<>|\x00-\x1f]')  # what Windows does not allow in a file name; ":" names a drive
@@ -53,7 +55,7 @@ def compose(base: str, uploads: list[tuple[str, bytes]], leave_out: list[str], s
     unknown = [name for name in leave_out if name not in names]
     if unknown:
         raise ValueError(
-            f'"{_short(unknown[0])}" is not one of these files, so it cannot be left out. Reload the page.'
+            f'"{cut(unknown[0], QUOTED_NAME)}" is not one of these files, so it cannot be left out. Reload the page.'
         )
     kept = [name for name in names if name not in set(leave_out)]
     check_count(len(kept) + len(uploads))  # before any file of the base is read
@@ -94,7 +96,7 @@ def save_upload(files: list[tuple[str, bytes]], settings: Settings) -> str:
     for name, content in files:
         if len(content) > MAX_FILE_BYTES:
             raise UploadTooLargeError(
-                f'The file "{_short(name)}" is larger than {MAX_FILE_BYTES / 1024 / 1024:g} MB, '
+                f'The file "{cut(name, QUOTED_NAME)}" is larger than {MAX_FILE_BYTES / 1024 / 1024:g} MB, '
                 "the most one file may be. Upload a smaller copy of it."
             )
     folder_id = uuid.uuid4().hex
@@ -123,7 +125,9 @@ def save_upload(files: list[tuple[str, bytes]], settings: Settings) -> str:
         shutil.rmtree(folder, ignore_errors=True)  # a half-written upload is never kept, nor used
         if isinstance(error, ValueError):
             raise
-        raise ValueError(f'The file "{_short(written)}" could not be saved on the server. {_UNSTORABLE}') from error
+        raise ValueError(
+            f'The file "{cut(written, QUOTED_NAME)}" could not be saved on the server. {_UNSTORABLE}'
+        ) from error
     return f"upload:{folder_id}"
 
 
@@ -143,29 +147,26 @@ def resolve(ref: str, settings: Settings) -> Path:
 _UNSTORABLE = "Give the file a shorter, plain name (letters, digits, spaces and hyphens) and upload the files again."
 
 
-def _short(name: str, length: int = 60) -> str:
-    """A file name as a message quotes it: a very long one is cut, so the message stays readable."""
-    return name if len(name) <= length else name[: length - 1] + "…"
-
-
 def _file_name(name: str, folder: Path) -> str:
     """The file name without any folder before it ("/" or "\\"), as Windows will write it, checked to stay in the
     folder. Raises ValueError when the name is too long, holds a character Windows does not allow, names a device,
     or leaves nothing usable."""
     if _NOT_IN_A_NAME.search(name):
         raise ValueError(
-            f'The file name "{_short(name)}" holds a character a file name cannot have '
+            f'The file name "{cut(name, QUOTED_NAME)}" holds a character a file name cannot have '
             "(such as : ? * | < > or a quote). Rename the file and upload the files again."
         )
     base = PureWindowsPath(name).name.rstrip(". ")  # no separators; Windows drops trailing dots and spaces itself
     if len(base) > MAX_NAME:
         raise ValueError(
-            f'The file name "{_short(base)}" has {len(base)} characters; a file name may have at most {MAX_NAME}. '
-            "Rename the file with a shorter name and upload the files again."
+            f'The file name "{cut(base, QUOTED_NAME)}" has {len(base)} characters; a file name may have at most '
+            f"{MAX_NAME}. Rename the file with a shorter name and upload the files again."
         )
     unusable = not base or base.split(".")[0].rstrip(" ").upper() in _DEVICES  # "nul.docx" is a device, not a file
     if unusable or (folder / base).resolve().parent != folder.resolve():
-        raise ValueError(f'The file name "{_short(name)}" cannot be used. Rename the file and upload the files again.')
+        raise ValueError(
+            f'The file name "{cut(name, QUOTED_NAME)}" cannot be used. Rename the file and upload the files again.'
+        )
     return base
 
 

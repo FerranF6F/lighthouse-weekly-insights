@@ -26,6 +26,7 @@ from urllib.parse import quote
 
 from ..config import Settings
 from ..contracts import ApprovalRequest, AssetRole, CheckStatus, ReviewPack, Team, TeamsConfig
+from ..text import counted, iso_utc
 from . import approvals, runs, teams
 from .runs import EMAIL_APP  # the only app with work in progress so far
 
@@ -140,8 +141,8 @@ def _item(
         "status_words": words,
         "waiting_on": waits,
         "updated_at": max(moment.astimezone(dt.UTC) for moment in moments if moment).isoformat(),
-        "draft_ready_at": _utc(run.draft_ready_at),  # with approved_at, what the page's recent activity lists
-        "approved_at": _utc(run.approved_at),
+        "draft_ready_at": iso_utc(run.draft_ready_at),  # with approved_at, what the page's recent activity lists
+        "approved_at": iso_utc(run.approved_at),
         "link": f"/#run={quote(run.run_id, safe='')}",
     }
 
@@ -154,11 +155,6 @@ def _waiting_words(wait: dict[str, Any], viewer: Team) -> str:
     return f"{wait['what']} waiting on {wait['team_name']}"
 
 
-def _utc(moment: dt.datetime | None) -> str | None:
-    """A moment as ISO 8601 in UTC, or None when it has not happened."""
-    return moment.astimezone(dt.UTC).isoformat() if moment else None
-
-
 def _waits(requests: list[ApprovalRequest], config: TeamsConfig) -> list[dict[str, Any]]:
     """The approvals these requests wait on, by owner team, in the order first asked. One approval is one decision on
     one sentence, so they are counted in sentences (`sentence_count`), whatever number of claims a sentence carries.
@@ -169,7 +165,7 @@ def _waits(requests: list[ApprovalRequest], config: TeamsConfig) -> list[dict[st
         if team is not None:
             groups.setdefault(team.id, (team, []))[1].append(request)
     return [
-        {"team": team.id, "team_name": team.name, "what": _counted(count, "approval"), "count": count}
+        {"team": team.id, "team_name": team.name, "what": counted(count, "approval", "approvals"), "count": count}
         for team, asked in groups.values()
         for count in [sentence_count(asked)]
     ]
@@ -199,7 +195,7 @@ def _for_you(team: Team, waiting: list[ApprovalRequest], config: TeamsConfig) ->
         if any(other != key and other in key for other in names):
             continue  # counted in the entry of the shorter name it contains
         count = sentence_count(approvals.of_owners(waiting, [name]))
-        words = f"{_counted(count, 'sentence')} to approve for {name}"
+        words = f"{counted(count, 'sentence', 'sentences')} to approve for {name}"
         entries.append(
             {"kind": "approval", "count": count, "words": words, "link": f"/inbox#owner={quote(name, safe='')}"}
         )
@@ -209,7 +205,3 @@ def _for_you(team: Team, waiting: list[ApprovalRequest], config: TeamsConfig) ->
 def _listed(names: list[str]) -> str:
     """ "call transcripts and call export": names joined as a sentence lists them."""
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
-
-
-def _counted(count: int, noun: str) -> str:
-    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
