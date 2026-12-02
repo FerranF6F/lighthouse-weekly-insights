@@ -1792,6 +1792,19 @@ def test_fr34_a_run_approved_once_is_not_approved_or_recorded_again(client, back
     assert client.get("/api/runs/run-1").json()["pack"]["approved_at"]
 
 
+def test_fr24_an_approved_run_sends_nothing_for_approval(client, backend, settings):
+    approved_answer(client, settings, texts())
+    sentence = example_draft().body[APPROVAL_MODE_INDEX].text
+    rewritten = texts(body={APPROVAL_MODE_INDEX: sentence.replace("one click", "a single click")})
+    claim = amber_id(client.post("/api/runs/run-1/check", json=rewritten).json())  # a claim never sent
+    before = approvals.requests_for_run("run-1", settings)
+
+    response = client.post("/api/runs/run-1/ask", json={"check_id": claim, "texts": rewritten})  # made by hand
+
+    assert response.status_code == 409 and response.json()["detail"].startswith("This run was already approved")
+    assert approvals.requests_for_run("run-1", settings) == before  # nothing reaches the inbox
+
+
 def test_fr34_a_run_approved_once_drafts_no_other_angle(client, backend, settings):
     approved_answer(client, settings, texts())
 

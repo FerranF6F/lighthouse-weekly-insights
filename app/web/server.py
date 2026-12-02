@@ -214,8 +214,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Send an amber claim of the current draft to its owner, with the claim, the exact sentence and its sources
         (FR-24), and with it every other amber claim of the same sentence for the same owner not sent yet: one Ask
         per sentence and owner, as the inbox shows one card (D-50). The claims are looked up in the server's own
-        checks of that draft, never taken from the browser. `requests` holds every request this Ask made or found."""
+        checks of that draft, never taken from the browser. `requests` holds every request this Ask made or found.
+        An approved run sends nothing: its email no longer changes."""
         pack = stored_pack(run_id)
+        refuse_if_approved(pack)
         draft = owners_draft(pack, ask.texts)
         result = pipeline.recheck(pack, draft)
         check = next((check for check in result.checks if check.id == ask.check_id), None)
