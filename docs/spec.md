@@ -394,7 +394,7 @@ from the internet at run time. Acceptance: no requirement id appears on a render
 | FR-12, FR-13, FR-14, FR-33 | W2.3 (FR-13's reference check in W1.3; angle choice and the second read at approval in W3.2; the read on moving on in W4.0, D-45, D-47) | built (W1.3, W2.3, W3.1, W3.2, W4.0) |
 | FR-15, FR-16, FR-17, FR-18, FR-19, FR-21 | W1.3 (FR-17 roadmap phrases in W3.5a; FR-15 warnings and FR-16 limits in other words in W4.0, D-50) | built (W1.3, W3.5a: FR-17 roadmap phrasings, W4.0: D-50) |
 | FR-20 | W1.3 (re-check), W3.2 (blocking), W3.5a (overdue source warning), W4.0 (a changed sentence not yet read, D-45) | built (W1.3, W3.1, W3.2, W3.5a: overdue source warning, W4.0: changed sentences; a refused approval says why, D-52) |
-| FR-22, FR-23 | W3.2, W4.0 (the steps and the Emails list of D-43, D-44, D-46) | built (W3.2, W4.0: a wizard of four steps, one email a week, files added and removed; who approved a claim, D-52) |
+| FR-22, FR-23 | W3.2, W4.0 (the steps and the Emails list of D-43, D-44, D-46) | built (W3.2, W4.0: a wizard of four steps, one email a week, files added and removed; who approved a claim, D-52; weeks and emails counted apart, D-53) |
 | FR-24 | W3.2 (request), W4.3 (inbox), W4.0 (no team approves its own claims, D-49) | built (W3.2, W4.3, W4.0; a rewritten sentence shows as replaced, D-52; step 3 never contradicts the draft, D-53) |
 | FR-25 | W0.2 (model part), W3.1 | built (W0.2, W3.1) |
 | FR-26 | W1.4 (assets), W3.1, W3.3, W3.5c (stored run unchanged) | built (W1.4, W3.1, W3.5c: stored run unchanged); attack run done (W3.3: 154 of 164) |
