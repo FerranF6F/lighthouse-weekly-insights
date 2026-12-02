@@ -1,10 +1,10 @@
 """Step 4 · Voice of customer: the signals it raises (FR-10, FR-11, FR-32, routed in FR-29).
 
-Each rep issue is one signal for Product Marketing, which runs enablement (FR-11, D-42); all outdated answers together
-are one signal (FR-10); the evidence that contradicts one proof point or key message is one signal for the brief's
-owner, and each reply that asks for an action is one signal for the email's owner (FR-32). Routing to a team happens
-later, from the teams configuration, so `owner_team` stays empty here; the source a signal is about, and the owner it
-names, are set when there is one.
+The rep issues are one signal per call, kind of issue and product fact, for Product Marketing, which runs enablement
+(FR-11, D-42); all outdated answers together are one signal (FR-10); the evidence that contradicts one proof point or
+key message is one signal for the brief's owner, and each reply that asks for an action is one signal for the email's
+owner (FR-32). Routing to a team happens later, from the teams configuration, so `owner_team` stays empty here; the
+source a signal is about, and the owner it names, are set when there is one.
 
 The quotes are the model's choice and vary between runs, so each signal is keyed by what it is about (`about`, D-52):
 the call, the kind of issue and the product fact; the product facts and the calls file; the claim and the brief; the

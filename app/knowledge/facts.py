@@ -73,14 +73,16 @@ def brief_label(version: str) -> str:
 
 
 def fact_signals(facts: list[ProductFact], brief: SourceInfo) -> list[Signal]:
-    """One signal to the brief's owner for each fact the brief does not mention (FR-31, FR-29)."""
+    """One signal to the brief's owner for each fact the brief does not mention (FR-31, FR-29). It is known by its
+    feature and the brief (`about`, D-52), not by the sentence the model quoted, which may vary; a run keeps one fact
+    per feature (`compile_facts`), so no two signals of a run share a key."""
     return [
         Signal.create(
             SignalKind.PRODUCT_FACT_NOT_IN_BRIEF,
             f'"{fact.feature}" is a product fact that is not in {brief_label(brief.version)}.',
             "high",
-            # The feature is evidence too: two facts quoted from one sentence are two signals, not one.
             [Evidence(ref=fact.source_id, quote=fact.quote), Evidence(ref=fact.source_id, quote=fact.feature)],
+            about=f"{comparable(fact.feature)}\x00{brief.file_name}",
             source_file=brief.file_name,
             source_owner=brief.owner,
         )

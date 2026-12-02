@@ -26,6 +26,7 @@ from app.contracts import (
     FormatRules,
     KeyMessage,
     Knowledge,
+    ProductFact,
     RepIssue,
     RepIssueKind,
     ReviewPack,
@@ -35,6 +36,7 @@ from app.contracts import (
     SourceInfo,
     VoiceOfCustomer,
 )
+from app.knowledge.facts import fact_signals
 from app.marketing_os.runs import load_pack, save_pack
 from app.marketing_os.signals import Remembered, remember_signals, remembered, routed
 from app.marketing_os.teams import load_teams
@@ -395,6 +397,24 @@ def test_fr29_two_runs_that_quote_the_same_contradiction_differently_give_one_si
 
     assert (item.signal.kind, item.signal.count, item.run_id) == (SignalKind.FIELD_CONTRADICTION, 2, "week-2")
     assert item.signal.evidence[-1].quote == f"{said} Is that something you have?"  # the latest run's quote
+
+
+def test_fr29_a_product_fact_not_in_the_brief_keeps_its_key_whatever_sentence_the_model_quoted():
+    brief = SourceInfo(role=AssetRole.BRIEF, file_name="brief.docx", version="v2", owner="PMM")
+    fact = ProductFact(
+        id="PF1", feature="Approval mode", description="", source_id="s4", quote="Approval mode holds each change.",
+        in_brief=False,
+    )  # fmt: skip
+    quoted_otherwise = fact.model_copy(
+        update={"quote": "With approval mode, you review first.", "feature": "approval mode"}
+    )
+
+    [one], [two] = fact_signals([fact], brief), fact_signals([quoted_otherwise], brief)
+    [other] = fact_signals([fact.model_copy(update={"feature": "Guardrails"})], brief)
+
+    assert one.key == two.key and one.key.startswith("product_fact_not_in_brief:")
+    assert other.key != one.key  # another feature is another signal
+    assert fact_signals([fact], brief.model_copy(update={"file_name": "brief v3.docx"}))[0].key != one.key
 
 
 def test_fr29_findings_about_the_same_thing_in_one_run_are_one_signal_with_every_quote():

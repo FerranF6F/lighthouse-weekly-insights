@@ -101,6 +101,8 @@ def reasons_of(pack: ReviewPack | None) -> dict[str, str]:
 def _team_of(request: ApprovalRequest, config: TeamsConfig | None) -> dict[str, Any]:
     """The id of the team the request was sent to (`team`, "" when its owner matches none), from which My work shows
     a team only the sentences sent to it (D-52), and whether no team may decide it (`no_team`, D-49)."""
+    # the most specific team the owner names, as for My work's roles (`work._owns`); the inbox's owner filter
+    # (`approvals.of_owners`) keeps instead every request whose owner contains one of the names it is given
     team = teams.team_for_owner(request.owner_team, config) if config else None
     no_team = bool(config and approvals.no_team_reason(request.owner_team, config, request.requested_by))
     return {"team": team.id if team else "", "no_team": no_team}
