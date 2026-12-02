@@ -32,7 +32,7 @@ from ..marketing_os import approvals, reads, runs
 from ..marketing_os.runs import EMAIL_APP  # the app that asks for approval: this one
 from ..weekly_email import pipeline
 from . import emails, folders, inbox, pages, sources, work
-from .edits import DraftTexts, StaleDraftError, draft_key, owner_draft, owner_edits, sentence_of
+from .edits import DraftTexts, StaleDraftError, approved_draft, draft_key, owner_draft, owner_edits, sentence_of
 from .export import hubspot_export, preview_html
 from .view import checks_view, new_claims_words, pack_view
 from .view_as import readable_teams
@@ -117,9 +117,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     def screen(pack: ReviewPack) -> dict[str, Any]:
         """The whole screen for a stored pack. Its draft is checked again rather than shown with the checks it was
-        generated with, so a claim a second read flagged at approval is listed too (FR-33, principle 5)."""
-        checks = pipeline.recheck(pack, pack.draft) if pack.draft else pack.checks
-        return {"pack": pack_view(pack), "checks": checks_for(pack.run.run_id, checks, pack.draft)}
+        generated with, so a claim a second read flagged at approval is listed too (FR-33, principle 5). An approved
+        run shows its draft as it was approved, and that draft's checks: the run keeps the generated draft and the
+        owner's edits, so the approved texts are rebuilt from them, as for its export (D-52)."""
+        draft = pack.draft
+        if draft is not None and pack.run.approved_at is not None:
+            draft = approved_draft(draft, pack.run.owner_edits)
+        checks = pipeline.recheck(pack, draft) if draft else pack.checks
+        return {"pack": pack_view(pack, draft), "checks": checks_for(pack.run.run_id, checks, draft)}
 
     @api.get("/", include_in_schema=False)
     def page() -> FileResponse:
@@ -175,7 +180,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @api.get("/api/runs/{run_id}")
     def show_run(run_id: str) -> dict[str, Any]:
-        """A stored run, for example after the page is reloaded: its draft as generated, with every claim flagged."""
+        """A stored run, for example after the page is reloaded: its draft as generated, or as approved once it is,
+        with every claim flagged."""
         return screen(stored_pack(run_id))
 
     @api.post("/api/runs/{run_id}/angle")

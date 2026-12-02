@@ -103,8 +103,10 @@ DETAIL = 300  # characters of an ignored item's detail
 # ---------------------------------------------------------------- the pack
 
 
-def pack_view(pack: ReviewPack) -> dict[str, Any]:
-    """Everything the screen shows about one run, apart from the checks of the current draft."""
+def pack_view(pack: ReviewPack, draft: Draft | None = None) -> dict[str, Any]:
+    """Everything the screen shows about one run, apart from the checks of the current draft. `draft` is the draft it
+    shows when that is not the one the run wrote: an approved run's, as it was approved (D-52). Its key stays the
+    written draft's, which the texts the page sends back name."""
     rules = pack.knowledge.rules if pack.knowledge else None
     return {
         "run_id": pack.run.run_id,
@@ -131,7 +133,11 @@ def pack_view(pack: ReviewPack) -> dict[str, Any]:
         ],
         "angles": [_angle(angle, pack) for angle in pack.angles],
         "why_angle": _why_angle(pack),
-        "draft": _draft(pack.draft, pack.source_texts, claim_places(pack)) if pack.draft else None,
+        "draft": (
+            _draft(draft or pack.draft, draft_key(pack.draft), pack.source_texts, claim_places(pack))
+            if pack.draft
+            else None
+        ),
         "used": used(pack),
         "limits": {
             "subject": rules.subject_max_chars if rules else None,
@@ -205,8 +211,9 @@ def _why_angle(pack: ReviewPack) -> dict[str, Any] | None:
     }
 
 
-def _draft(draft: Draft, source_texts: list[SourceText], places: dict[str, str]) -> dict[str, Any]:
-    """Every part of the draft with the sources it cites, each with a label and the text it holds."""
+def _draft(draft: Draft, key: str, source_texts: list[SourceText], places: dict[str, str]) -> dict[str, Any]:
+    """Every part of the draft with the sources it cites, each with a label and the text it holds, and the key of the
+    draft the run wrote (`edits.draft_key`)."""
     sources = {text.id: text for text in source_texts}
 
     def part(draft_part: DraftPart) -> dict[str, Any]:
@@ -218,7 +225,7 @@ def _draft(draft: Draft, source_texts: list[SourceText], places: dict[str, str])
 
     return {
         "angle_id": draft.angle_id,
-        "key": draft_key(draft),
+        "key": key,
         "subject": part(draft.subject),
         "preview": part(draft.preview),
         "greeting": draft.greeting,

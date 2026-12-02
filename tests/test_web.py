@@ -707,6 +707,28 @@ def test_fr20_a_refused_approval_names_the_part_the_final_read_newly_flagged_and
     assert unchanged.json()["message"] == "Approve and export: blocked, 1 sentence to send for approval or rewrite"
 
 
+def test_fr24_a_reloaded_approved_run_shows_the_draft_as_approved_and_its_sentences_as_decided(client, settings):
+    screen = start(client)
+    sentence = example_draft().body[APPROVAL_MODE_INDEX].text
+    rejected = ask_owner(client, "run-1", amber_id(screen["checks"]))
+    decide(client, rejected["id"], "rejected")
+    rewrite = sentence.replace("one click", "a single click")  # edited before it was sent
+    edited = texts(body={APPROVAL_MODE_INDEX: rewrite})
+    claim = amber_id(client.post("/api/runs/run-1/check", json=edited).json())
+    decide(client, ask_owner(client, "run-1", claim, edited)["id"], "approved")
+    assert client.post("/api/runs/run-1/approve", json=edited).status_code == 200
+
+    reloaded = client.get("/api/runs/run-1").json()
+
+    shown = [part["text"] for part in reloaded["pack"]["draft"]["body"]]
+    assert shown[APPROVAL_MODE_INDEX] == rewrite and sentence not in shown  # the email as approved, not as generated
+    decided = {request["sentence"]: request["status"] for request in inbox(client, decided="true")["requests"]}
+    assert decided == {sentence: "rejected", rewrite: "approved"}  # step 3: the rewrite stands, the rejected is gone
+    (approved,) = [check for check in reloaded["checks"]["checks"] if check["index"] == APPROVAL_MODE_INDEX]
+    assert (approved["status"], approved["approved_by"]) == ("green", BRIEF_OWNER) and reloaded["checks"]["rows"] == []
+    assert reloaded["pack"]["draft"]["key"] == texts()["draft_key"]  # the texts still name the draft the run wrote
+
+
 def test_fr20_editing_an_approved_sentence_opens_it_again(client, backend, settings):
     screen = start(client)
     run_id = screen["pack"]["run_id"]
