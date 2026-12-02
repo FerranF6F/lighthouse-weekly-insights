@@ -22,7 +22,7 @@ amber (it blocks until its owner approves it) or red (it must change).
 
 ## 2. How I would test it
 
-- **A test for every requirement**, run offline with a fake model that replays recorded answers: 1,143 tests.
+- **A test for every requirement**, run offline with a fake model that replays recorded answers: 1,144 tests.
 - **A red team that never read the code** attacked new weeks with planted instructions and tricky claims: 164 cases,
   154 passed, each failure became a fix and a test, and none let an unapproved claim into the export as green.
 - **Before production:** past weeks and the emails people approved, rerun live several times (the model varies) on
