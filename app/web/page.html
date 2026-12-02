@@ -1222,7 +1222,8 @@ function renderSources(sources) {
 // ------------------------------------------------------------------ step 3: this run's sentences sent for approval
 
 // Where each sentence stands, one line a sentence as the inbox groups its cards: waiting while any of its claims
-// waits; otherwise rejected if one was, approved when its claims were.
+// waits; otherwise rejected if one was, approved when its claims were; replaced by a rewrite once the owner's draft
+// no longer holds it.
 async function loadApprovals() {
   const runId = state.pack && state.pack.run_id;
   if (!runId) return;
@@ -1236,22 +1237,29 @@ async function loadApprovals() {
   }
 }
 
+// A sentence sent for approval that the owner's draft no longer holds was rewritten since: it is history, shown as
+// replaced by the rewrite and counted for nothing, whatever its owner decided (D-52).
+function replacedByRewrite(group) { return Boolean(state.texts) && !partWithText(group[0].sentence); }
+
 function drawApprovals(groups) {
-  const count = (status) => groups.filter((group) => sentenceStanding(group) === status).length;
+  const current = groups.filter((group) => !replacedByRewrite(group));
+  const count = (status) => current.filter((group) => sentenceStanding(group) === status).length;
   const waiting = count("pending");
   const stuck = count("no_team");
   const rejected = count("rejected");
   const back = () => el("button", { type: "button", class: "action", onclick: () => goStep(2) }, "Back to the draft", icon("arrow"));
-  fill($("approvals-summary"), !groups.length ? el("p", { class: "muted" }, "No sentence of this draft was sent for approval.")
+  fill($("approvals-summary"), !current.length ? el("p", { class: "muted" }, "No sentence of this draft was sent for approval.")
     : waiting ? callout("amber", `${counted(waiting, "sentence waits", "sentences wait")} for a decision.`, "This page checks again when you come back to it.")
     : stuck ? callout("amber", `${counted(stuck, "sentence", "sentences")} no team can approve.`, "Rewrite it in the draft so that it claims only what the brief approves.", back())
     : rejected ? callout("red", `${counted(rejected, "sentence was", "sentences were")} rejected.`, "Rewrite or remove it in the draft, then send it again.", back())
     : callout("green", "Every sentence is approved.", "Next: approve and export."));
   fill($("approvals-list"), groups.map((group) => {
     const note = (group.find((request) => request.status === "rejected" && request.note) || {}).note;
-    const standing = sentenceStanding(group);
+    const replaced = replacedByRewrite(group);
+    const standing = replaced ? "replaced" : sentenceStanding(group);
     const place = standing === "rejected" || standing === "no_team" ? partWithText(group[0].sentence) : null;
-    return el("li", {}, standing === "no_team" ? chip("check", "amber", "No team") : chip("request", standing),
+    const pill = replaced ? chip("request", "closed", "Replaced by a rewrite") : standing === "no_team" ? chip("check", "amber", "No team") : chip("request", standing);
+    return el("li", {}, pill,
       el("div", { class: "what" }, el("p", { class: "said" }, group[0].sentence),
         el("p", { class: "small muted" }, `For ${group[0].owner} · asked on ${group[0].asked}`, group[0].decided ? ` · ${group[0].decided}` : ""),
         standing === "no_team" ? el("p", { class: "small" }, "No team can approve this; rewrite it.") : null,

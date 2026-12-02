@@ -1150,6 +1150,21 @@ def test_fr24_a_claim_no_team_can_approve_sends_the_owner_back_to_the_draft_to_r
     assert 'no_team: ["check", "amber"]' in script and 'row.action === "ask" && unlockedForAsking()' in script
 
 
+def test_fr24_a_sentence_rewritten_since_it_was_sent_shows_as_replaced_and_counts_for_nothing(client):
+    script = page_script(client.get("/").text)
+    body = script[script.index("function drawApprovals(groups) {") :]
+    body = body[: body.index("\n}\n")]
+
+    assert "function replacedByRewrite(group) { return Boolean(state.texts) && !partWithText(group[0].sentence); }" in (
+        script
+    )  # no longer in the owner's draft
+    assert "const current = groups.filter((group) => !replacedByRewrite(group));" in body
+    assert "current.filter((group) => sentenceStanding(group) === status).length" in body  # waiting, no team, rejected
+    assert '!current.length ? el("p"' in body and '"Every sentence is approved."' in body  # what is left decides
+    assert 'replaced ? chip("request", "closed", "Replaced by a rewrite")' in body  # a neutral pill
+    assert 'const standing = replaced ? "replaced" : sentenceStanding(group);' in body  # no way back to the draft
+
+
 def test_fr30_a_rejection_s_note_shows_in_the_draft_and_the_approvals_step_and_is_asked_in_the_inbox(client):
     script = page_script(client.get("/").text)
     inbox = page_script(client.get("/inbox").text)
