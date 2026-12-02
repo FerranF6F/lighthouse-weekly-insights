@@ -721,6 +721,7 @@ function showScreen(data) {
   clearTimeout(state.timer);
   state.sequence++;  // a re-check still on its way belongs to the draft being replaced: it is not shown
   state.pack = pack;
+  fill($("refusal"));  // a refused approval's reason belongs to the draft it was about
   const kept = pack.draft && !pack.approved_at && !state.reading ? keptEdits(pack) : null;
   state.texts = kept || (pack.draft ? draftTexts(pack.draft) : null);
   writeHash({ run: pack.run_id, folder: state.folder, new: null });
@@ -892,6 +893,7 @@ function edited(name, index, textarea) {
   fit(textarea);
   if (name === "body") state.texts.body[index] = textarea.value; else state.texts[name] = textarea.value;
   keepEdits();
+  fill($("refusal"));  // the owner acts on the refused approval: its reason goes, as the draft is checked again
   const counter = $(`count-${partKey(name, index)}`);
   const limit = state.pack.limits[name];
   if (counter) counter.textContent = `${[...textarea.value].length}/${limit}`;
@@ -916,7 +918,6 @@ async function recheck() {
 // then, folded, what is worth a look and what passed. The server groups and words every line.
 function renderChecks(checks) {
   state.checks = checks;
-  fill($("refusal"));  // a refused approval's reason holds until the checks change
   drawCheckState();
   fill($("checks"), beforeApproval(checks),
     folded("worth", "Worth a look", checks.worth_a_look || [], "warning"),
@@ -1050,6 +1051,7 @@ async function askOwner(checkId) {
 
 async function approve() {
   setBusy(true);
+  fill($("refusal"));  // a new attempt: its own answer replaces the last refusal
   setStatus("approve-status", "Checking the draft once more…");
   try {
     const data = await api("POST", `/api/runs/${encodeURIComponent(state.pack.run_id)}/approve`, state.texts);

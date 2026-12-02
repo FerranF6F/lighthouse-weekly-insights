@@ -797,7 +797,15 @@ def test_fr20_a_refused_approval_says_why_at_the_top_of_the_step_the_owner_lands
     assert draft_step.index('<div id="refusal"') < draft_step.index('<div id="pack"')  # the top of step 2
     assert 'if (state.step === 2) fill($("refusal"), callout("amber", "Not approved yet.", error.message));' in body
     assert body.index("renderChecks(error.data.checks)") < body.index('fill($("refusal"), callout(')  # after the move
-    assert 'fill($("refusal"));' in script[script.index("function renderChecks(checks) {") :]  # until checks change
+    render = script[script.index("function renderChecks(checks) {") :]
+    assert 'fill($("refusal"))' not in render[: render.index("\n}\n")]  # a check of the same texts keeps it...
+    for name in (
+        "function edited(name, index, textarea) {",
+        "function showScreen(data) {",
+        "async function approve() {",
+    ):
+        start = script.index(name)
+        assert 'fill($("refusal"));' in script[start : script.index("\n}\n", start)]  # ...until the owner acts
 
 
 def test_fr22_a_claim_its_owner_approved_says_who_approved_it_among_the_passed_checks(client):
