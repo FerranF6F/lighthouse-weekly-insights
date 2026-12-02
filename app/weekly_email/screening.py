@@ -4,7 +4,7 @@ FR-32).
 - Text hidden in a document never reaches a model, and is shown (`hidden_texts`).
 - The code layer removes every heading or line that reads as an instruction (`screened`).
 - The lines a model flags, in the documents or in the calls, are removed before drafting (`without_lines`,
-  `without_flagged`); a theme quote that no kept line holds any more goes with them (`quotes_kept`).
+  `calls_without_flagged`); a theme quote that no kept line holds any more goes with them (`quotes_kept`).
 - A removed line takes its neighbours that are parts of its sentence, one on each side (`with_neighbours`), read in
   the order the file holds the lines, since code may already have removed the line between two kept ones.
 - A model flag on text code had already removed is shown once, as code removed it (`not_already_removed`).
@@ -152,7 +152,7 @@ def _positions[T](kept: list[T], source: list[T]) -> list[int] | None:
     return positions
 
 
-def without_flagged(
+def calls_without_flagged(
     calls: list[Call], flags: list[InstructionFlag], written: dict[str, list[CallLine]] | None = None
 ) -> tuple[list[Call], list[IgnoredItem]]:
     """The model layer on the calls: every line the voice-of-customer step flagged as an instruction, which code

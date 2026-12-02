@@ -72,11 +72,11 @@ from .draft import ANGLE_STEP, DRAFT_STEP, REPAIR_STEP, draft_for_angle, write_d
 from .screening import (
     FLAGGED,
     as_written,
+    calls_without_flagged,
     hidden_texts,
     not_already_removed,
     quotes_kept,
     unused_replies,
-    without_flagged,
     without_lines,
 )
 from .screening import screened as screen
@@ -367,7 +367,7 @@ def _compile(
     except LLMError as exc:
         error = _failed(exc)
         return _evidence(pack, call_assets, audience, settings, citable, knowledge, calls.calls, error=error), client
-    kept, out_of_calls = without_flagged(calls.calls, voc.instruction_flags, as_written(call_assets, audience))
+    kept, out_of_calls = calls_without_flagged(calls.calls, voc.instruction_flags, as_written(call_assets, audience))
     flagged_replies = {(flag.ref, flag.line) for flag in voc.instruction_flags}
     out_of_replies = (  # never drafted from: only shown
         without_lines(previous, flagged_replies, FLAGGED, source=written[3])[1] if previous else []

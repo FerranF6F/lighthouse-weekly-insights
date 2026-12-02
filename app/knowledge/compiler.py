@@ -22,7 +22,7 @@ from ..contracts import Asset, AssetRole, Knowledge
 from ..llm import LLMClient, LLMRequest
 from .answer import KnowledgeAnswer, build_request
 from .facts import compile_facts, fact_signals
-from .flags import outside_brief, removed_lines, still_written, verify_flags, without_flagged
+from .flags import answer_without_removed_lines, outside_brief, removed_lines, still_written, verify_flags
 from .register import compile_claims
 from .rules import compile_rules
 from .sources import compile_source, read_sources_config
@@ -40,7 +40,7 @@ def compile_knowledge(brief: Asset, rules: Asset, blog_post: Asset, client: LLMC
     flags = verify_flags(answer.instruction_lines, list(documents), check)
     removed = removed_lines(flags, list(documents))
     brief_doc, rules_doc, blog_doc = documents
-    answer = without_flagged(answer, brief_doc, rules_doc, removed, check)
+    answer = answer_without_removed_lines(answer, brief_doc, rules_doc, removed, check)
     config = read_sources_config(settings.sources_config)
     abouts = answer.brief.about, answer.rules.about, answer.blog_post.about
     roles = AssetRole.BRIEF, AssetRole.RULES, AssetRole.BLOG_POST
