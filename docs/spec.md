@@ -276,7 +276,8 @@ step counts them in sentences, as the inbox and My work do (D-50). When the clai
 wrote the email would approve its own claim: the check says to rewrite the sentence or to name the brief's owner in
 the configuration (D-49). A request stored before that rule, with such an owner, cannot be decided either. The
 Approvals step lists each sentence sent and where it stands; one the owner has since rewritten shows as replaced by
-the rewrite and no longer counts (D-52).
+the rewrite and no longer counts (D-52). Nothing can be sent for approval from a run already approved: its email no
+longer changes.
 Acceptance: the request appears in the owner's inbox (FR-30) with those three parts; with a brief whose owner matches
 no team or the app's own team, the claim stays amber and offers no Ask, the server refuses an ask and a decision, and
 the inbox shows such a request with no actions.
