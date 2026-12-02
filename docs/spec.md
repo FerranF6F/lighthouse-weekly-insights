@@ -94,7 +94,9 @@ signal (kit).
 **FR-05 · Only the email's audience counts.** Calls whose segment is not the email's audience are excluded and reported.
 A call's segment matches the audience the brief names when the two are equal ignoring case, punctuation, spaces and a
 final plural "s" ("Guest-house" matches "Guest houses"). When the audience is unknown (Assumptions), the segment filter
-is not applied. Acceptance: 36 of 52 rows of the call export are kept, and 6 of the 7 transcripts (transcript 5, a
+is not applied. When no call matches the audience the brief names, and exactly one of its parts (split at a comma,
+a colon, a middle dot or a dash) matches the calls' segments, that part is the audience and the screen says so; with
+none or several, the calls are filtered as before and the screen says that none was kept (D-53). Acceptance: 36 of 52 rows of the call export are kept, and 6 of the 7 transcripts (transcript 5, a
 chain, is excluded) (kit).
 
 **FR-06 · Duplicates and failed recordings are dropped and reported.** A duplicate has the same date and the same text
@@ -276,8 +278,9 @@ step counts them in sentences, as the inbox and My work do (D-50). When the clai
 wrote the email would approve its own claim: the check says to rewrite the sentence or to name the brief's owner in
 the configuration (D-49). A request stored before that rule, with such an owner, cannot be decided either. The
 Approvals step lists each sentence sent and where it stands; one the owner has since rewritten shows as replaced by
-the rewrite and no longer counts (D-52). Nothing can be sent for approval from a run already approved: its email no
-longer changes.
+the rewrite and no longer counts (D-52). The step never says that every sentence is approved while the draft
+still has something before approval, such as a rewrite not sent yet: it says what is left, as the draft step does
+(D-53). Nothing can be sent for approval from a run already approved: its email no longer changes.
 Acceptance: the request appears in the owner's inbox (FR-30) with those three parts; with a brief whose owner matches
 no team or the app's own team, the claim stays amber and offers no Ask, the server refuses an ask and a decision, and
 the inbox shows such a request with no actions.
@@ -313,7 +316,8 @@ while it is planned, not when it is sent (D-41). Such an item leads to that team
 sources), never into an app the team does not use, and switching team opens My work (D-48). The sidebar shows My
 work, the team's own apps and the pages shared across apps (Sources, Signals). Recent activity shows each team what
 concerns it: the team that owns the app sees each run's draft written, its sentences sent and decided, and the email
-approved; any other team sees the sentences sent to it, its decisions and the approval of those emails (D-52). Acceptance: a team the configuration
+approved; any other team sees the sentences sent to it, its decisions and the approval of those emails (D-52). Such a team
+sees a run's state in its own terms, not "Ready for review", which is the email owner's step (D-53). Acceptance: a team the configuration
 does not give the email app does not see it and cannot open it; after an Ask PMM, Demand Generation sees the Weekly
 Insights draft with "1 approval waiting on Product Marketing" (the team's configured name), and Product Marketing's
 item for it leads to its approvals inbox.

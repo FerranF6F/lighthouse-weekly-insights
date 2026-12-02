@@ -459,3 +459,15 @@ their evidence, and the quotes the model picks vary between runs ("They show loc
 that something you have?"). A signal is now known by what it is about: the claim contradicted, the call and what the
 rep said, the reply. Why: the owner should be told the truth at each step, in the words that fit what happened, and
 a second run should count what it sees again, as FR-29 already required.
+
+**D-53 · Three more fixes from the same test, asked for by the user.** On a clean store, with no cached knowledge,
+the real model read the kit's audience as "Independents, Pricing Manager", the brief's title, although the prompt asks
+for the segment's name without the product; every earlier compile had answered "Independents". No call matched, so
+the draft was written from the blog post alone. The screen said so and offered the audience field, but the answer
+was cached, so every rerun repeated it. Code now checks the model's audience against the calls: when none matches
+and exactly one part of the audience matches the calls' segments, that part is used and the screen says so; with
+none or several, nothing is guessed. Second, the rewrite of D-52 left a hole: step 3 said "Every sentence is
+approved." while a rewritten sentence was still to be sent, and Next stayed off; step 3 now says what is left when
+the draft still blocks. Third, Product Marketing's My work still showed a Weekly Insights run as "Ready for review",
+the email owner's step. Why: the model proposes and code verifies what it can check against the data, and a screen
+must never say two contradictory things.
