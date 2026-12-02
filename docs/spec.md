@@ -388,14 +388,14 @@ from the internet at run time. Acceptance: no requirement id appears on a render
 | FR-09, FR-10, FR-11, FR-32 | W2.2 (every reply visible in W3.5c; routing in W4.2) | built (W2.2, W3.5c: every reply visible, W4.2: routing) |
 | FR-12, FR-13, FR-14, FR-33 | W2.3 (FR-13's reference check in W1.3; angle choice and the second read at approval in W3.2; the read on moving on in W4.0, D-45, D-47) | built (W1.3, W2.3, W3.1, W3.2, W4.0) |
 | FR-15, FR-16, FR-17, FR-18, FR-19, FR-21 | W1.3 (FR-17 roadmap phrases in W3.5a; FR-15 warnings and FR-16 limits in other words in W4.0, D-50) | built (W1.3, W3.5a: FR-17 roadmap phrasings, W4.0: D-50) |
-| FR-20 | W1.3 (re-check), W3.2 (blocking), W3.5a (overdue source warning), W4.0 (a changed sentence not yet read, D-45) | built (W1.3, W3.1, W3.2, W3.5a: overdue source warning, W4.0: changed sentences) |
-| FR-22, FR-23 | W3.2, W4.0 (the steps and the Emails list of D-43, D-44, D-46) | built (W3.2, W4.0: a wizard of four steps, one email a week, files added and removed) |
-| FR-24 | W3.2 (request), W4.3 (inbox), W4.0 (no team approves its own claims, D-49) | built (W3.2, W4.3, W4.0) |
+| FR-20 | W1.3 (re-check), W3.2 (blocking), W3.5a (overdue source warning), W4.0 (a changed sentence not yet read, D-45) | built (W1.3, W3.1, W3.2, W3.5a: overdue source warning, W4.0: changed sentences; a refused approval says why, D-52) |
+| FR-22, FR-23 | W3.2, W4.0 (the steps and the Emails list of D-43, D-44, D-46) | built (W3.2, W4.0: a wizard of four steps, one email a week, files added and removed; who approved a claim, D-52) |
+| FR-24 | W3.2 (request), W4.3 (inbox), W4.0 (no team approves its own claims, D-49) | built (W3.2, W4.3, W4.0; a rewritten sentence shows as replaced, D-52) |
 | FR-25 | W0.2 (model part), W3.1 | built (W0.2, W3.1) |
 | FR-26 | W1.4 (assets), W3.1, W3.3, W3.5c (stored run unchanged) | built (W1.4, W3.1, W3.5c: stored run unchanged); attack run done (W3.3: 154 of 164) |
 | FR-34 | W3.1 (owner's edits and minutes to approval in W3.2) | built (W2.1, W3.1, W3.2) |
-| FR-27 | W4.1 (API), W4.0 (screens) | built (W4.1, W4.0; items and recent activity, D-41; the portal by team, D-48) |
-| FR-28, FR-29 | W4.2 (API and storage; signals produced in W2.1 and W2.2), W4.0 (screens) | built (W4.2, W4.0; no-owner signal and next steps, D-41; own sources first and the app of each signal, D-48) |
+| FR-27 | W4.1 (API), W4.0 (screens) | built (W4.1, W4.0; items and recent activity, D-41; the portal by team, D-48; recent activity per team, D-52) |
+| FR-28, FR-29 | W4.2 (API and storage; signals produced in W2.1 and W2.2), W4.0 (screens) | built (W4.2, W4.0; no-owner signal and next steps, D-41; own sources first and the app of each signal, D-48; a signal known by what it is about, D-52) |
 | FR-30 | W4.3, W4.0 (the note on a rejection, D-46) | built (W4.3, W4.0) |
 | NFR-01 | W0.1 | built (W0.1, W0.2) |
 | NFR-02 | W2.1 (cache), W3.1 | built (W2.1, W3.1) |
