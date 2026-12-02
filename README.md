@@ -50,15 +50,16 @@ Weekly Insights opens on the emails already approved. A new week goes through fo
 Files, Draft & checks, Approvals, and Approve & export. Only the current step is on screen, and a step already done
 can be opened again from the bar.
 
-1. **Files.** Press "Start a new week", choose "Use a sample week" and the kit (or upload the week's files; add or
-   remove files in the list), type the button's link (any https address), then press "Write the draft". The app
-   shows which file it took for what, and asks when it is not sure.
-2. **Draft & checks.** The draft, sentence by sentence, each with its sources. The checks on the right say what
-   passes, what to check by hand and what needs approval. The tabs show why this angle was chosen and what was left
-   out. An amber claim, such as a product fact the brief does not cover, is sent to its owner with the button under
-   it. Code checks every edit as you type; a sentence you change shows as not yet read by the AI model, which reads
-   it when you press "Check my changes with AI" or move on. The "Used" and "Left out" tabs show what the draft took
-   from the week's files and what it set aside.
+1. **Files.** Press "Start a new week", pick the kit under "Start from" (or add the week's files with "Add files";
+   any file can be removed from the list), type the button's link (any https address), then press "Write the
+   draft". The app shows which file it took for what, and asks when it is not sure.
+2. **Draft & checks.** The draft, sentence by sentence, each with its sources. The checks on the right say first
+   whether code and the AI model have checked the latest text, then list, one row per sentence, what stands before
+   approval: each finding marked "Code" or "AI", with what to do. A sentence with an amber claim, such as a product
+   fact the brief does not cover, goes to its owner with its one "Ask … to approve" button. Code checks every edit
+   as you type; a sentence you change is not yet read by the AI model, which reads it when you press "Check my
+   changes with AI" or move on. The tabs show why this angle was chosen, what the draft used from the week's files
+   and where ("Used"), and what it set aside ("Left out").
 3. **Approvals.** The sentences sent and where each stands. Next stays off until every one is approved.
 4. **View as Product Marketing.** In the sidebar, switch team: My work opens, with the sentences waiting for you.
    "Open in Approvals" leads to the inbox, which shows each sentence, the claim, the reason and its source; approve
@@ -99,9 +100,9 @@ can be opened again from the bar.
 
 **Assumptions.** The audience is the segment the brief names; product facts come from the week's blog post;
 competitors are the ones the brief and the calls name. Owners for documents that name none are set in
-`config/sources.toml`: the call files belong to Sales enablement, which the teams configuration counts as part of Product Marketing (the
-case puts enablement there), the blog post to Content and the previous email to
-Demand Generation. The rules document is left without an owner on purpose, so the app shows a source with no owner.
+`config/sources.toml`: the call files belong to Sales enablement, which the teams configuration counts as part of
+Product Marketing (the case puts enablement there), the blog post to Content and the previous email to Demand
+Generation. The rules document is left without an owner on purpose, so the app shows a source with no owner.
 The full list is in `docs/spec.md`, under "Assumptions".
 
 ## Test
