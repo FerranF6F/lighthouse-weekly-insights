@@ -1250,17 +1250,21 @@ async function loadApprovals() {
 // replaced by the rewrite and counted for nothing, whatever its owner decided (D-52).
 function replacedByRewrite(group) { return Boolean(state.texts) && !partWithText(group[0].sentence); }
 
+// The summary never says that every sentence is approved while the draft's checks still block, for example on a
+// rewrite not sent yet: it says what is left, in the server's words, as the draft step does (D-53).
 function drawApprovals(groups) {
   const current = groups.filter((group) => !replacedByRewrite(group));
   const count = (status) => current.filter((group) => sentenceStanding(group) === status).length;
   const waiting = count("pending");
   const stuck = count("no_team");
   const rejected = count("rejected");
+  const left = state.pack && !state.pack.approved_at && state.checks && state.checks.blocked ? state.checks.blocking_reasons : [];
   const back = () => el("button", { type: "button", class: "action", onclick: () => goStep(2) }, "Back to the draft", icon("arrow"));
-  fill($("approvals-summary"), !current.length ? el("p", { class: "muted" }, "No sentence of this draft was sent for approval.")
+  fill($("approvals-summary"), !current.length && !left.length ? el("p", { class: "muted" }, "No sentence of this draft was sent for approval.")
     : waiting ? callout("amber", `${counted(waiting, "sentence waits", "sentences wait")} for a decision.`, "This page checks again when you come back to it.")
     : stuck ? callout("amber", `${counted(stuck, "sentence", "sentences")} no team can approve.`, "Rewrite it in the draft so that it claims only what the brief approves.", back())
     : rejected ? callout("red", `${counted(rejected, "sentence was", "sentences were")} rejected.`, "Rewrite or remove it in the draft, then send it again.", back())
+    : left.length ? callout("amber", "Still before approval:", `${left.join("; ")}.`, back())
     : callout("green", "Every sentence is approved.", state.pack && state.pack.approved_at ? APPROVED : "Next: approve and export."));
   fill($("approvals-list"), groups.map((group) => {
     const note = (group.find((request) => request.status === "rejected" && request.note) || {}).note;

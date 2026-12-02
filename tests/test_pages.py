@@ -1171,6 +1171,19 @@ def test_fr24_a_claim_no_team_can_approve_sends_the_owner_back_to_the_draft_to_r
     assert 'no_team: ["check", "amber"]' in script and 'row.action === "ask" && unlockedForAsking()' in script
 
 
+def test_fr24_the_approvals_step_never_says_every_sentence_is_approved_while_the_draft_still_blocks(client):
+    script = page_script(client.get("/").text)
+    body = script[script.index("function drawApprovals(groups) {") :]
+    body = body[: body.index("\n}\n")]
+
+    assert "state.checks && state.checks.blocked ? state.checks.blocking_reasons : []" in body  # the server's words
+    assert body.index('? callout("red"') < body.index('left.length ? callout("amber", "Still before approval:"')
+    assert body.index('"Still before approval:", `${left.join("; ")}.`, back())') < body.index(
+        '"Every sentence is approved."'
+    )
+    assert '!current.length && !left.length ? el("p"' in body  # "nothing was sent" only when nothing is left either
+
+
 def test_fr24_the_approvals_step_of_an_approved_run_says_it_is_approved(client):
     script = page_script(client.get("/").text)
     body = script[script.index("function drawApprovals(groups) {") :]
@@ -1199,7 +1212,9 @@ def test_fr24_a_sentence_rewritten_since_it_was_sent_shows_as_replaced_and_count
     )  # no longer in the owner's draft
     assert "const current = groups.filter((group) => !replacedByRewrite(group));" in body
     assert "current.filter((group) => sentenceStanding(group) === status).length" in body  # waiting, no team, rejected
-    assert '!current.length ? el("p"' in body and '"Every sentence is approved."' in body  # what is left decides
+    assert (
+        '!current.length && !left.length ? el("p"' in body and '"Every sentence is approved."' in body
+    )  # what is left
     assert 'replaced ? chip("request", "closed", "Replaced by a rewrite")' in body  # a neutral pill
     assert 'const standing = replaced ? "replaced" : sentenceStanding(group);' in body  # no way back to the draft
 
