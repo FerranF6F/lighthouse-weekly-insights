@@ -269,7 +269,7 @@ is present, and every red or amber has a plain-words reason and a next step.
 what the owner changed compared with the generated draft. Acceptance: the export holds the three parts with tracked
 links; the record lists each sentence the owner changed. The Emails list shows one email per week and audience, the
 latest approved; earlier versions of that week, approved or not, stay folded under it, read-only, and nothing is
-deleted (D-44). Acceptance: two approved runs of one week and audience show as one row, the later one, with the
+deleted (D-44). Its header counts weeks and emails apart, since one week can hold an email for each audience (D-53). Acceptance: two approved runs of one week and audience show as one row, the later one, with the
 earlier under it.
 
 **FR-24 · Ask PMM.** An amber claim can be sent to its owner as an approval request with the claim, the sentence and

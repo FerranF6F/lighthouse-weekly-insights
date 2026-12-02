@@ -469,5 +469,6 @@ and exactly one part of the audience matches the calls' segments, that part is u
 none or several, nothing is guessed. Second, the rewrite of D-52 left a hole: step 3 said "Every sentence is
 approved." while a rewritten sentence was still to be sent, and Next stayed off; step 3 now says what is left when
 the draft still blocks. Third, Product Marketing's My work still showed a Weekly Insights run as "Ready for review",
-the email owner's step. Why: the model proposes and code verifies what it can check against the data, and a screen
-must never say two contradictory things.
+the email owner's step. Last, the Emails list's header counted its rows, one per week and audience, as weeks ("3
+weeks" for three audiences in one week); it now counts weeks and emails apart. Why: the model proposes and code
+verifies what it can check against the data, and a screen must never say two contradictory things.
