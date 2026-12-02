@@ -817,6 +817,18 @@ def test_fr22_a_claim_its_owner_approved_says_who_approved_it_among_the_passed_c
     assert body.index("`${check.part_label}: `") < approved < body.index("check.reason")  # who, then why it was amber
 
 
+def test_fr27_another_teams_run_shows_a_draft_as_written_not_ready_for_review(client):
+    script = page_script(client.get("/my-work").text)
+    start = script.index("function stateChip(item) {")
+    body = script[start : script.index("\n}\n", start)]
+
+    assert 'sharedItem(item) && item.status === "draft_ready" ? chip("work", "draft_ready", "Draft written")' in body
+    assert ': chip("work", item.status);' in body  # the owner team's "Ready for review", and every other state
+    assert 'if (item.status !== "no_draft") return stateChip(item);' in script  # this week's line
+    assert 'earlier.map((run) => el("li", {}, stateChip(run),' in script  # and its earlier runs
+    assert js_data("STATES")["work"]["draft_ready"][1] == "Ready for review"
+
+
 def test_fr27_recent_activity_says_draft_written_and_shows_another_team_only_its_sentences(client):
     script = page_script(client.get("/my-work").text)
     body = script[script.index("function activity(items, requests) {") :]
