@@ -808,6 +808,19 @@ def test_fr20_a_refused_approval_says_why_at_the_top_of_the_step_the_owner_lands
         assert 'fill($("refusal"));' in script[start : script.index("\n}\n", start)]  # ...until the owner acts
 
 
+def test_fr23_the_emails_list_counts_its_weeks_apart_from_its_emails(client):
+    script = page_script(client.get("/").text)
+    start = script.index("function drawEmails(data) {")
+    body = script[start : script.index("\n}\n", start)]
+
+    assert "const weeks = new Set(emails.map((email) => email.week)).size;" in body  # one row a week and audience
+    header = (
+        '`${counted(weeks, "week", "weeks")} · ${counted(emails.length, "email", "emails")} · ${approved} approved`'
+    )
+    assert f'emails.length ? {header} : "No email yet"' in body  # "1 week · 3 emails · 2 approved"
+    assert 'counted(emails.length, "week", "weeks")' not in script
+
+
 def test_fr22_a_claim_its_owner_approved_says_who_approved_it_among_the_passed_checks(client):
     script = page_script(client.get("/").text)
     body = script[script.index("function folded(id, title, checks, tone) {") :]
