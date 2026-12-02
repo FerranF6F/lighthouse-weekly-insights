@@ -991,13 +991,15 @@ function sentenceRow(row) {
     action ? el("div", { class: "row-actions" }, action) : null);
 }
 
-// A folded part of the panel: its lines, each with where it is and, in the draft, a way to it.
+// A folded part of the panel: its lines, each with where it is and, in the draft, a way to it. A claim its owner
+// approved says who did first, so its reason does not read as a problem (D-52).
 function folded(id, title, checks, tone) {
   if (!checks.length) return null;
   return el("details", { class: "fold", open: Boolean(state.openFolds[id]), ontoggle: (event) => { state.openFolds[id] = event.target.open; } },
     el("summary", {}, el("h3", {}, `${title} (${checks.length})`)),
     el("ul", { class: "fold-lines" }, checks.map((check) => el("li", {}, el("span", { class: `tone-${tone}` }, icon(tone)),
-      el("span", {}, check.part === "draft" ? null : el("b", {}, `${check.part_label}: `), check.reason,
+      el("span", {}, check.part === "draft" ? null : el("b", {}, `${check.part_label}: `),
+        check.approved_by ? `Approved by ${check.approved_by}. ` : null, check.reason,
         check.part !== "draft" && $(`text-${partKey(check.part, check.index)}`) ? [" ", el("button", { type: "button", class: "action small", onclick: () => focusPart(check.part, check.index) }, "Show in the draft")] : null)))));
 }
 

@@ -613,12 +613,13 @@ def blocking_reasons(
 
 def _check(check: Check, request: ApprovalRequest | None, blocks: bool, no_team: str = "") -> dict[str, Any]:
     """One check as the screen shows it. An amber claim that no longer blocks was approved by its owner for this
-    exact sentence, so it is shown green; one its owner rejected says that these words cannot be sent (FR-30). One no
-    team can approve (`no_team`, its reason) stays amber, offers no Ask and says what to do instead, even when a
-    request for it was stored before then (D-49)."""
-    status, next_step = check.status, no_team or check.next_step
+    exact sentence, so it is shown green, with who approved it (`approved_by`, D-52); one its owner rejected says that
+    these words cannot be sent (FR-30). One no team can approve (`no_team`, its reason) stays amber, offers no Ask and
+    says what to do instead, even when a request for it was stored before then (D-49)."""
+    status, next_step, approved_by = check.status, no_team or check.next_step, ""
     if check.status is CheckStatus.AMBER and not blocks:
         status, next_step = CheckStatus.GREEN, ""  # approved by its owner: nothing left to do
+        approved_by = (request.owner_team if request else "") or "the brief's owner"
     elif check.status is CheckStatus.AMBER and request is not None and request.status == "rejected":
         next_step = (
             "Rewrite or remove this sentence: its owner rejected these exact words. The new sentence is checked "
@@ -635,6 +636,7 @@ def _check(check: Check, request: ApprovalRequest | None, blocks: bool, no_team:
         "reason": check.reason,
         "next_step": next_step,
         "approver": check.approver,
+        "approved_by": approved_by,
         "blocks": blocks,
         "can_ask": check.status is CheckStatus.AMBER and request is None and not no_team,
         "no_team": bool(no_team),

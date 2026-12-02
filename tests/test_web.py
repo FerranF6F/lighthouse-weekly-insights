@@ -895,6 +895,8 @@ def test_fr30_once_pmm_approves_the_claim_is_green_and_the_draft_can_be_approved
     assert (claim["status"], claim["blocks"], claim["request"]["status"]) == ("green", False, "approved")
     assert claim["id"] in {check["id"] for check in reloaded["passed"]}  # the page lists it as passed...
     assert claim["next_step"] == "" and claim["reason"]  # ...with nothing left to do, and still why it needed approval
+    assert claim["approved_by"] == BRIEF_OWNER  # ...and who approved it, first
+    assert {check["approved_by"] for check in reloaded["checks"] if check["id"] != claim["id"]} == {""}
     assert (len(reloaded["rows"]), reloaded["blocked"], reloaded["approve_label"]) == (
         0,
         False,

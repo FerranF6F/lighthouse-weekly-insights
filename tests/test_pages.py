@@ -787,6 +787,15 @@ def test_fr27_my_work_opens_on_four_figures_and_lists_recent_activity(client):
     assert "return item && (" in script  # a request of a run this team does not see is left out
 
 
+def test_fr22_a_claim_its_owner_approved_says_who_approved_it_among_the_passed_checks(client):
+    script = page_script(client.get("/").text)
+    body = script[script.index("function folded(id, title, checks, tone) {") :]
+    body = body[: body.index("\n}\n")]
+
+    approved = body.index("check.approved_by ? `Approved by ${check.approved_by}. ` : null")
+    assert body.index("`${check.part_label}: `") < approved < body.index("check.reason")  # who, then why it was amber
+
+
 def test_fr27_recent_activity_says_draft_written_and_shows_another_team_only_its_sentences(client):
     script = page_script(client.get("/my-work").text)
     body = script[script.index("function activity(items, requests) {") :]
