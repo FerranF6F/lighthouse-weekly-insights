@@ -687,6 +687,48 @@ def test_fr20_an_approved_claim_no_longer_blocks(client, backend, settings):
     assert claim["id"] in {check["id"] for check in checks["passed"]}  # the page lists it as passed
 
 
+def test_fr20_a_refused_approval_names_the_part_the_final_read_newly_flagged_and_what_to_do(client, backend, settings):
+    draft = example_draft()
+    draft.preview = draft.preview.model_copy(update={"text": SECOND_READ_SENTENCE})  # as the run wrote it
+    backend.next_pack = kit_pack(draft=draft, checks=code_checks(draft))
+    screen = start(client)
+    shown = screen["pack"]["draft"]
+    client.post("/api/runs/run-1/ask", json={"check_id": amber_id(screen["checks"]), "texts": texts_of(shown)})
+    approve_all(settings)
+
+    refused = client.post("/api/runs/run-1/approve", json=texts_of(shown, body={9: "Try it."}))  # preview untouched
+
+    assert refused.status_code == 409 and backend.approvals == []
+    assert refused.json()["message"] == (
+        f"The AI's final read found a new claim in the preview text. Ask {BRIEF_OWNER} to approve it, then approve "
+        "again."
+    )
+    unchanged = client.post("/api/runs/run-1/approve", json=texts_of(shown, body={9: "Try it."}))  # read nothing new
+    assert unchanged.json()["message"] == "Approve and export: blocked, 1 sentence to send for approval or rewrite"
+
+
+def test_fr24_a_reloaded_approved_run_shows_the_draft_as_approved_and_its_sentences_as_decided(client, settings):
+    screen = start(client)
+    sentence = example_draft().body[APPROVAL_MODE_INDEX].text
+    rejected = ask_owner(client, "run-1", amber_id(screen["checks"]))
+    decide(client, rejected["id"], "rejected")
+    rewrite = sentence.replace("one click", "a single click")  # edited before it was sent
+    edited = texts(body={APPROVAL_MODE_INDEX: rewrite})
+    claim = amber_id(client.post("/api/runs/run-1/check", json=edited).json())
+    decide(client, ask_owner(client, "run-1", claim, edited)["id"], "approved")
+    assert client.post("/api/runs/run-1/approve", json=edited).status_code == 200
+
+    reloaded = client.get("/api/runs/run-1").json()
+
+    shown = [part["text"] for part in reloaded["pack"]["draft"]["body"]]
+    assert shown[APPROVAL_MODE_INDEX] == rewrite and sentence not in shown  # the email as approved, not as generated
+    decided = {request["sentence"]: request["status"] for request in inbox(client, decided="true")["requests"]}
+    assert decided == {sentence: "rejected", rewrite: "approved"}  # step 3: the rewrite stands, the rejected is gone
+    (approved,) = [check for check in reloaded["checks"]["checks"] if check["index"] == APPROVAL_MODE_INDEX]
+    assert (approved["status"], approved["approved_by"]) == ("green", BRIEF_OWNER) and reloaded["checks"]["rows"] == []
+    assert reloaded["pack"]["draft"]["key"] == texts()["draft_key"]  # the texts still name the draft the run wrote
+
+
 def test_fr20_editing_an_approved_sentence_opens_it_again(client, backend, settings):
     screen = start(client)
     run_id = screen["pack"]["run_id"]
@@ -861,6 +903,7 @@ def test_fr27_each_request_gives_when_it_was_asked_and_decided_in_utc_for_recent
     (decided,) = inbox(client, decided="true")["requests"]
     asked = dt.datetime.fromisoformat(pending["asked_at"])
     assert asked.utcoffset() == dt.timedelta(0) and pending["decided_at"] is None  # nothing decided yet
+    assert pending["team"] == decided["team"] == "product_marketing"  # the team it was sent to (D-52)
     assert decided["asked_at"] == pending["asked_at"]
     assert dt.datetime.fromisoformat(decided["decided_at"]) >= asked
 
@@ -894,6 +937,8 @@ def test_fr30_once_pmm_approves_the_claim_is_green_and_the_draft_can_be_approved
     assert (claim["status"], claim["blocks"], claim["request"]["status"]) == ("green", False, "approved")
     assert claim["id"] in {check["id"] for check in reloaded["passed"]}  # the page lists it as passed...
     assert claim["next_step"] == "" and claim["reason"]  # ...with nothing left to do, and still why it needed approval
+    assert claim["approved_by"] == BRIEF_OWNER  # ...and who approved it, first
+    assert {check["approved_by"] for check in reloaded["checks"] if check["id"] != claim["id"]} == {""}
     assert (len(reloaded["rows"]), reloaded["blocked"], reloaded["approve_label"]) == (
         0,
         False,

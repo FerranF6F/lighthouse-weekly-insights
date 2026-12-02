@@ -782,9 +782,52 @@ def test_fr27_my_work_opens_on_four_figures_and_lists_recent_activity(client):
     assert '["signals", "bell", ownSignals(signals), "Open signals"]' in script
     assert '"Recent activity"' in script and "events.slice(0, RECENT)" in script  # newest first, a few
     assert 'chip("request", "pending", "Sent for approval")' in script and "request.decided_at" in script
-    assert "for (const group of bySentence(" in script and '"Sentence approved"' in script  # one line a sentence
-    assert "if (item.draft_ready_at)" in script and "if (item.approved_at)" in script  # the run's own moments
-    assert "if (!item) continue;" in script  # a request of a run this team does not see is left out
+    assert "const groups = bySentence(" in script and '"Sentence approved"' in script  # one line a sentence
+    assert "if (item.draft_ready_at)" in script and "if (item.approved_at" in script  # the run's own moments
+    assert "return item && (" in script  # a request of a run this team does not see is left out
+
+
+def test_fr20_a_refused_approval_says_why_at_the_top_of_the_step_the_owner_lands_on(client):
+    page = client.get("/").text
+    script = page_script(page)
+    body = script[script.index("async function approve() {") :]
+    body = body[: body.index("\n}\n")]
+
+    draft_step = page[page.index('<section id="step-draft"') :]
+    assert draft_step.index('<div id="refusal"') < draft_step.index('<div id="pack"')  # the top of step 2
+    assert 'if (state.step === 2) fill($("refusal"), callout("amber", "Not approved yet.", error.message));' in body
+    assert body.index("renderChecks(error.data.checks)") < body.index('fill($("refusal"), callout(')  # after the move
+    render = script[script.index("function renderChecks(checks) {") :]
+    assert 'fill($("refusal"))' not in render[: render.index("\n}\n")]  # a check of the same texts keeps it...
+    for name in (
+        "function edited(name, index, textarea) {",
+        "function showScreen(data) {",
+        "async function approve() {",
+    ):
+        start = script.index(name)
+        assert 'fill($("refusal"));' in script[start : script.index("\n}\n", start)]  # ...until the owner acts
+
+
+def test_fr22_a_claim_its_owner_approved_says_who_approved_it_among_the_passed_checks(client):
+    script = page_script(client.get("/").text)
+    body = script[script.index("function folded(id, title, checks, tone) {") :]
+    body = body[: body.index("\n}\n")]
+
+    approved = body.index("check.approved_by ? `Approved by ${check.approved_by}. ` : null")
+    assert body.index("`${check.part_label}: `") < approved < body.index("check.reason")  # who, then why it was amber
+
+
+def test_fr27_recent_activity_says_draft_written_and_shows_another_team_only_its_sentences(client):
+    script = page_script(client.get("/my-work").text)
+    body = script[script.index("function activity(items, requests) {") :]
+    body = body[: body.index("\n}\n")]
+
+    assert 'chip("work", "draft_ready", "Draft written")' in body  # not the status "Ready for review"
+    assert 'const ownsApp = (item) => item.role === "owner";' in body  # the team that owns the app sees all of it
+    assert "ownsApp(item) || (team && group[0].team === team.id)" in body  # any other team: the sentences sent to it
+    assert "ownsApp(item) || sentTo.has(item.run_id)" in body  # and the approval of the emails they belong to
+    assert body.index("if (!ownsApp(item)) continue;") < body.index('"Draft written"')  # no draft news for it
+    assert body.index("if (!ownsApp(item)) continue;") < body.index('chip("work", "no_draft")')
 
 
 def test_fr27_my_work_names_the_app_once_and_says_whom_a_run_waits_on_first(client):
@@ -1126,6 +1169,21 @@ def test_fr24_a_claim_no_team_can_approve_sends_the_owner_back_to_the_draft_to_r
     assert "sentenceStanding(group)" in script  # in the approvals step, "no_team" waits on no one (common.js)
     assert '"No team can approve this; rewrite it."' in script and '"sentences")} no team can approve.`' in script
     assert 'no_team: ["check", "amber"]' in script and 'row.action === "ask" && unlockedForAsking()' in script
+
+
+def test_fr24_a_sentence_rewritten_since_it_was_sent_shows_as_replaced_and_counts_for_nothing(client):
+    script = page_script(client.get("/").text)
+    body = script[script.index("function drawApprovals(groups) {") :]
+    body = body[: body.index("\n}\n")]
+
+    assert "function replacedByRewrite(group) { return Boolean(state.texts) && !partWithText(group[0].sentence); }" in (
+        script
+    )  # no longer in the owner's draft
+    assert "const current = groups.filter((group) => !replacedByRewrite(group));" in body
+    assert "current.filter((group) => sentenceStanding(group) === status).length" in body  # waiting, no team, rejected
+    assert '!current.length ? el("p"' in body and '"Every sentence is approved."' in body  # what is left decides
+    assert 'replaced ? chip("request", "closed", "Replaced by a rewrite")' in body  # a neutral pill
+    assert 'const standing = replaced ? "replaced" : sentenceStanding(group);' in body  # no way back to the draft
 
 
 def test_fr30_a_rejection_s_note_shows_in_the_draft_and_the_approvals_step_and_is_asked_in_the_inbox(client):

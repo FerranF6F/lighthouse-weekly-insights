@@ -24,8 +24,8 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..config import Settings
-from ..contracts import ApprovalRequest, CheckResult, ReviewPack
-from ..marketing_os import approvals, runs
+from ..contracts import ApprovalRequest, CheckResult, ReviewPack, TeamsConfig
+from ..marketing_os import approvals, runs, teams
 from ..text import iso_utc
 from ..weekly_email import pipeline
 from .view import claim_places, source_view
@@ -62,8 +62,7 @@ def routes(settings: Settings) -> APIRouter:
         reasons = {run_id: reasons_of(pack) for run_id, pack in packs.items()}
         config = readable_teams(settings)
         views = [
-            request_view(request, packs[request.run_id], reasons[request.run_id])
-            | {"no_team": bool(config and approvals.no_team_reason(request.owner_team, config, request.requested_by))}
+            request_view(request, packs[request.run_id], reasons[request.run_id]) | _team_of(request, config)
             for request in listed
         ]
         return {  # what waits on a decision first, then the closed and decided ones, each in the order asked
@@ -97,6 +96,16 @@ def reasons_of(pack: ReviewPack | None) -> dict[str, str]:
     except ValueError:  # no compiled week to check against
         result = pack.checks or CheckResult()
     return {check.id: check.reason for check in result.checks}
+
+
+def _team_of(request: ApprovalRequest, config: TeamsConfig | None) -> dict[str, Any]:
+    """The id of the team the request was sent to (`team`, "" when its owner matches none), from which My work shows
+    a team only the sentences sent to it (D-52), and whether no team may decide it (`no_team`, D-49)."""
+    # the most specific team the owner names, as for My work's roles (`work._owns`); the inbox's owner filter
+    # (`approvals.of_owners`) keeps instead every request whose owner contains one of the names it is given
+    team = teams.team_for_owner(request.owner_team, config) if config else None
+    no_team = bool(config and approvals.no_team_reason(request.owner_team, config, request.requested_by))
+    return {"team": team.id if team else "", "no_team": no_team}
 
 
 def request_view(

@@ -26,6 +26,7 @@ from ..contracts import (
     Check,
     CheckResult,
     CheckStatus,
+    ClaimFlag,
     Draft,
     DraftPart,
     Freshness,
@@ -102,8 +103,10 @@ DETAIL = 300  # characters of an ignored item's detail
 # ---------------------------------------------------------------- the pack
 
 
-def pack_view(pack: ReviewPack) -> dict[str, Any]:
-    """Everything the screen shows about one run, apart from the checks of the current draft."""
+def pack_view(pack: ReviewPack, draft: Draft | None = None) -> dict[str, Any]:
+    """Everything the screen shows about one run, apart from the checks of the current draft. `draft` is the draft it
+    shows when that is not the one the run wrote: an approved run's, as it was approved (D-52). Its key stays the
+    written draft's, which the texts the page sends back name."""
     rules = pack.knowledge.rules if pack.knowledge else None
     return {
         "run_id": pack.run.run_id,
@@ -130,7 +133,11 @@ def pack_view(pack: ReviewPack) -> dict[str, Any]:
         ],
         "angles": [_angle(angle, pack) for angle in pack.angles],
         "why_angle": _why_angle(pack),
-        "draft": _draft(pack.draft, pack.source_texts, claim_places(pack)) if pack.draft else None,
+        "draft": (
+            _draft(draft or pack.draft, draft_key(pack.draft), pack.source_texts, claim_places(pack))
+            if pack.draft
+            else None
+        ),
         "used": used(pack),
         "limits": {
             "subject": rules.subject_max_chars if rules else None,
@@ -204,8 +211,9 @@ def _why_angle(pack: ReviewPack) -> dict[str, Any] | None:
     }
 
 
-def _draft(draft: Draft, source_texts: list[SourceText], places: dict[str, str]) -> dict[str, Any]:
-    """Every part of the draft with the sources it cites, each with a label and the text it holds."""
+def _draft(draft: Draft, key: str, source_texts: list[SourceText], places: dict[str, str]) -> dict[str, Any]:
+    """Every part of the draft with the sources it cites, each with a label and the text it holds, and the key of the
+    draft the run wrote (`edits.draft_key`)."""
     sources = {text.id: text for text in source_texts}
 
     def part(draft_part: DraftPart) -> dict[str, Any]:
@@ -217,7 +225,7 @@ def _draft(draft: Draft, source_texts: list[SourceText], places: dict[str, str])
 
     return {
         "angle_id": draft.angle_id,
-        "key": draft_key(draft),
+        "key": key,
         "subject": part(draft.subject),
         "preview": part(draft.preview),
         "greeting": draft.greeting,
@@ -568,6 +576,28 @@ def approve_label(
     return "Approve and export: blocked, " + ", ".join(reasons) if reasons else "Approve and export"
 
 
+def new_claims_words(flags: list[ClaimFlag], rows: list[dict[str, Any]]) -> str:
+    """Why approval was refused when the AI's final read found claims no earlier read had flagged, even in a part the
+    owner did not change (D-52): in which parts, and what to do. "" when none of them stands before approval (`rows`),
+    so the refusal says what blocks instead."""
+    flagged = {(flag.part, flag.index) for flag in flags}
+    found = [row for row in rows if (row["part"], row["index"]) in flagged]
+    if not found:
+        return ""
+    places = [
+        row["part_label"].lower() if row["part"] == "body" else f"the {row['part_label'].lower()}" for row in found
+    ]
+    where = places[0] if len(places) == 1 else f"{', '.join(places[:-1])} and {places[-1]}"
+    standing = {(row["part"], row["index"]) for row in found}
+    one = sum((flag.part, flag.index) in standing for flag in flags) == 1  # one new claim, or more
+    owners = sorted({row["owner"] for row in found})
+    if all(row["state"] == "needs_approval" for row in found):
+        todo = f"Ask {' and '.join(owners)} to approve {'it' if one else 'them'}, then approve again."
+    else:
+        todo = "See what the checks say for each, then approve again."
+    return f"The AI's final read found {'a new claim' if one else 'new claims'} in {where}. {todo}"
+
+
 def blocking_reasons(
     blocking: list[Check], requests: dict[str, ApprovalRequest], no_team: frozenset[str] = frozenset()
 ) -> list[str]:
@@ -613,12 +643,13 @@ def blocking_reasons(
 
 def _check(check: Check, request: ApprovalRequest | None, blocks: bool, no_team: str = "") -> dict[str, Any]:
     """One check as the screen shows it. An amber claim that no longer blocks was approved by its owner for this
-    exact sentence, so it is shown green; one its owner rejected says that these words cannot be sent (FR-30). One no
-    team can approve (`no_team`, its reason) stays amber, offers no Ask and says what to do instead, even when a
-    request for it was stored before then (D-49)."""
-    status, next_step = check.status, no_team or check.next_step
+    exact sentence, so it is shown green, with who approved it (`approved_by`, D-52); one its owner rejected says that
+    these words cannot be sent (FR-30). One no team can approve (`no_team`, its reason) stays amber, offers no Ask and
+    says what to do instead, even when a request for it was stored before then (D-49)."""
+    status, next_step, approved_by = check.status, no_team or check.next_step, ""
     if check.status is CheckStatus.AMBER and not blocks:
         status, next_step = CheckStatus.GREEN, ""  # approved by its owner: nothing left to do
+        approved_by = (request.owner_team if request else "") or "the brief's owner"
     elif check.status is CheckStatus.AMBER and request is not None and request.status == "rejected":
         next_step = (
             "Rewrite or remove this sentence: its owner rejected these exact words. The new sentence is checked "
@@ -635,6 +666,7 @@ def _check(check: Check, request: ApprovalRequest | None, blocks: bool, no_team:
         "reason": check.reason,
         "next_step": next_step,
         "approver": check.approver,
+        "approved_by": approved_by,
         "blocks": blocks,
         "can_ask": check.status is CheckStatus.AMBER and request is None and not no_team,
         "no_team": bool(no_team),

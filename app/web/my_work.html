@@ -8,9 +8,10 @@
   with its week, status, what it waits on and one action; the earlier runs of an app open under it. After the team's
   own lines, quieter, come the runs it only reads, with why it sees them (it approves their claims, or owns a source
   they read); they open the review read-only. A run that wrote no draft says so in a few words, with the server's
-  reason under "Details". "Recent activity" lists, newest first, when a run's draft was ready, a claim was sent for
-  approval and decided, and a run was approved, from the runs My work shows and their approval requests. Every text
-  is inserted as text, never as HTML.
+  reason under "Details". "Recent activity" lists, newest first, when a run's draft was written, a claim was sent
+  for approval and decided, and a run was approved, from the runs My work shows and their approval requests: all of
+  it for the team that owns the app, and for any other team only the sentences sent to it, its decisions and the
+  approval of those emails (D-52). Every text is inserted as text, never as HTML.
 -->
 <html lang="en">
 <head>
@@ -209,22 +210,30 @@ function emptyWeek() {
 
 // ------------------------------------------------------------------ recent activity
 
-// What happened to the runs My work shows, newest first: a draft ready (or a run that wrote none), a sentence sent
+// What happened to the runs My work shows, newest first: a draft written (or a run that wrote none), a sentence sent
 // for approval and decided, an email approved. A run's moments come from My work (`draft_ready_at`, `approved_at`),
 // a sentence's from the approvals API (`asked_at`, `decided_at`), all four in UTC. A sentence is counted once, as the
 // inbox groups its cards (by run, sentence and owner), though each of its claims is a request of its own: it was
-// sent when its first claim was, and decided when its last one was.
+// sent when its first claim was, and decided when its last one was. Each team sees what concerns it (D-52): the team
+// that owns the app (the item's role "owner") sees all of it; any other team only the sentences sent to it (the
+// request's `team`), its decisions on them, and the approval of the emails they belong to.
 function activity(items, requests) {
   const shown = new Map(items.map((item) => [item.run_id, item]));
+  const ownsApp = (item) => item.role === "owner";
+  const groups = bySentence((requests && requests.requests) || []).filter((group) => {
+    const item = shown.get(group[0].run.id);
+    return item && (ownsApp(item) || (team && group[0].team === team.id));  // a run it sees, a sentence sent to it
+  });
+  const sentTo = new Set(groups.map((group) => group[0].run.id));
   const events = [];
   for (const item of items) {
-    if (item.draft_ready_at) events.push({ at: item.draft_ready_at, pill: chip("work", "draft_ready"), item });
-    if (item.approved_at) events.push({ at: item.approved_at, pill: chip("work", "approved", "Email approved"), item });
+    if (item.approved_at && (ownsApp(item) || sentTo.has(item.run_id))) events.push({ at: item.approved_at, pill: chip("work", "approved", "Email approved"), item });
+    if (!ownsApp(item)) continue;  // a draft written, or none, is news for the team that writes the email
+    if (item.draft_ready_at) events.push({ at: item.draft_ready_at, pill: chip("work", "draft_ready", "Draft written"), item });
     if (item.status === "no_draft" && item.updated_at) events.push({ at: item.updated_at, pill: chip("work", "no_draft"), item });
   }
-  for (const group of bySentence((requests && requests.requests) || [])) {
+  for (const group of groups) {
     const item = shown.get(group[0].run.id);
-    if (!item) continue;  // a run this team does not see
     const more = ` · for ${group[0].owner}`;
     const asked = group.map((request) => request.asked_at).filter(Boolean).sort();
     if (asked.length) events.push({ at: asked[0], pill: chip("request", "pending", "Sent for approval"), item, more });
