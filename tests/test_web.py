@@ -861,6 +861,7 @@ def test_fr27_each_request_gives_when_it_was_asked_and_decided_in_utc_for_recent
     (decided,) = inbox(client, decided="true")["requests"]
     asked = dt.datetime.fromisoformat(pending["asked_at"])
     assert asked.utcoffset() == dt.timedelta(0) and pending["decided_at"] is None  # nothing decided yet
+    assert pending["team"] == decided["team"] == "product_marketing"  # the team it was sent to (D-52)
     assert decided["asked_at"] == pending["asked_at"]
     assert dt.datetime.fromisoformat(decided["decided_at"]) >= asked
 

@@ -782,9 +782,22 @@ def test_fr27_my_work_opens_on_four_figures_and_lists_recent_activity(client):
     assert '["signals", "bell", ownSignals(signals), "Open signals"]' in script
     assert '"Recent activity"' in script and "events.slice(0, RECENT)" in script  # newest first, a few
     assert 'chip("request", "pending", "Sent for approval")' in script and "request.decided_at" in script
-    assert "for (const group of bySentence(" in script and '"Sentence approved"' in script  # one line a sentence
-    assert "if (item.draft_ready_at)" in script and "if (item.approved_at)" in script  # the run's own moments
-    assert "if (!item) continue;" in script  # a request of a run this team does not see is left out
+    assert "const groups = bySentence(" in script and '"Sentence approved"' in script  # one line a sentence
+    assert "if (item.draft_ready_at)" in script and "if (item.approved_at" in script  # the run's own moments
+    assert "return item && (" in script  # a request of a run this team does not see is left out
+
+
+def test_fr27_recent_activity_says_draft_written_and_shows_another_team_only_its_sentences(client):
+    script = page_script(client.get("/my-work").text)
+    body = script[script.index("function activity(items, requests) {") :]
+    body = body[: body.index("\n}\n")]
+
+    assert 'chip("work", "draft_ready", "Draft written")' in body  # not the status "Ready for review"
+    assert 'const ownsApp = (item) => item.role === "owner";' in body  # the team that owns the app sees all of it
+    assert "ownsApp(item) || (team && group[0].team === team.id)" in body  # any other team: the sentences sent to it
+    assert "ownsApp(item) || sentTo.has(item.run_id)" in body  # and the approval of the emails they belong to
+    assert body.index("if (!ownsApp(item)) continue;") < body.index('"Draft written"')  # no draft news for it
+    assert body.index("if (!ownsApp(item)) continue;") < body.index('chip("work", "no_draft")')
 
 
 def test_fr27_my_work_names_the_app_once_and_says_whom_a_run_waits_on_first(client):
