@@ -19,6 +19,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ..contracts import (
+    ASSET_ROLE_NAMES,
     Angle,
     ApprovalRequest,
     AssetRole,
@@ -47,16 +48,6 @@ PART_LABELS = {
     "cta": "Button",
     "sign_off": "Sign-off",
     "draft": "Whole draft",
-}
-ROLE_NAMES = {
-    AssetRole.BRIEF: "positioning brief",
-    AssetRole.BLOG_POST: "blog post",
-    AssetRole.RULES: "email rules",
-    AssetRole.CALL_EXPORT: "call export",
-    AssetRole.CALL_TRANSCRIPTS: "call transcripts",
-    AssetRole.PREVIOUS_EMAIL: "previous email",
-    AssetRole.NOT_EMAIL_ASSET: "not an email asset",
-    AssetRole.UNKNOWN: "not sure",
 }
 IGNORED_WORDS = {  # (one, more than one)
     IgnoredKind.OTHER_SEGMENT: ("call from another segment", "calls from other segments"),
@@ -126,14 +117,16 @@ def pack_view(pack: ReviewPack) -> dict[str, Any]:
             {
                 "file_name": asset.file_name,
                 "role": asset.role.value,
-                "role_label": ROLE_NAMES[asset.role],
+                "role_label": ASSET_ROLE_NAMES[asset.role],
                 "confident": asset.role_confident,
                 "reason": asset.role_reason,
             }
             for asset in pack.assets
         ],
         "role_choices": [
-            {"value": role.value, "label": ROLE_NAMES[role]} for role in AssetRole if role is not AssetRole.UNKNOWN
+            {"value": role.value, "label": ASSET_ROLE_NAMES[role]}
+            for role in AssetRole
+            if role is not AssetRole.UNKNOWN
         ],
         "angles": [_angle(angle, pack) for angle in pack.angles],
         "why_angle": _why_angle(pack),
@@ -152,7 +145,7 @@ def pack_view(pack: ReviewPack) -> dict[str, Any]:
         "sources": [
             {
                 "file_name": source.file_name,
-                "role_label": ROLE_NAMES[source.role],
+                "role_label": ASSET_ROLE_NAMES[source.role],
                 "version": source.version,
                 "last_updated": source.last_updated.isoformat() if source.last_updated else "",
                 "owner": source.owner or "no owner",
@@ -300,7 +293,7 @@ def claim_places(pack: ReviewPack | None) -> dict[str, str]:
     claims = pack.knowledge.claims if pack and pack.knowledge else None
     if claims is None:
         return {}
-    brief = ROLE_NAMES[AssetRole.BRIEF]
+    brief = ASSET_ROLE_NAMES[AssetRole.BRIEF]
     places = {item.id: f"{brief}: proof point {n}" for n, item in enumerate(claims.proof_points, 1)}
     return places | {item.id: f"{brief}: key message {n}" for n, item in enumerate(claims.key_messages, 1)}
 
@@ -311,7 +304,7 @@ def source_view(source_id: str, text: SourceText | None, places: dict[str, str] 
     if text is None:
         return {"id": source_id, "label": f"{source_id} (not in this week's documents)", "text": ""}
     if text.kind == "proof_point":
-        label = (places or {}).get(source_id, f"{ROLE_NAMES[AssetRole.BRIEF]}: proof point {source_id}")
+        label = (places or {}).get(source_id, f"{ASSET_ROLE_NAMES[AssetRole.BRIEF]}: proof point {source_id}")
     elif text.kind == "call":
         number = TRANSCRIPT.search(source_id) if text.role is AssetRole.CALL_TRANSCRIPTS else None
         if number:
@@ -320,7 +313,7 @@ def source_view(source_id: str, text: SourceText | None, places: dict[str, str] 
             label = f"{source_id} (call export)" if text.role is AssetRole.CALL_EXPORT else f"call {source_id}"
     else:
         heading = text.text.strip().splitlines()[0] if text.text.strip() else source_id
-        label = f"{ROLE_NAMES[text.role] if text.role else 'document'}: {cut(heading, 60)}"
+        label = f"{ASSET_ROLE_NAMES[text.role] if text.role else 'document'}: {cut(heading, 60)}"
     return {"id": source_id, "label": label, "text": cut(text.text, EXCERPT)}
 
 
@@ -337,7 +330,7 @@ def evidence_label(ref: str, pack: ReviewPack | None, file_name: str = "") -> st
     if ref in texts:
         return source_view(ref, texts[ref])["label"]
     if ref in {role.value for role in AssetRole}:
-        return ROLE_NAMES[AssetRole(ref)]
+        return ASSET_ROLE_NAMES[AssetRole(ref)]
     key, hashed, number = ref.partition("#")
     if hashed and pack and not file_name:  # "<asset key>#<n>": the key names the file, whatever its role
         file_name = {digest[:8]: name for name, digest in pack.run.asset_files.items()}.get(key, "")

@@ -25,19 +25,10 @@ from typing import Any
 from urllib.parse import quote
 
 from ..config import Settings
-from ..contracts import ApprovalRequest, AssetRole, CheckStatus, ReviewPack, Team, TeamsConfig
+from ..contracts import ASSET_ROLE_NAMES, ApprovalRequest, CheckStatus, ReviewPack, Team, TeamsConfig
 from ..text import counted, iso_utc
 from . import approvals, runs, teams
 from .runs import EMAIL_APP  # the only app with work in progress so far
-
-SOURCE_NAMES = {  # a source by its kind, as the Sources page names it (the web layer's own map cannot be imported here)
-    AssetRole.BRIEF: "positioning brief",
-    AssetRole.BLOG_POST: "blog post",
-    AssetRole.RULES: "email rules",
-    AssetRole.CALL_EXPORT: "call export",
-    AssetRole.CALL_TRANSCRIPTS: "call transcripts",
-    AssetRole.PREVIOUS_EMAIL: "previous email",
-}
 
 
 def my_work(team: Team, config: TeamsConfig, settings: Settings) -> dict[str, Any]:
@@ -77,7 +68,7 @@ def _role(team: Team, pack: ReviewPack, asked: list[ApprovalRequest], config: Te
     approvers = [request.owner_team for request in asked]
     approvers += [check.approver for check in checks if check.status is CheckStatus.AMBER]
     approves = any(_owns(team, owner, config) for owner in approvers)
-    owned = [_source_name(source.role) for source in pack.sources if _owns(team, source.owner, config)]
+    owned = [ASSET_ROLE_NAMES[source.role] for source in pack.sources if _owns(team, source.owner, config)]
     reasons = ["you approve its claims"] if approves else []
     if owned:
         reasons.append(f"it reads your {_listed(list(dict.fromkeys(owned)))}")
@@ -98,11 +89,6 @@ def _link(role: str, team: Team, pack: ReviewPack, config: TeamsConfig) -> str:
         owned = next((source.file_name for source in pack.sources if _owns(team, source.owner, config)), "")
         return f"/sources#file={quote(owned, safe='')}" if owned else "/sources"
     return f"/#run={run}"
-
-
-def _source_name(role: AssetRole) -> str:
-    """A source by its kind, in the Sources page's words; a kind the map does not name, in its own words."""
-    return SOURCE_NAMES.get(role, role.value.replace("_", " "))
 
 
 def _owns(team: Team, owner: str, config: TeamsConfig) -> bool:
