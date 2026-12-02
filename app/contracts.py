@@ -498,7 +498,7 @@ class Evidence(Contract):
 class Signal(Contract):
     """Something that needs action, routed to one owner team and remembered across runs (FR-29)."""
 
-    key: str  # "<kind>:<12 hex of a hash of the sorted evidence refs and quotes>": the same in a later run
+    key: str  # "<kind>:<12 hex of a hash of what it is about, or of its evidence>": the same in a later run
     kind: SignalKind
     title: str
     severity: Literal["high", "medium", "low"]
@@ -510,11 +510,14 @@ class Signal(Contract):
     count: int = 1
 
     @classmethod
-    def create(cls, kind: SignalKind, title: str, severity: str, evidence: list[Evidence], **fields: object) -> Signal:
-        """A new signal whose key comes from its kind and its evidence, so the same evidence gives the same key in a
-        later run and the signal is counted again instead of added twice (FR-29). Every step that raises a signal
-        builds it here."""
-        material = sorted(f"{item.ref}\x00{item.quote}" for item in evidence)
+    def create(
+        cls, kind: SignalKind, title: str, severity: str, evidence: list[Evidence], *, about: str = "", **fields: object
+    ) -> Signal:
+        """A new signal whose key comes from its kind and what it is about, so that it is counted again in a later run
+        instead of added twice (FR-29). `about` names what the signal is about when its quotes are the model's choice,
+        which varies between runs (the claim contradicted, the call and what the rep said, D-52); without it, the key
+        comes from the evidence, refs and quotes, in any order. Every step that raises a signal builds it here."""
+        material = [about] if about else sorted(f"{item.ref}\x00{item.quote}" for item in evidence)
         digest = hashlib.sha256("\x01".join(material).encode("utf-8")).hexdigest()[:12]
         return cls(key=f"{kind}:{digest}", kind=kind, title=title, severity=severity, evidence=evidence, **fields)
 

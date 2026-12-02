@@ -205,7 +205,8 @@ Four screens on top of the app, all fed by real kit data:
 - **Sources**: each source with owner, version, last update, review rhythm and status, and which apps use it. On the
   kit: the brief is overdue; the rules document is a static copy with no owner.
 - **Signals**: things that need action, routed to their owner and remembered across runs (a signal seen again raises
-  its count instead of being duplicated). On the kit: to PMM, the approved PMS claim contradicted by customers, the
+  its count instead of being duplicated; its key comes from what it is about, not from the quotes the model picked,
+  D-52). On the kit: to PMM, the approved PMS claim contradicted by customers, the
   "only … local event data" message contradicted by a prospect, approval mode missing from the brief, and the overdue
   brief, and, as it runs enablement, reps promising guarantees, a rep's roadmap statement, a rep confusing approval mode
   with guardrails, the answers made outdated by approval mode, and the overdue call files (D-39); to Demand
@@ -320,7 +321,9 @@ ISO 8601. Every list is ordered as the page shows it.
   code found and the second read's flag on the whole sentence), and its owner decides them together. My work, the
   sidebar and the inbox count one per run, sentence and owner, the way the inbox groups its cards.
 - `GET /api/approvals` (W4.3, W4.0): each request also gives `asked_at` and `decided_at` (ISO UTC or null), from which
-  My work lists recent activity together with each run's `draft_ready_at` and `approved_at`.
+  My work lists recent activity together with each run's `draft_ready_at` and `approved_at`: all of it to the team
+  that owns the app, and to any other team only the sentences sent to it, its decisions and the approval of those
+  emails (D-52).
 - `GET /api/emails` (W4.0, D-43, D-44): `{"emails": [{"week", "run_id", "as_of", "audience", "subject",
   "approved", "approved_at", "approved_by", "link", "earlier": [{"run_id", "words", ...}]}], "this_week": {"week",
   "audience", "approved": row or null}}`. One row per week and audience; `week` is the Monday of the run's `as_of`.

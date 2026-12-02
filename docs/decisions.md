@@ -439,3 +439,23 @@ worth a look and what passed. The AI's findings carry a neutral label instead of
 wrongly. A "Used" tab lists what the draft uses (proof points, key messages, blog sections, calls) and where, next to
 "Left out". No rule changes. Why: the owner should see at a glance what to do, who found it, and when the AI must
 read again.
+
+## Full manual test with the user (2026-12-02)
+
+**D-52 · Six fixes from a full manual test, asked for by the user.** The user ran every screen on a clean store with
+the real model, as Demand Generation and as Product Marketing, and found six things that read wrong; no rule
+changes. My work's recent activity called a written draft "Ready for review", and showed it to Product Marketing,
+which does not review the email: the event now reads "Draft written", and a team that does not own the app sees only
+the sentences sent to it, its decisions and the approval of those emails. A claim its owner approved showed, among
+the passed checks, only the reason it had been amber, which read as a problem: it now says who approved it. The
+Approvals step still counted a rejected sentence after the owner had rewritten it and the new sentence had been
+approved: a sentence no longer in the draft now shows as replaced by the rewrite and counts for nothing. At approval,
+the AI's final read flagged the preview text, which every earlier read had passed ("approving them in one click" is
+the approval-mode feature that the brief does not cover); approval was refused, rightly, but the screen went back to
+the draft without saying why: it now says that the final read found a new claim, in which part, and what to do. The
+rule stays as it is: any read may add amber, even to a part the owner did not change, because the flag was right and
+the earlier reads had missed it. Last, after two runs of the kit three signals showed twice: their key was a hash of
+their evidence, and the quotes the model picks vary between runs ("They show local events too." with or without "Is
+that something you have?"). A signal is now known by what it is about: the claim contradicted, the call and what the
+rep said, the reply. Why: the owner should be told the truth at each step, in the words that fit what happened, and
+a second run should count what it sees again, as FR-29 already required.

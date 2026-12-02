@@ -240,6 +240,8 @@ amber and not yet approved by its owner.
 - An approval covers the exact sentence it was given; editing that sentence opens the claim again.
 - A sentence the owner changed is never shown as passing on code alone: until the model has read it again (FR-33),
   it is shown as changed and not yet read (D-45).
+- When approval is refused, the screen says why where the owner lands; when the AI's final read found a claim it had
+  not flagged before, even in a part the owner did not change, it names that part and says what to do (D-52).
 
 Acceptance: an amber claim blocks approval until PMM approves it or the sentence changes; editing an approved
 sentence blocks it again; the overdue-brief warning does not block; an edited sentence the second read had flagged
@@ -257,7 +259,8 @@ and remove files before the draft is written; once a draft exists, changing the 
 and the earlier run stays as it was (D-46). The steps of the email app (D-43) show the draft, the checks with their spans, the sources of each sentence, why
 this angle, what the draft uses and where, what was ignored and why, the remaining manual checklist items and the
 audience exclusions. Every red or amber says in plain words what is wrong and what to do, and whether code or the AI
-found it; the checks say whether the AI has read the latest changes (D-51). Acceptance: on the kit, every part above
+found it; the checks say whether the AI has read the latest changes (D-51). A claim its owner approved shows, among
+the checks that passed, who approved it (D-52). Acceptance: on the kit, every part above
 is present, and every red or amber has a plain-words reason and a next step.
 
 **FR-23 · Approve and export.** Approval produces a HubSpot-ready export (HTML body, subject and preview) and records
@@ -271,7 +274,9 @@ earlier under it.
 its source. The amber claims of one sentence that share an owner are sent together, with one Ask, and the draft
 step counts them in sentences, as the inbox and My work do (D-50). When the claim's owner matches no team, or is the team that owns the app, it cannot be sent, since the team that
 wrote the email would approve its own claim: the check says to rewrite the sentence or to name the brief's owner in
-the configuration (D-49). A request stored before that rule, with such an owner, cannot be decided either.
+the configuration (D-49). A request stored before that rule, with such an owner, cannot be decided either. The
+Approvals step lists each sentence sent and where it stands; one the owner has since rewritten shows as replaced by
+the rewrite and no longer counts (D-52).
 Acceptance: the request appears in the owner's inbox (FR-30) with those three parts; with a brief whose owner matches
 no team or the app's own team, the claim stays amber and offers no Ask, the server refuses an ask and a decision, and
 the inbox shows such a request with no actions.
@@ -305,7 +310,9 @@ configuration file. My work shows the selected team's items in progress and what
 week's runs of an app to the teams that approve its claims or own a source it reads, so they hear about the work
 while it is planned, not when it is sent (D-41). Such an item leads to that team's own page (its approvals inbox, its
 sources), never into an app the team does not use, and switching team opens My work (D-48). The sidebar shows My
-work, the team's own apps and the pages shared across apps (Sources, Signals). Acceptance: a team the configuration
+work, the team's own apps and the pages shared across apps (Sources, Signals). Recent activity shows each team what
+concerns it: the team that owns the app sees each run's draft written, its sentences sent and decided, and the email
+approved; any other team sees the sentences sent to it, its decisions and the approval of those emails (D-52). Acceptance: a team the configuration
 does not give the email app does not see it and cannot open it; after an Ask PMM, Demand Generation sees the Weekly
 Insights draft with "1 approval waiting on Product Marketing" (the team's configured name), and Product Marketing's
 item for it leads to its approvals inbox.
@@ -331,7 +338,9 @@ An owner named in an asset maps to a team when it contains one of that team's na
 Independents" maps to the team named "PMM"); an owner that matches no team goes to the email's owner team, with a note.
 A team also sees, for information, the signals about the sources its apps use. Each signal says, in plain words,
 what its owner should do next (D-41), and names the app that raised it (D-48). Signals are stored: a signal seen again
-in a later run updates its count and last-seen date instead of being duplicated. Acceptance (kit): PMM gets the
+in a later run updates its count and last-seen date instead of being duplicated. A signal is known again by what it
+is about (the claim contradicted, the call and what the rep said, the reply), not by the quotes the model picked,
+which vary from run to run (D-52). Acceptance (kit): PMM gets the
 contradicted PMS claim, the contested "only … local event demand data" message, approval mode missing from the brief and
 the overdue brief, and also the rep guarantees, the roadmap statement, the guardrails mix-up and the
 outdated answers; Demand Generation gets the unprocessed removal request; a second run on the same assets raises counts,

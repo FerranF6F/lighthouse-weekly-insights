@@ -87,3 +87,18 @@ def test_fr29_the_same_evidence_gives_the_same_signal_key():
 
     assert one.key == two.key and one.key.startswith("rep_issue:") and len(one.key) == len("rep_issue:") + 12
     assert other.key != one.key
+
+
+def test_fr29_a_signal_about_the_same_thing_keeps_its_key_whatever_the_model_quoted():
+    kind = c.SignalKind.FIELD_CONTRADICTION
+    claim = c.Evidence(ref="KM3", quote="Local demand built in.")
+    quoted = [claim, c.Evidence(ref="t2", quote="They show events too.")]
+    longer = [claim, c.Evidence(ref="t2", quote="They show events too. Is that something you have?")]
+
+    one = c.Signal.create(kind, "Customers contradict key message 3", "high", quoted, about="KM3")
+    two = c.Signal.create(kind, "Customers contradict key message 3", "high", longer, about="KM3")
+    other = c.Signal.create(kind, "Customers contradict proof point 2", "high", quoted, about="PP2")
+
+    assert one.key == two.key and one.key.startswith("field_contradiction:")
+    assert other.key != one.key
+    assert c.Signal.create(kind, "", "high", quoted).key != c.Signal.create(kind, "", "high", longer).key
