@@ -34,7 +34,7 @@ from ..weekly_email import pipeline
 from . import emails, folders, inbox, pages, sources, work
 from .edits import DraftTexts, StaleDraftError, draft_key, owner_draft, owner_edits, sentence_of
 from .export import hubspot_export, preview_html
-from .view import checks_view, pack_view
+from .view import checks_view, new_claims_words, pack_view
 from .view_as import readable_teams
 
 PAGE = Path(__file__).with_name("page.html")
@@ -284,7 +284,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Approve the owner's draft: the code checks and, whenever the text differs from the generated draft, the
         second read again, even when a read on moving on read the same words (FR-33, D-47). Anything red, any claim
         its owner has not approved, or a second read that cannot run keeps approval blocked (FR-20, FR-25).
-        Otherwise the export, with tracked links, and the record of the owner's edits (FR-23, FR-34)."""
+        Otherwise the export, with tracked links, and the record of the owner's edits (FR-23, FR-34). A refusal
+        says why: when the final read found claims no earlier read had flagged, in which parts and what to do, since
+        any read may add one, even to a part the owner did not change (D-52)."""
         pack = stored_pack(run_id)
         refuse_if_approved(pack)
         draft = owners_draft(pack, texts)
@@ -302,9 +304,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         record_read(run_id, texts, draft)  # the model has read these words now
         checks = checks_for(run_id, result, draft)
         if checks["blocked"]:
-            return JSONResponse(
-                {"approved": False, "message": checks["approve_label"], "checks": checks}, status_code=409
-            )
+            found = [flag for flag in stored_pack(run_id).claim_flags if flag not in pack.claim_flags]  # this read's
+            message = new_claims_words(found, checks["rows"]) or checks["approve_label"]
+            return JSONResponse({"approved": False, "message": message, "checks": checks}, status_code=409)
         record = runs.record_approval(run_id, owner_edits(pack.draft, draft), dt.datetime.now(dt.UTC), settings)
         export = hubspot_export(draft, settings)
         return {

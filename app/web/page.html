@@ -318,6 +318,7 @@
 
     <section id="step-draft" class="step" aria-labelledby="step-draft-title" hidden>
       <h2 id="step-draft-title" class="visually-hidden">Draft and checks</h2>
+      <div id="refusal" role="status" aria-live="polite"></div>
       <div id="pack" hidden>
         <div class="review">
           <div>
@@ -915,6 +916,7 @@ async function recheck() {
 // then, folded, what is worth a look and what passed. The server groups and words every line.
 function renderChecks(checks) {
   state.checks = checks;
+  fill($("refusal"));  // a refused approval's reason holds until the checks change
   drawCheckState();
   fill($("checks"), beforeApproval(checks),
     folded("worth", "Worth a look", checks.worth_a_look || [], "warning"),
@@ -1064,6 +1066,8 @@ async function approve() {
   } catch (error) {
     if (error.data && error.data.checks) renderChecks(error.data.checks);
     setStatus("approve-status", error.message, true);
+    // sent back to the draft, the owner reads why where they land, at the top of the step (D-52)
+    if (state.step === 2) fill($("refusal"), callout("amber", "Not approved yet.", error.message));
   } finally {
     setBusy(false);
   }

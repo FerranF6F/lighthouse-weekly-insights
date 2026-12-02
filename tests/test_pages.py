@@ -787,6 +787,19 @@ def test_fr27_my_work_opens_on_four_figures_and_lists_recent_activity(client):
     assert "return item && (" in script  # a request of a run this team does not see is left out
 
 
+def test_fr20_a_refused_approval_says_why_at_the_top_of_the_step_the_owner_lands_on(client):
+    page = client.get("/").text
+    script = page_script(page)
+    body = script[script.index("async function approve() {") :]
+    body = body[: body.index("\n}\n")]
+
+    draft_step = page[page.index('<section id="step-draft"') :]
+    assert draft_step.index('<div id="refusal"') < draft_step.index('<div id="pack"')  # the top of step 2
+    assert 'if (state.step === 2) fill($("refusal"), callout("amber", "Not approved yet.", error.message));' in body
+    assert body.index("renderChecks(error.data.checks)") < body.index('fill($("refusal"), callout(')  # after the move
+    assert 'fill($("refusal"));' in script[script.index("function renderChecks(checks) {") :]  # until checks change
+
+
 def test_fr22_a_claim_its_owner_approved_says_who_approved_it_among_the_passed_checks(client):
     script = page_script(client.get("/").text)
     body = script[script.index("function folded(id, title, checks, tone) {") :]

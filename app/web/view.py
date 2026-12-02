@@ -26,6 +26,7 @@ from ..contracts import (
     Check,
     CheckResult,
     CheckStatus,
+    ClaimFlag,
     Draft,
     DraftPart,
     Freshness,
@@ -566,6 +567,28 @@ def approve_label(
     """What the approve button says: why it is blocked, or that the draft can be approved."""
     reasons = blocking_reasons(blocking, requests, no_team)
     return "Approve and export: blocked, " + ", ".join(reasons) if reasons else "Approve and export"
+
+
+def new_claims_words(flags: list[ClaimFlag], rows: list[dict[str, Any]]) -> str:
+    """Why approval was refused when the AI's final read found claims no earlier read had flagged, even in a part the
+    owner did not change (D-52): in which parts, and what to do. "" when none of them stands before approval (`rows`),
+    so the refusal says what blocks instead."""
+    flagged = {(flag.part, flag.index) for flag in flags}
+    found = [row for row in rows if (row["part"], row["index"]) in flagged]
+    if not found:
+        return ""
+    places = [
+        row["part_label"].lower() if row["part"] == "body" else f"the {row['part_label'].lower()}" for row in found
+    ]
+    where = places[0] if len(places) == 1 else f"{', '.join(places[:-1])} and {places[-1]}"
+    standing = {(row["part"], row["index"]) for row in found}
+    one = sum((flag.part, flag.index) in standing for flag in flags) == 1  # one new claim, or more
+    owners = sorted({row["owner"] for row in found})
+    if all(row["state"] == "needs_approval" for row in found):
+        todo = f"Ask {' and '.join(owners)} to approve {'it' if one else 'them'}, then approve again."
+    else:
+        todo = "See what the checks say for each, then approve again."
+    return f"The AI's final read found {'a new claim' if one else 'new claims'} in {where}. {todo}"
 
 
 def blocking_reasons(

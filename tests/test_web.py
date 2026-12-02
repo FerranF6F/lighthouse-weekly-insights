@@ -687,6 +687,26 @@ def test_fr20_an_approved_claim_no_longer_blocks(client, backend, settings):
     assert claim["id"] in {check["id"] for check in checks["passed"]}  # the page lists it as passed
 
 
+def test_fr20_a_refused_approval_names_the_part_the_final_read_newly_flagged_and_what_to_do(client, backend, settings):
+    draft = example_draft()
+    draft.preview = draft.preview.model_copy(update={"text": SECOND_READ_SENTENCE})  # as the run wrote it
+    backend.next_pack = kit_pack(draft=draft, checks=code_checks(draft))
+    screen = start(client)
+    shown = screen["pack"]["draft"]
+    client.post("/api/runs/run-1/ask", json={"check_id": amber_id(screen["checks"]), "texts": texts_of(shown)})
+    approve_all(settings)
+
+    refused = client.post("/api/runs/run-1/approve", json=texts_of(shown, body={9: "Try it."}))  # preview untouched
+
+    assert refused.status_code == 409 and backend.approvals == []
+    assert refused.json()["message"] == (
+        f"The AI's final read found a new claim in the preview text. Ask {BRIEF_OWNER} to approve it, then approve "
+        "again."
+    )
+    unchanged = client.post("/api/runs/run-1/approve", json=texts_of(shown, body={9: "Try it."}))  # read nothing new
+    assert unchanged.json()["message"] == "Approve and export: blocked, 1 sentence to send for approval or rewrite"
+
+
 def test_fr20_editing_an_approved_sentence_opens_it_again(client, backend, settings):
     screen = start(client)
     run_id = screen["pack"]["run_id"]
